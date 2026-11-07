@@ -1,0 +1,3 @@
+interface:
+  display_name: "WebApp 落码"
+  short_description: "使用固定 React、Rsbuild、NestJS 与 MySQL 技术栈构建 WebApp"

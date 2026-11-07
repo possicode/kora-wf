@@ -1,0 +1,40 @@
+{
+  "name": "@possicode/workflow",
+  "version": "0.1.0",
+  "description": "Install Codex workflow skills and workflow definitions into an existing project without deleting project files.",
+  "keywords": [
+    "codex",
+    "workflow",
+    "skills",
+    "installer"
+  ],
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "bin",
+    "src",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "possicode-wf": "./bin/cli.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "assets:prepare": "node scripts/prepare-assets.mjs",
+    "assets:clean": "node scripts/clean-assets.mjs",
+    "prepack": "npm run assets:prepare",
+    "postpack": "npm run assets:clean",
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "commander": "^15.1.0"
+  }
+}

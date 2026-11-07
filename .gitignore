@@ -1,0 +1,7 @@
+engine/node_modules/
+installer/node_modules/
+engine/dist/
+.workflow/
+coverage/
+installer/assets/
+installer/*.tgz
