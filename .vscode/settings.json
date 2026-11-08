@@ -1,0 +1,34 @@
+{
+  "workbench.iconTheme": "vscode-icons",
+  "files.eol": "\n",
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+  "editor.quickSuggestions": {
+    "strings": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/*.tgz": true,
+    "**/coverage": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/dist/**": true,
+    "**/coverage/**": true
+  },
+  "cSpell.ignorePaths": [
+    "**/node_modules",
+    "**/package-lock.json",
+    "**/*.tgz",
+    "**/dist",
+    ".vscode"
+  ],
+  "cSpell.words": [
+    "codex",
+    "possicode",
+    "tsx",
+    "vitest",
+    "typecheck"
+  ]
+}

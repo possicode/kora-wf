@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "streetsidesoftware.code-spell-checker",
+    "vscode-icons-team.vscode-icons",
+    "eamodio.gitlens",
+    "redhat.vscode-yaml",
+    "vitest.explorer"
+  ]
+}
