@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
-import { planWorkflow, runWorkflow } from "./engine.js";
+import { finishNode, nextNode, startRun } from "./engine.js";
+import type { EngineResult } from "./types.js";
 
 export async function main(args: string[], cwd = process.cwd()): Promise<number> {
   let exitCode = 0;
@@ -7,37 +8,36 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
 
   program
     .name("workflow")
-    .description("运行仓库工作流")
+    .description("节点由 agent 执行，engine 负责节点顺序、run 状态和产物校验")
+    .showHelpAfterError()
+    .exitOverride();
+
+  program
+    .command("start")
+    .description("开一个新的 run，返回第一个待执行节点")
     .argument("<workflow>", "工作流名称，例如：webapp")
     .argument("[params...]", "工作流参数，使用 key=value 形式")
-    .option("--run <run-id>", "内部参数：继续已有 run")
-    .option("--reply-file <path>", "内部参数：读取暂停节点的用户回答")
-    .option("--dry-run", "只输出执行计划，不调用 Codex")
-    .showHelpAfterError()
-    .exitOverride()
-    .action(
-      async (
-        workflowName: string,
-        parameterTokens: string[],
-        options: { run?: string; replyFile?: string; dryRun?: boolean },
-      ) => {
-        if (options.dryRun) {
-          const plan = await planWorkflow(cwd, workflowName, parameterTokens);
-          printJson({ status: "planned", ...plan });
-          return;
-        }
+    .action(async (workflowName: string, parameterTokens: string[]) => {
+      exitCode = emit(
+        await startRun({ projectRoot: cwd, workflowName, parameterTokens }),
+      );
+    });
 
-        const result = await runWorkflow({
-          projectRoot: cwd,
-          workflowName,
-          parameterTokens,
-          ...(options.run ? { runId: options.run } : {}),
-          ...(options.replyFile ? { replyFile: options.replyFile } : {}),
-        });
-        printJson(result);
-        if (result.status === "failed") exitCode = 1;
-      },
-    );
+  program
+    .command("next")
+    .description("返回当前待执行节点，用于恢复、崩溃重试或重新读取上下文")
+    .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
+    .action(async (runId: string) => {
+      exitCode = emit(await nextNode({ projectRoot: cwd, runId }));
+    });
+
+  program
+    .command("done")
+    .description("交付当前节点结果，返回下一个待执行节点")
+    .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
+    .action(async (runId: string) => {
+      exitCode = emit(await finishNode({ projectRoot: cwd, runId }));
+    });
 
   try {
     await program.parseAsync(args, { from: "user" });
@@ -46,13 +46,18 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
       return 0;
     }
     printJson({
-      status: "failed",
+      status: "error",
       error: error instanceof Error ? error.message : String(error),
     });
     return 1;
   }
 
   return exitCode;
+}
+
+function emit(result: EngineResult): number {
+  printJson(result);
+  return result.status === "failed" ? 1 : 0;
 }
 
 export function printJson(value: unknown): void {

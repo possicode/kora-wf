@@ -17,7 +17,6 @@ export const nodeDefinitionSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
   name: z.string().optional(),
   skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
-  mode: z.enum(["interactive", "auto"]).default("auto"),
   needs: z.array(z.string()).default([]),
   inputs: z.record(z.string(), z.unknown()).default({}),
   outputs: z.record(z.string(), outputSpecSchema),
@@ -49,8 +48,6 @@ export const nodeRunStateSchema = z.object({
     .enum(["pending", "running", "waiting_input", "succeeded", "failed"])
     .default("pending"),
   attempt: z.number().int().nonnegative().default(0),
-  thread_id: z.string().optional(),
-  input_digest: z.string().optional(),
   summary: z.string().optional(),
   questions: z.array(z.string()).default([]),
   outputs: z.record(z.string(), artifactStateSchema).default({}),
@@ -81,6 +78,15 @@ export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 export type RunState = z.infer<typeof runStateSchema>;
 
 export type EngineResult =
+  | {
+      status: "ready";
+      run_id: string;
+      node_id: string;
+      skill: string;
+      attempt: number;
+      context_path: string;
+      output_directory: string;
+    }
   | {
       status: "needs_input";
       run_id: string;

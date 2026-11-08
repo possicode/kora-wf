@@ -2,12 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type {
-  NodeExecutionRequest,
-  NodeExecutionResponse,
-  NodeRunner,
-} from "../src/codex.js";
-import { runWorkflow } from "../src/engine.js";
+import { finishNode, nextNode, startRun } from "../src/engine.js";
 import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
@@ -16,47 +11,88 @@ afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
 });
 
+interface NodeOutcome {
+  status: "needs_input" | "succeeded" | "failed";
+  summary: string;
+  questions?: string[];
+}
+
 describe("workflow engine", () => {
   it("pauses for both confirmations, resumes, then builds and verifies", async () => {
     const root = await createFixture();
-    const runner = new FakeRunner();
 
-    const first = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: ["target=./app"],
-      runner,
-    });
-    expect(first.status).toBe("needs_input");
-    if (first.status !== "needs_input") throw new Error("Expected input request");
+    const first = await start(root, ["target=./app"]);
+    expect(first.status).toBe("ready");
+    if (first.status !== "ready") throw new Error("Expected the first node to be ready");
     expect(first.node_id).toBe("requirements");
+    expect(first.output_directory).toContain(
+      path.join(".workflow", "runs", first.run_id, "nodes", "requirements", "output"),
+    );
 
-    const firstReply = path.join(root, "first-reply.txt");
-    await writeFile(firstReply, "需求差不多，可以继续", "utf8");
-    const second = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: [],
-      runId: first.run_id,
-      replyFile: firstReply,
-      runner,
+    const context = await readFile(first.context_path, "utf8");
+    expect(context).toContain("result_file:");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "needs_input",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
     });
-    expect(second.status).toBe("needs_input");
-    if (second.status !== "needs_input") throw new Error("Expected input request");
-    expect(second.node_id).toBe("solution");
+    const paused = await done(root, first.run_id);
+    expect(paused.status).toBe("needs_input");
+    if (paused.status !== "needs_input") throw new Error("Expected input request");
+    expect(paused.node_id).toBe("requirements");
+    expect(paused.questions).toEqual(["需求是否已经差不多？"]);
 
-    const secondReply = path.join(root, "second-reply.txt");
-    await writeFile(secondReply, "方案通过", "utf8");
-    const final = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: [],
-      runId: first.run_id,
-      replyFile: secondReply,
-      runner,
+    const resumed = await resume(root, first.run_id);
+    expect(resumed.status).toBe("ready");
+    if (resumed.status !== "ready") throw new Error("Expected resume");
+    expect(resumed.node_id).toBe("requirements");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "succeeded",
+      summary: "Requirements confirmed",
+    });
+    const solutionReady = await done(root, first.run_id);
+    expect(solutionReady.status).toBe("ready");
+    if (solutionReady.status !== "ready") throw new Error("Expected the solution node");
+    expect(solutionReady.node_id).toBe("solution");
+
+    await act(root, first.run_id, "solution", solutionFiles(), {
+      status: "needs_input",
+      summary: "Need approval",
+      questions: ["是否确认方案通过？"],
+    });
+    const approval = await done(root, first.run_id);
+    expect(approval.status).toBe("needs_input");
+
+    const resumedSolution = await resume(root, first.run_id);
+    expect(resumedSolution.status).toBe("ready");
+    await act(root, first.run_id, "solution", solutionFiles(), {
+      status: "succeeded",
+      summary: "Solution approved",
     });
 
+    const buildReady = await done(root, first.run_id);
+    expect(buildReady.status).toBe("ready");
+    if (buildReady.status !== "ready") throw new Error("Expected the build node");
+    expect(buildReady.node_id).toBe("build");
+    await act(root, first.run_id, "build", buildFiles(), {
+      status: "succeeded",
+      summary: "Build completed",
+    });
+
+    const verifyReady = await done(root, first.run_id);
+    expect(verifyReady.status).toBe("ready");
+    if (verifyReady.status !== "ready") throw new Error("Expected the verify node");
+    expect(verifyReady.node_id).toBe("verify");
+    await act(root, first.run_id, "verify", verifyFiles(), {
+      status: "succeeded",
+      summary: "Verification passed",
+    });
+
+    const final = await done(root, first.run_id);
     expect(final.status).toBe("succeeded");
+    if (final.status !== "succeeded") throw new Error("Expected workflow success");
     expect(Object.keys(final.outputs)).toEqual([
       "requirements.requirements",
       "requirements.fragments",
@@ -85,123 +121,132 @@ describe("workflow engine", () => {
 
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
-    const runner = new FakeRunner("failed");
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
 
-    const first = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: [],
-      runner,
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "succeeded",
+      summary: "Requirements confirmed",
     });
-    if (first.status !== "needs_input") throw new Error("Expected requirements question");
+    await done(root, first.run_id);
 
-    const firstReply = path.join(root, "first-reply.txt");
-    await writeFile(firstReply, "可以继续", "utf8");
-    const second = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: [],
-      runId: first.run_id,
-      replyFile: firstReply,
-      runner,
+    await act(root, first.run_id, "solution", solutionFiles(), {
+      status: "succeeded",
+      summary: "Solution approved",
     });
-    if (second.status !== "needs_input") throw new Error("Expected solution approval");
+    await done(root, first.run_id);
 
-    const secondReply = path.join(root, "second-reply.txt");
-    await writeFile(secondReply, "方案确认通过", "utf8");
-    const final = await runWorkflow({
-      projectRoot: root,
-      workflowName: "test",
-      parameterTokens: [],
-      runId: first.run_id,
-      replyFile: secondReply,
-      runner,
+    await act(root, first.run_id, "build", buildFiles(), {
+      status: "succeeded",
+      summary: "Build completed",
     });
+    await done(root, first.run_id);
+
+    await act(root, first.run_id, "verify", verifyFiles(), {
+      status: "failed",
+      summary: "Requirement REQ-001 does not match",
+    });
+    const final = await done(root, first.run_id);
 
     expect(final.status).toBe("failed");
+    if (final.status !== "failed") throw new Error("Expected workflow failure");
     expect(final.outputs["verify.verification"]).toBeDefined();
+  });
+
+  it("reports a clear error when the node has no result.json", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    await expect(done(root, first.run_id)).rejects.toThrow("has no result file");
+  });
+
+  it("returns the terminal result again for a finished run", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    for (const [nodeId, files] of [
+      ["requirements", requirementsFiles()],
+      ["solution", solutionFiles()],
+      ["build", buildFiles()],
+      ["verify", verifyFiles()],
+    ] as const) {
+      await act(root, first.run_id, nodeId, files, {
+        status: "succeeded",
+        summary: `${nodeId} done`,
+      });
+      await done(root, first.run_id);
+    }
+
+    const again = await done(root, first.run_id);
+    expect(again.status).toBe("succeeded");
+
+    const resumed = await resume(root, first.run_id);
+    expect(resumed.status).toBe("succeeded");
   });
 });
 
-class FakeRunner implements NodeRunner {
-  constructor(private readonly verifyStatus: "succeeded" | "failed" = "succeeded") {}
+async function act(
+  root: string,
+  runId: string,
+  nodeId: string,
+  files: Record<string, string>,
+  outcome: NodeOutcome,
+): Promise<void> {
+  const nodeDir = path.join(root, ".workflow", "runs", runId, "nodes", nodeId);
+  const outputDir = path.join(nodeDir, "output");
+  await mkdir(outputDir, { recursive: true });
 
-  async run(request: NodeExecutionRequest): Promise<NodeExecutionResponse> {
-    const outputDir = path.join(request.nodeDir, "output");
-    await mkdir(outputDir, { recursive: true });
-    const resumed = request.prompt.includes("用户对上一轮问题的回答如下");
-
-    if (request.nodeId === "requirements") {
-      await mkdir(path.join(outputDir, "fragments"), { recursive: true });
-      await writeFile(path.join(outputDir, "requirements.md"), "# Requirements\n", "utf8");
-      await writeFile(path.join(outputDir, "fragments", "REQ-001.md"), "# REQ-001\n", "utf8");
-      await writeFile(path.join(outputDir, "open-questions.md"), "无\n", "utf8");
-      return response(
-        request,
-        resumed ? "succeeded" : "needs_input",
-        resumed ? "Requirements confirmed" : "Need confirmation",
-        resumed ? [] : ["需求是否已经差不多？"],
-      );
-    }
-
-    if (request.nodeId === "solution") {
-      await writeFile(path.join(outputDir, "solution.md"), "# Solution\n", "utf8");
-      return response(
-        request,
-        resumed ? "succeeded" : "needs_input",
-        resumed ? "Solution approved" : "Need approval",
-        resumed ? [] : ["是否确认方案通过？"],
-      );
-    }
-
-    if (request.nodeId === "build") {
-      await writeFile(path.join(outputDir, "build-report.md"), "# Build\n", "utf8");
-      return response(request, "succeeded", "Build completed", []);
-    }
-
-    await writeFile(path.join(outputDir, "verification.md"), "# Verification\n", "utf8");
-    return response(
-      request,
-      this.verifyStatus,
-      this.verifyStatus === "succeeded"
-        ? "Verification passed"
-        : "Requirement REQ-001 does not match",
-      [],
-    );
+  for (const [relativePath, content] of Object.entries(files)) {
+    const absolutePath = path.join(outputDir, relativePath);
+    await mkdir(path.dirname(absolutePath), { recursive: true });
+    await writeFile(absolutePath, content, "utf8");
   }
+
+  await writeFile(
+    path.join(nodeDir, "result.json"),
+    JSON.stringify({ questions: [], ...outcome }),
+    "utf8",
+  );
 }
 
-function response(
-  request: NodeExecutionRequest,
-  status: "needs_input" | "succeeded" | "failed",
-  summary: string,
-  questions: string[],
-): NodeExecutionResponse {
+function start(root: string, parameterTokens: string[] = []) {
+  return startRun({ projectRoot: root, workflowName: "test", parameterTokens });
+}
+
+function resume(root: string, runId: string) {
+  return nextNode({ projectRoot: root, runId });
+}
+
+function done(root: string, runId: string) {
+  return finishNode({ projectRoot: root, runId });
+}
+
+function requirementsFiles(): Record<string, string> {
   return {
-    result: { status, summary, questions },
-    threadId: request.threadId ?? `thread-${request.nodeId}`,
+    "requirements.md": "# Requirements\n",
+    "fragments/REQ-001.md": "# REQ-001\n",
+    "open-questions.md": "无\n",
   };
 }
 
+function solutionFiles(): Record<string, string> {
+  return { "solution.md": "# Solution\n" };
+}
+
+function buildFiles(): Record<string, string> {
+  return { "build-report.md": "# Build\n" };
+}
+
+function verifyFiles(): Record<string, string> {
+  return { "verification.md": "# Verification\n" };
+}
+
 async function createFixture(): Promise<string> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "codex-workflow-"));
+  const root = await mkdtemp(path.join(os.tmpdir(), "workflow-engine-"));
   temporaryRoots.push(root);
   await mkdir(path.join(root, "workflows"), { recursive: true });
-  const workflowSkillDir = path.join(root, ".agents", "skills", "workflow");
-  await mkdir(path.join(workflowSkillDir, "schemas"), { recursive: true });
-  await writeFile(
-    path.join(workflowSkillDir, "schemas", "node-result.schema.json"),
-    JSON.stringify({
-      type: "object",
-      properties: {
-        status: { type: "string" },
-        summary: { type: "string" },
-        questions: { type: "array", items: { type: "string" } },
-      },
-      required: ["status", "summary", "questions"],
-    }),
-    "utf8",
-  );
 
   for (const skill of [
     "webapp-requirements",
@@ -213,11 +258,7 @@ async function createFixture(): Promise<string> {
     await mkdir(skillDir, { recursive: true });
     await writeFile(
       path.join(skillDir, "SKILL.md"),
-      `---
-name: ${skill}
-description: Fixture skill.
----
-`,
+      `---\nname: ${skill}\ndescription: Fixture skill.\n---\n`,
       "utf8",
     );
   }
@@ -234,7 +275,6 @@ stack:
 nodes:
   - id: requirements
     skill: webapp-requirements
-    mode: interactive
     inputs:
       target: \${params.target}
     outputs:
@@ -249,7 +289,6 @@ nodes:
         type: file
   - id: solution
     skill: webapp-solution-review
-    mode: interactive
     needs: [requirements]
     inputs:
       requirements: \${nodes.requirements.outputs.requirements}
@@ -259,7 +298,6 @@ nodes:
         type: file
   - id: build
     skill: webapp-build
-    mode: auto
     needs: [solution]
     inputs:
       solution: \${nodes.solution.outputs.solution}
@@ -270,7 +308,6 @@ nodes:
         type: file
   - id: verify
     skill: webapp-verify
-    mode: auto
     needs: [build]
     inputs:
       build_report: \${nodes.build.outputs.build_report}

@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import type { RunState, Workflow } from "./types.js";
@@ -48,35 +48,6 @@ export async function saveRunState(runDir: string, state: RunState): Promise<voi
   const temporary = `${target}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, "utf8");
   await rename(temporary, target);
-}
-
-export async function appendAnswer(
-  runDir: string,
-  nodeId: string,
-  reply: string,
-): Promise<void> {
-  await mkdir(runDir, { recursive: true });
-  await appendFile(
-    path.join(runDir, "answers.jsonl"),
-    `${JSON.stringify({
-      node_id: nodeId,
-      reply,
-      created_at: new Date().toISOString(),
-    })}\n`,
-    "utf8",
-  );
-}
-
-export async function appendRunEvent(
-  runDir: string,
-  event: Record<string, unknown>,
-): Promise<void> {
-  await mkdir(runDir, { recursive: true });
-  await appendFile(
-    path.join(runDir, "events.jsonl"),
-    `${JSON.stringify({ ...event, created_at: new Date().toISOString() })}\n`,
-    "utf8",
-  );
 }
 
 export function runDirectory(projectRoot: string, runId: string): string {

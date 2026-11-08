@@ -19,7 +19,7 @@ export function sha256(value: string | Buffer): string {
 export async function loadWorkflow(
   projectRoot: string,
   workflowName: string,
-): Promise<{ workflow: Workflow; filePath: string; digest: string }> {
+): Promise<{ workflow: Workflow; digest: string }> {
   if (!/^[a-z][a-z0-9-]*$/.test(workflowName)) {
     throw new Error(`Invalid workflow name: ${workflowName}`);
   }
@@ -37,7 +37,7 @@ export async function loadWorkflow(
 
   validateWorkflowGraph(parsed);
   validateSkills(projectRoot, parsed);
-  return { workflow: parsed, filePath, digest: sha256(source) };
+  return { workflow: parsed, digest: sha256(source) };
 }
 
 export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
