@@ -2,6 +2,7 @@ engine/node_modules/
 installer/node_modules/
 engine/dist/
 .workflow/
+.trae/documents/
 coverage/
 installer/assets/
 installer/*.tgz
