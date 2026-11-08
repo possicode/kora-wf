@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { finishNode, nextNode, startRun } from "../src/engine.js";
+import { advanceRun, resumeRun, startRun } from "../src/engine.js";
 import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
@@ -37,7 +37,7 @@ describe("workflow engine", () => {
       summary: "Need confirmation",
       questions: ["需求是否已经差不多？"],
     });
-    const paused = await done(root, first.run_id);
+    const paused = await advance(root, first.run_id);
     expect(paused.status).toBe("needs_input");
     if (paused.status !== "needs_input") throw new Error("Expected input request");
     expect(paused.node_id).toBe("requirements");
@@ -52,7 +52,7 @@ describe("workflow engine", () => {
       status: "succeeded",
       summary: "Requirements confirmed",
     });
-    const solutionReady = await done(root, first.run_id);
+    const solutionReady = await advance(root, first.run_id);
     expect(solutionReady.status).toBe("ready");
     if (solutionReady.status !== "ready") throw new Error("Expected the solution node");
     expect(solutionReady.node_id).toBe("solution");
@@ -62,7 +62,7 @@ describe("workflow engine", () => {
       summary: "Need approval",
       questions: ["是否确认方案通过？"],
     });
-    const approval = await done(root, first.run_id);
+    const approval = await advance(root, first.run_id);
     expect(approval.status).toBe("needs_input");
 
     const resumedSolution = await resume(root, first.run_id);
@@ -72,7 +72,7 @@ describe("workflow engine", () => {
       summary: "Solution approved",
     });
 
-    const buildReady = await done(root, first.run_id);
+    const buildReady = await advance(root, first.run_id);
     expect(buildReady.status).toBe("ready");
     if (buildReady.status !== "ready") throw new Error("Expected the build node");
     expect(buildReady.node_id).toBe("build");
@@ -81,7 +81,7 @@ describe("workflow engine", () => {
       summary: "Build completed",
     });
 
-    const verifyReady = await done(root, first.run_id);
+    const verifyReady = await advance(root, first.run_id);
     expect(verifyReady.status).toBe("ready");
     if (verifyReady.status !== "ready") throw new Error("Expected the verify node");
     expect(verifyReady.node_id).toBe("verify");
@@ -90,7 +90,7 @@ describe("workflow engine", () => {
       summary: "Verification passed",
     });
 
-    const final = await done(root, first.run_id);
+    const final = await advance(root, first.run_id);
     expect(final.status).toBe("succeeded");
     if (final.status !== "succeeded") throw new Error("Expected workflow success");
     expect(Object.keys(final.outputs)).toEqual([
@@ -128,25 +128,25 @@ describe("workflow engine", () => {
       status: "succeeded",
       summary: "Requirements confirmed",
     });
-    await done(root, first.run_id);
+    await advance(root, first.run_id);
 
     await act(root, first.run_id, "solution", solutionFiles(), {
       status: "succeeded",
       summary: "Solution approved",
     });
-    await done(root, first.run_id);
+    await advance(root, first.run_id);
 
     await act(root, first.run_id, "build", buildFiles(), {
       status: "succeeded",
       summary: "Build completed",
     });
-    await done(root, first.run_id);
+    await advance(root, first.run_id);
 
     await act(root, first.run_id, "verify", verifyFiles(), {
       status: "failed",
       summary: "Requirement REQ-001 does not match",
     });
-    const final = await done(root, first.run_id);
+    const final = await advance(root, first.run_id);
 
     expect(final.status).toBe("failed");
     if (final.status !== "failed") throw new Error("Expected workflow failure");
@@ -158,7 +158,7 @@ describe("workflow engine", () => {
     const first = await start(root);
     if (first.status !== "ready") throw new Error("Expected the requirements node");
 
-    await expect(done(root, first.run_id)).rejects.toThrow("has no result file");
+    await expect(advance(root, first.run_id)).rejects.toThrow("has no result file");
   });
 
   it("returns the terminal result again for a finished run", async () => {
@@ -176,10 +176,10 @@ describe("workflow engine", () => {
         status: "succeeded",
         summary: `${nodeId} done`,
       });
-      await done(root, first.run_id);
+      await advance(root, first.run_id);
     }
 
-    const again = await done(root, first.run_id);
+    const again = await advance(root, first.run_id);
     expect(again.status).toBe("succeeded");
 
     const resumed = await resume(root, first.run_id);
@@ -216,11 +216,11 @@ function start(root: string, parameterTokens: string[] = []) {
 }
 
 function resume(root: string, runId: string) {
-  return nextNode({ projectRoot: root, runId });
+  return resumeRun({ projectRoot: root, runId });
 }
 
-function done(root: string, runId: string) {
-  return finishNode({ projectRoot: root, runId });
+function advance(root: string, runId: string) {
+  return advanceRun({ projectRoot: root, runId });
 }
 
 function requirementsFiles(): Record<string, string> {

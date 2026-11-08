@@ -43,15 +43,15 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
   await mkdir(runDir, { recursive: true });
   await saveRunState(runDir, state);
 
-  return advance({ workflow, state, runDir, projectRoot: options.projectRoot });
+  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
 }
 
-export async function nextNode(options: RunOptions): Promise<EngineResult> {
+export async function resumeRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
-  return advance({ workflow, state, runDir, projectRoot: options.projectRoot });
+  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
 }
 
-export async function finishNode(options: RunOptions): Promise<EngineResult> {
+export async function advanceRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
   if (state.status === "succeeded" || state.status === "failed") {
@@ -66,7 +66,7 @@ export async function finishNode(options: RunOptions): Promise<EngineResult> {
   const completed = await completeNode({ node, state, runDir });
   if (completed) return completed;
 
-  return advance({ workflow, state, runDir, projectRoot: options.projectRoot });
+  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
 }
 
 async function loadRun(
@@ -81,14 +81,14 @@ async function loadRun(
   return { workflow, state, runDir };
 }
 
-interface AdvanceOptions {
+interface PrepareNextOptions {
   projectRoot: string;
   workflow: Workflow;
   state: RunState;
   runDir: string;
 }
 
-async function advance(options: AdvanceOptions): Promise<EngineResult> {
+async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   const { workflow, state, runDir, projectRoot } = options;
 
   if (state.status === "succeeded" || state.status === "failed") {

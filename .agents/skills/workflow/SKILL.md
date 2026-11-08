@@ -44,7 +44,7 @@ engine 会校验声明的必需产物，缺任何一个都会判该节点失败�
 ### 3. 交付
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs done <run-id>
+node .agents/skills/workflow/scripts/run.mjs advance <run-id>
 ```
 
 engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `ready` 或终态。重复第 2、3
@@ -55,7 +55,7 @@ engine 读取当前节点的 `result_file`，校验产物，然后返回下一�
 - `ready`：回到第 2 步，执行这个节点
 - `needs_input`：把 `summary` 和全部 `questions` 展示给用户，然后停止并等待回答。不得代替
   用户回答，也不得提前声称节点已完成。拿到回答后继续执行同一节点，重新写 `result_file`
-  并再次 `done`；回答本身留在你的会话里，不需要传给 engine
+  并再次 `advance`；回答本身留在你的会话里，不需要传给 engine
 - `succeeded`：总结结果并列出输出文件
 - `failed`：报告失败节点和错误原因。不要静默重试或切换工作流
 - `error`：命令用法或前置条件不对（缺 `result.json`、run id 不存在等），run 状态没有变化。
@@ -66,7 +66,7 @@ engine 读取当前节点的 `result_file`，校验产物，然后返回下一�
 会话丢失（新会话、重启、换机器）时，用 run id 取回当前节点：
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs next <run-id>
+node .agents/skills/workflow/scripts/run.mjs resume <run-id>
 ```
 
 返回与 `ready` 相同的结构，重新给出 context.yaml 路径。历史状态和产物都在
@@ -74,7 +74,7 @@ node .agents/skills/workflow/scripts/run.mjs next <run-id>
 
 ## 边界
 
-- 不要跳过节点、合并节点，也不要替 engine 决定顺序：`done` 只接受 `current_node`，agent
+- 不要跳过节点、合并节点，也不要替 engine 决定顺序：`advance` 只接受 `current_node`，agent
   没有跳步的能力
 - 用户回答只存在于你的会话里，engine 不保存回答
-- `failed` 是终态，`next` 只会原样返回失败，不会重跑
+- `failed` 是终态，`resume` 只会原样返回失败，不会重跑

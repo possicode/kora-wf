@@ -1,5 +1,5 @@
 import { Command, CommanderError } from "commander";
-import { finishNode, nextNode, startRun } from "./engine.js";
+import { advanceRun, resumeRun, startRun } from "./engine.js";
 import type { EngineResult } from "./types.js";
 
 export async function main(args: string[], cwd = process.cwd()): Promise<number> {
@@ -24,19 +24,19 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     });
 
   program
-    .command("next")
-    .description("返回当前待执行节点，用于恢复、崩溃重试或重新读取上下文")
+    .command("advance")
+    .description("提交当前节点结果并推进 run，返回下一个待执行节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
-      exitCode = emit(await nextNode({ projectRoot: cwd, runId }));
+      exitCode = emit(await advanceRun({ projectRoot: cwd, runId }));
     });
 
   program
-    .command("done")
-    .description("交付当前节点结果，返回下一个待执行节点")
+    .command("resume")
+    .description("取回当前待执行节点，用于恢复、崩溃重试或重新读取上下文")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
-      exitCode = emit(await finishNode({ projectRoot: cwd, runId }));
+      exitCode = emit(await resumeRun({ projectRoot: cwd, runId }));
     });
 
   try {
