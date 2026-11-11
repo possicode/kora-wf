@@ -1,5 +1,5 @@
 import { Command, CommanderError } from "commander";
-import { advanceRun, resumeRun, startRun } from "./engine.js";
+import { advanceRun, chooseWorkflow, continueRun, startRun } from "./engine.js";
 import type { EngineResult } from "./types.js";
 
 export async function main(args: string[], cwd = process.cwd()): Promise<number> {
@@ -11,6 +11,13 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     .description("节点由 agent 执行，engine 负责节点顺序、run 状态和产物校验")
     .showHelpAfterError()
     .exitOverride();
+
+  program
+    .command("choose")
+    .description("列出工作流清单，供 agent 让用户选择后开新 run")
+    .action(async () => {
+      exitCode = emit(await chooseWorkflow(cwd));
+    });
 
   program
     .command("start")
@@ -32,11 +39,11 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     });
 
   program
-    .command("resume")
-    .description("取回当前待执行节点，用于恢复、崩溃重试或重新读取上下文")
+    .command("continue")
+    .description("接着推进 run：重跑当前节点或失败节点，并作废其下游产物")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
-      exitCode = emit(await resumeRun({ projectRoot: cwd, runId }));
+      exitCode = emit(await continueRun({ projectRoot: cwd, runId }));
     });
 
   try {

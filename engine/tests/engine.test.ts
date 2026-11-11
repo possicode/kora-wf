@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { advanceRun, resumeRun, startRun } from "../src/engine.js";
+import { advanceRun, continueRun, startRun } from "../src/engine.js";
 import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
@@ -43,7 +43,7 @@ describe("workflow engine", () => {
     expect(paused.node_id).toBe("requirements");
     expect(paused.questions).toEqual(["需求是否已经差不多？"]);
 
-    const resumed = await resume(root, first.run_id);
+    const resumed = await proceed(root, first.run_id);
     expect(resumed.status).toBe("ready");
     if (resumed.status !== "ready") throw new Error("Expected resume");
     expect(resumed.node_id).toBe("requirements");
@@ -65,7 +65,7 @@ describe("workflow engine", () => {
     const approval = await advance(root, first.run_id);
     expect(approval.status).toBe("needs_input");
 
-    const resumedSolution = await resume(root, first.run_id);
+    const resumedSolution = await proceed(root, first.run_id);
     expect(resumedSolution.status).toBe("ready");
     await act(root, first.run_id, "solution", solutionFiles(), {
       status: "succeeded",
@@ -151,6 +151,19 @@ describe("workflow engine", () => {
     expect(final.status).toBe("failed");
     if (final.status !== "failed") throw new Error("Expected workflow failure");
     expect(final.outputs["verify.verification"]).toBeDefined();
+
+    const retried = await proceed(root, first.run_id);
+    expect(retried.status).toBe("ready");
+    if (retried.status !== "ready") throw new Error("Expected verify to rerun");
+    expect(retried.node_id).toBe("verify");
+    expect(retried.attempt).toBe(2);
+
+    const runState = JSON.parse(
+      await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
+    ) as { status: string; nodes: Record<string, { status: string; outputs: unknown }> };
+    expect(runState.status).toBe("running");
+    expect(runState.nodes.verify?.outputs).toEqual({});
+    expect(runState.nodes.build?.status).toBe("succeeded");
   });
 
   it("reports a clear error when the node has no result.json", async () => {
@@ -182,7 +195,7 @@ describe("workflow engine", () => {
     const again = await advance(root, first.run_id);
     expect(again.status).toBe("succeeded");
 
-    const resumed = await resume(root, first.run_id);
+    const resumed = await proceed(root, first.run_id);
     expect(resumed.status).toBe("succeeded");
   });
 });
@@ -215,8 +228,8 @@ function start(root: string, parameterTokens: string[] = []) {
   return startRun({ projectRoot: root, workflowName: "test", parameterTokens });
 }
 
-function resume(root: string, runId: string) {
-  return resumeRun({ projectRoot: root, runId });
+function proceed(root: string, runId: string) {
+  return continueRun({ projectRoot: root, runId });
 }
 
 function advance(root: string, runId: string) {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import {
@@ -12,15 +12,35 @@ import {
   workflowSchema,
 } from "./types.js";
 
+const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
+
 export function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+export async function listWorkflows(projectRoot: string): Promise<Workflow[]> {
+  const directory = path.join(projectRoot, "workflows");
+  if (!existsSync(directory)) return [];
+
+  const names = (await readdir(directory))
+    .filter((file) => file.endsWith(".yaml"))
+    .map((file) => file.slice(0, -".yaml".length))
+    .filter((name) => WORKFLOW_NAME.test(name))
+    .sort();
+
+  const workflows: Workflow[] = [];
+  for (const name of names) {
+    const { workflow } = await loadWorkflow(projectRoot, name);
+    workflows.push(workflow);
+  }
+  return workflows;
 }
 
 export async function loadWorkflow(
   projectRoot: string,
   workflowName: string,
 ): Promise<{ workflow: Workflow; digest: string }> {
-  if (!/^[a-z][a-z0-9-]*$/.test(workflowName)) {
+  if (!WORKFLOW_NAME.test(workflowName)) {
     throw new Error(`Invalid workflow name: ${workflowName}`);
   }
 
@@ -64,6 +84,28 @@ export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
 
   for (const node of workflow.nodes) visit(node.id);
   return ordered;
+}
+
+export function downstreamNodes(workflow: Workflow, nodeId: string): WorkflowNode[] {
+  const dependents = new Map<string, string[]>();
+  for (const node of workflow.nodes) {
+    for (const dependency of node.needs) {
+      const list = dependents.get(dependency) ?? [];
+      list.push(node.id);
+      dependents.set(dependency, list);
+    }
+  }
+
+  const affected = new Set<string>();
+  const stack = [...(dependents.get(nodeId) ?? [])];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (affected.has(id)) continue;
+    affected.add(id);
+    stack.push(...(dependents.get(id) ?? []));
+  }
+
+  return topologicalNodes(workflow).filter((node) => affected.has(node.id));
 }
 
 function validateWorkflowGraph(workflow: Workflow): void {

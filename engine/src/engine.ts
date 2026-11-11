@@ -14,6 +14,8 @@ import {
   nodeResultSchema,
 } from "./types.js";
 import {
+  downstreamNodes,
+  listWorkflows,
   loadRunState,
   loadWorkflow,
   nodeState,
@@ -34,6 +36,22 @@ export interface RunOptions {
   runId: string;
 }
 
+export async function chooseWorkflow(projectRoot: string): Promise<EngineResult> {
+  const workflows = await listWorkflows(projectRoot);
+  if (workflows.length === 0) {
+    throw new Error("No workflows found under workflows/");
+  }
+
+  return {
+    status: "choose_workflow",
+    workflows: workflows.map((workflow) => ({
+      id: workflow.id,
+      params: workflow.params,
+      ...(workflow.description ? { description: workflow.description } : {}),
+    })),
+  };
+}
+
 export async function startRun(options: StartOptions): Promise<EngineResult> {
   const { workflow, digest } = await loadWorkflow(options.projectRoot, options.workflowName);
   const params = parseWorkflowParams(workflow, options.parameterTokens);
@@ -46,9 +64,58 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
   return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
 }
 
-export async function resumeRun(options: RunOptions): Promise<EngineResult> {
+export async function continueRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
-  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
+
+  if (state.status === "succeeded") {
+    return finalResult(state);
+  }
+
+  const node = nodeToExecute(workflow, state);
+  if (!node) {
+    state.status = "succeeded";
+    delete state.current_node;
+    await saveRunState(runDir, state);
+    return finalResult(state);
+  }
+
+  resetForRerun(workflow, node, state);
+  await saveRunState(runDir, state);
+
+  return prepareNode({ workflow, node, state, runDir, projectRoot: options.projectRoot });
+}
+
+function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
+  if (state.current_node) {
+    const node = workflow.nodes.find((candidate) => candidate.id === state.current_node);
+    if (!node) throw new Error(`Run state has no node: ${state.current_node}`);
+    return node;
+  }
+
+  const failedId = Object.entries(state.nodes).find(
+    ([, value]) => value.status === "failed",
+  )?.[0];
+  if (failedId) {
+    return workflow.nodes.find((candidate) => candidate.id === failedId);
+  }
+
+  return firstPendingNode(workflow, state);
+}
+
+function resetForRerun(workflow: Workflow, node: WorkflowNode, state: RunState): void {
+  for (const candidate of [node, ...downstreamNodes(workflow, node.id)]) {
+    const current = nodeState(state, candidate.id);
+    current.status = "pending";
+    current.outputs = {};
+    current.questions = [];
+    delete current.summary;
+    delete current.error;
+    delete current.started_at;
+    delete current.finished_at;
+  }
+
+  state.status = "running";
+  state.current_node = node.id;
 }
 
 export async function advanceRun(options: RunOptions): Promise<EngineResult> {

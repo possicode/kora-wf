@@ -77,7 +77,17 @@ export type ArtifactState = z.infer<typeof artifactStateSchema>;
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 export type RunState = z.infer<typeof runStateSchema>;
 
+export interface WorkflowSummary {
+  id: string;
+  description?: string;
+  params: Workflow["params"];
+}
+
 export type EngineResult =
+  | {
+      status: "choose_workflow";
+      workflows: WorkflowSummary[];
+    }
   | {
       status: "ready";
       run_id: string;
