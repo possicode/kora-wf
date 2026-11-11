@@ -14,7 +14,7 @@ import {
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
-export function sha256(value: string | Buffer): string {
+function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 

@@ -6,7 +6,7 @@ const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const projectRoot = path.resolve(engineRoot, "..");
 
 await build({
-  entryPoints: [path.join(engineRoot, "src", "skill-entry.ts")],
+  entryPoints: [path.join(engineRoot, "src", "cli.ts")],
   bundle: true,
   minify: true,
   platform: "node",

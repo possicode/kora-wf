@@ -45,7 +45,7 @@ describe("workflow engine", () => {
 
     const resumed = await proceed(root, first.run_id);
     expect(resumed.status).toBe("ready");
-    if (resumed.status !== "ready") throw new Error("Expected resume");
+    if (resumed.status !== "ready") throw new Error("Expected continue");
     expect(resumed.node_id).toBe("requirements");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {

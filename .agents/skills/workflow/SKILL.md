@@ -123,7 +123,7 @@ engine 读取当前节点的 `result_file`，校验产物，然后返回下一�
 `.workflow/runs/<run-id>/` 下。
 
 用户只说「继续上次」但没给 run id 时，去 `.workflow/runs/` 找 `run.json` 中 `status` 为
-`running` 或 `waiting_input` 的 run；多于一个就把候选列给用户选，不要自己猜。
+`running`、`waiting_input` 或 `failed` 的 run；多于一个就把候选列给用户选，不要自己猜。
 
 ## 边界
 

@@ -3,7 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { collectArtifacts } from "./artifacts.js";
-import { createRunState, saveRunState } from "./state.js";
+import { createRunState, runDirectory, saveRunState } from "./state.js";
 import {
   type ArtifactState,
   type EngineResult,
@@ -23,7 +23,6 @@ import {
   resolveInputs,
   topologicalNodes,
 } from "./workflow.js";
-import { runDirectory } from "./state.js";
 
 export interface StartOptions {
   projectRoot: string;
@@ -46,7 +45,6 @@ export async function chooseWorkflow(projectRoot: string): Promise<EngineResult>
     status: "choose_workflow",
     workflows: workflows.map((workflow) => ({
       id: workflow.id,
-      params: workflow.params,
       ...(workflow.description ? { description: workflow.description } : {}),
     })),
   };
@@ -157,19 +155,6 @@ interface PrepareNextOptions {
 
 async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   const { workflow, state, runDir, projectRoot } = options;
-
-  if (state.status === "succeeded" || state.status === "failed") {
-    return finalResult(state);
-  }
-
-  if (state.current_node) {
-    const node = workflow.nodes.find((candidate) => candidate.id === state.current_node);
-    if (!node) throw new Error(`Run state has no node: ${state.current_node}`);
-    const current = nodeState(state, node.id);
-    if (state.status === "waiting_input" || current.status === "running") {
-      return prepareNode({ workflow, node, state, runDir, projectRoot });
-    }
-  }
 
   const node = firstPendingNode(workflow, state);
   if (!node) {

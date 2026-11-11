@@ -18,5 +18,5 @@ run_id: <run-id>
 
 壳子不解读需求内容，也不决定工作流参数；做什么由工作流编排的节点决定。
 
-Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行校验、恢复、
-产物列表或其他 engine 命令，用户只提供 run id。
+Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行 `choose`、`start`、
+`advance`、`continue` 或其他 engine 命令，用户只提供 run id。
