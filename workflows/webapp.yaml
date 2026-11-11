@@ -7,40 +7,6 @@ params:
     default: ./app
     description: WebApp 项目输出目录
 
-stack:
-  toolchain:
-    node: 22.22.3
-    package_manager: pnpm 9.15.9
-  layout:
-    frontend: <target>/web
-    backend: <target>/server
-  frontend:
-    framework: React 19.2.8
-    bundler: Rsbuild 2.2.0 with Rspack
-    language: TypeScript 6.0.3, ESM, strict
-    routing: React Router 7.18.2 data router
-    state: Zustand 5.0.15 with the project createStore wrapper
-    styling: Tailwind CSS 4.3.3
-    components: in-house pcode-ui components
-    http: project custom fetch request wrapper
-    testing: no test runner configured; use typecheck, ESLint, Stylelint, and Rsbuild
-  backend:
-    framework: NestJS 11.1.9 on Express 5.2.1
-    language: TypeScript 5.9.3, CommonJS, strict
-    architecture: Nest feature modules with controller/service/entity/dto/vo/spec and @src alias
-    database: MySQL 8.4 LTS
-    orm: TypeORM 0.3.28
-    validation: class-validator 0.14.3 with class-transformer 0.5.1
-    auth: Passport JWT 0.7.0 with bcrypt 6.0.0
-    api_docs: Swagger 11.4.2
-    testing: Jest 30.4.2
-    deployment: Dockerfile with Docker Compose MySQL service
-  conventions:
-    api_response: "{ code, message, data }"
-    backend_route_prefix: none
-    backend_port: 3001
-    frontend_request_style: POST requests through the project fetch Request wrapper
-
 nodes:
   - id: requirements
     name: 收集和固化需求
@@ -66,7 +32,6 @@ nodes:
       requirements: ${nodes.requirements.outputs.requirements}
       fragments: ${nodes.requirements.outputs.fragments}
       target: ${params.target}
-      stack: ${stack}
     outputs:
       solution:
         path: solution.md
@@ -80,7 +45,6 @@ nodes:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
       target: ${params.target}
-      stack: ${stack}
     outputs:
       build_report:
         path: build-report.md
@@ -95,7 +59,6 @@ nodes:
       solution: ${nodes.solution.outputs.solution}
       build_report: ${nodes.build.outputs.build_report}
       target: ${params.target}
-      stack: ${stack}
     outputs:
       verification:
         path: verification.md

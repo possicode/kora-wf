@@ -43,10 +43,7 @@ export async function chooseWorkflow(projectRoot: string): Promise<EngineResult>
 
   return {
     status: "choose_workflow",
-    workflows: workflows.map((workflow) => ({
-      id: workflow.id,
-      ...(workflow.description ? { description: workflow.description } : {}),
-    })),
+    workflows,
   };
 }
 
@@ -88,13 +85,6 @@ function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | unde
     const node = workflow.nodes.find((candidate) => candidate.id === state.current_node);
     if (!node) throw new Error(`Run state has no node: ${state.current_node}`);
     return node;
-  }
-
-  const failedId = Object.entries(state.nodes).find(
-    ([, value]) => value.status === "failed",
-  )?.[0];
-  if (failedId) {
-    return workflow.nodes.find((candidate) => candidate.id === failedId);
   }
 
   return firstPendingNode(workflow, state);
@@ -142,7 +132,12 @@ async function loadRun(
     throw new Error(`Run not found: ${options.runId}`);
   }
   const state = await loadRunState(runDir);
-  const { workflow } = await loadWorkflow(options.projectRoot, state.workflow_id);
+  const { workflow, digest } = await loadWorkflow(options.projectRoot, state.workflow_id);
+  if (state.workflow_version !== digest) {
+    throw new Error(
+      `Workflow "workflows/${state.workflow_id}.yaml" has changed since run ${state.run_id} started; start a new run`,
+    );
+  }
   return { workflow, state, runDir };
 }
 
@@ -190,10 +185,10 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   const outputDir = path.join(nodeDir, "output");
   const contextPath = path.join(nodeDir, "context.yaml");
   const resultPath = path.join(nodeDir, "result.json");
+  await rm(nodeDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
-  await rm(resultPath, { force: true });
 
-  const inputs = resolveInputs(node.inputs, workflow, state, runDir);
+  const inputs = resolveInputs(node.inputs, state, runDir);
   await writeFile(
     contextPath,
     YAML.stringify({
@@ -210,7 +205,6 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
       result_file: resultPath,
       inputs,
       outputs: node.outputs,
-      stack: workflow.stack,
     }),
     "utf8",
   );
@@ -251,7 +245,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   const result = await readNodeResult(resultPath, node.id);
   current.summary = result.summary;
-  current.finished_at = new Date().toISOString();
 
   if (result.status === "needs_input") {
     if (result.questions.length === 0) {
@@ -267,44 +260,36 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     return waitingResult(state, node.id);
   }
 
-  if (result.status === "failed") {
-    current.status = "failed";
-    current.error = result.summary || "Node reported failure";
-    current.outputs = await collectArtifacts(outputDir, node.outputs, {
-      allowMissing: true,
-    });
-    state.status = "failed";
-    await saveRunState(runDir, state);
-    return {
-      status: "failed",
-      run_id: state.run_id,
-      node_id: node.id,
-      error: current.error,
-      outputs: aggregateOutputs(state),
-    };
+  let failure =
+    result.status === "failed" ? result.summary || "Node reported failure" : undefined;
+  if (!failure) {
+    try {
+      current.outputs = await collectArtifacts(outputDir, node.outputs);
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
   }
 
-  try {
-    current.outputs = await collectArtifacts(outputDir, node.outputs);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  if (failure) {
     current.status = "failed";
-    current.error = message;
+    current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
+    current.finished_at = new Date().toISOString();
     state.status = "failed";
     await saveRunState(runDir, state);
     return {
       status: "failed",
       run_id: state.run_id,
       node_id: node.id,
-      error: message,
+      error: failure,
       outputs: aggregateOutputs(state),
     };
   }
 
   current.status = "succeeded";
+  current.finished_at = new Date().toISOString();
   delete state.current_node;
   await saveRunState(runDir, state);
   return undefined;

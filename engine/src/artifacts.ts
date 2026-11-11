@@ -4,43 +4,50 @@ import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { ArtifactState, OutputSpec } from "./types.js";
 
+const HASH_CONCURRENCY = 8;
+
 export async function collectArtifacts(
   outputDir: string,
   specs: Record<string, OutputSpec>,
   options: { allowMissing?: boolean } = {},
 ): Promise<Record<string, ArtifactState>> {
-  const artifacts: Record<string, ArtifactState> = {};
-
-  for (const [name, spec] of Object.entries(specs)) {
-    const absolutePath = safeJoin(outputDir, spec.path);
-    if (!(await exists(absolutePath))) {
-      if (spec.required && !options.allowMissing) {
-        throw new Error(`Node is missing required output "${name}" at ${spec.path}`);
+  const entries = await Promise.all(
+    Object.entries(specs).map(async ([name, spec]) => {
+      const absolutePath = safeJoin(outputDir, spec.path);
+      if (!(await exists(absolutePath))) {
+        if (spec.required && !options.allowMissing) {
+          throw new Error(`Node is missing required output "${name}" at ${spec.path}`);
+        }
+        return undefined;
       }
-      continue;
-    }
 
-    const stats = await lstat(absolutePath);
-    if (spec.type === "file" && !stats.isFile()) {
-      throw new Error(`Output "${name}" must be a file: ${spec.path}`);
-    }
-    if (spec.type === "directory" && !stats.isDirectory()) {
-      throw new Error(`Output "${name}" must be a directory: ${spec.path}`);
-    }
+      const stats = await lstat(absolutePath);
+      if (spec.type === "file" && !stats.isFile()) {
+        throw new Error(`Output "${name}" must be a file: ${spec.path}`);
+      }
+      if (spec.type === "directory" && !stats.isDirectory()) {
+        throw new Error(`Output "${name}" must be a directory: ${spec.path}`);
+      }
 
-    const details =
-      spec.type === "file"
-        ? { sha256: await hashFile(absolutePath), size: stats.size }
-        : await hashDirectory(absolutePath);
+      const details =
+        spec.type === "file"
+          ? { sha256: (await hashFile(absolutePath)).sha256, size: stats.size }
+          : await hashDirectory(absolutePath);
 
-    artifacts[name] = {
-      path: path.relative(path.dirname(outputDir), absolutePath),
-      type: spec.type,
-      ...details,
-    };
-  }
+      return [
+        name,
+        {
+          path: path.relative(path.dirname(outputDir), absolutePath),
+          type: spec.type,
+          ...details,
+        },
+      ] as const;
+    }),
+  );
 
-  return artifacts;
+  return Object.fromEntries(
+    entries.filter((entry): entry is readonly [string, ArtifactState] => entry !== undefined),
+  );
 }
 
 function safeJoin(root: string, relativePath: string): string {
@@ -61,15 +68,19 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
-async function hashFile(filePath: string): Promise<string> {
+async function hashFile(filePath: string): Promise<{ sha256: string; size: number }> {
   const hash = createHash("sha256");
+  let size = 0;
   await new Promise<void>((resolve, reject) => {
     const stream = createReadStream(filePath);
-    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      hash.update(chunk);
+    });
     stream.on("error", reject);
     stream.on("end", resolve);
   });
-  return hash.digest("hex");
+  return { sha256: hash.digest("hex"), size };
 }
 
 async function hashDirectory(
@@ -88,18 +99,45 @@ async function hashDirectory(
     }
   }
 
-  files.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  files.sort((a, b) =>
+    a.relativePath < b.relativePath ? -1 : a.relativePath > b.relativePath ? 1 : 0,
+  );
+
+  const hashed = await mapLimit(files, HASH_CONCURRENCY, async (file) => ({
+    relativePath: file.relativePath,
+    ...(await hashFile(file.absolutePath)),
+  }));
+
   const hash = createHash("sha256");
   let size = 0;
 
-  for (const file of files) {
-    const stats = await lstat(file.absolutePath);
-    const fileHash = await hashFile(file.absolutePath);
-    size += stats.size;
-    hash.update(`${file.relativePath}\0${fileHash}\n`);
+  for (const file of hashed) {
+    size += file.size;
+    hash.update(`${file.relativePath}\0${file.sha256}\n`);
   }
 
   return { sha256: hash.digest("hex"), size };
+}
+
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+
+  const run = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index] as T);
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, run),
+  );
+  return results;
 }
 
 async function listFilePaths(directory: string): Promise<

@@ -3,22 +3,29 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
+import { z } from "zod";
 import {
   type NodeRunState,
   type RunState,
   type Workflow,
   type WorkflowNode,
+  type WorkflowSummary,
   runStateSchema,
   workflowSchema,
 } from "./types.js";
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
+const workflowSummarySchema = z.object({
+  id: z.string().regex(WORKFLOW_NAME),
+  description: z.string().optional(),
+});
+
 function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export async function listWorkflows(projectRoot: string): Promise<Workflow[]> {
+export async function listWorkflows(projectRoot: string): Promise<WorkflowSummary[]> {
   const directory = path.join(projectRoot, "workflows");
   if (!existsSync(directory)) return [];
 
@@ -28,12 +35,21 @@ export async function listWorkflows(projectRoot: string): Promise<Workflow[]> {
     .filter((name) => WORKFLOW_NAME.test(name))
     .sort();
 
-  const workflows: Workflow[] = [];
+  const summaries: WorkflowSummary[] = [];
   for (const name of names) {
-    const { workflow } = await loadWorkflow(projectRoot, name);
-    workflows.push(workflow);
+    try {
+      const source = await readFile(path.join(directory, `${name}.yaml`), "utf8");
+      const summary = workflowSummarySchema.parse(YAML.parse(source));
+      if (summary.id !== name) continue;
+      summaries.push({
+        id: summary.id,
+        ...(summary.description ? { description: summary.description } : {}),
+      });
+    } catch {
+      // 跳过无法解析的文件，避免单个坏工作流阻断整个清单
+    }
   }
-  return workflows;
+  return summaries;
 }
 
 export async function loadWorkflow(
@@ -60,7 +76,12 @@ export async function loadWorkflow(
   return { workflow: parsed, digest: sha256(source) };
 }
 
+const topologicalCache = new WeakMap<Workflow, WorkflowNode[]>();
+
 export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
+  const cached = topologicalCache.get(workflow);
+  if (cached) return cached;
+
   const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
   const visiting = new Set<string>();
   const visited = new Set<string>();
@@ -83,6 +104,7 @@ export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
   };
 
   for (const node of workflow.nodes) visit(node.id);
+  topologicalCache.set(workflow, ordered);
   return ordered;
 }
 
@@ -152,6 +174,9 @@ export function parseWorkflowParams(
     if (!(key in workflow.params)) {
       throw new Error(`Unknown parameter: ${key}`);
     }
+    if (supplied.has(key)) {
+      throw new Error(`Duplicate parameter: ${key}`);
+    }
     supplied.set(key, value);
   }
 
@@ -206,32 +231,30 @@ function coerceParam(
 
 export function resolveInputs(
   inputs: Record<string, unknown>,
-  workflow: Workflow,
   state: RunState,
   runDir: string,
 ): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(inputs).map(([key, value]) => [
       key,
-      resolveTemplate(value, workflow, state, runDir),
+      resolveTemplate(value, state, runDir),
     ]),
   );
 }
 
 function resolveTemplate(
   value: unknown,
-  workflow: Workflow,
   state: RunState,
   runDir: string,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplate(item, workflow, state, runDir));
+    return value.map((item) => resolveTemplate(item, state, runDir));
   }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        resolveTemplate(item, workflow, state, runDir),
+        resolveTemplate(item, state, runDir),
       ]),
     );
   }
@@ -239,27 +262,23 @@ function resolveTemplate(
 
   const exact = value.match(/^\$\{(.+)\}$/);
   if (exact?.[1]) {
-    return getTemplateValue(exact[1], workflow, state, runDir);
+    return getTemplateValue(exact[1], state, runDir);
   }
 
   return value.replace(/\$\{([^}]+)\}/g, (_match, expression: string) => {
-    const resolved = getTemplateValue(expression, workflow, state, runDir);
+    const resolved = getTemplateValue(expression, state, runDir);
     return typeof resolved === "string" ? resolved : JSON.stringify(resolved);
   });
 }
 
 function getTemplateValue(
   expression: string,
-  workflow: Workflow,
   state: RunState,
   runDir: string,
 ): unknown {
   const segments = expression.split(".");
   if (segments[0] === "params" && segments[1]) {
     return getNested(state.params, segments.slice(1), expression);
-  }
-  if (segments[0] === "stack") {
-    return getNested(workflow.stack, segments.slice(1), expression);
   }
   if (
     segments[0] === "nodes" &&

@@ -50,6 +50,11 @@ export async function saveRunState(runDir: string, state: RunState): Promise<voi
   await rename(temporary, target);
 }
 
+const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+
 export function runDirectory(projectRoot: string, runId: string): string {
+  if (!RUN_ID.test(runId)) {
+    throw new Error(`Invalid run id: ${runId}`);
+  }
   return path.join(projectRoot, ".workflow", "runs", runId);
 }

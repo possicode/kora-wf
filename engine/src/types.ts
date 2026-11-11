@@ -26,7 +26,6 @@ export const workflowSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: z.string().optional(),
   params: z.record(z.string(), paramSpecSchema).default({}),
-  stack: z.record(z.string(), z.unknown()).default({}),
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 

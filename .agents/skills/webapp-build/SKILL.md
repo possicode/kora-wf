@@ -10,7 +10,7 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 
 ## 固定技术栈
 
-严格遵守节点上下文中的 `stack`。基础约束如下：
+本节是固定技术栈的唯一权威来源，严格遵守，不得替换。
 
 公共工具链：
 
@@ -19,23 +19,27 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 
 前端：
 
-- React 19、Rsbuild 2 + Rspack、TypeScript ESM strict；
-- React Router 7 data router；
-- Zustand 5，并沿用项目自己的 `createStore` wrapper；
-- Tailwind CSS 4；
+- React 19.2.8；
+- Rsbuild 2.2.0 + Rspack；
+- TypeScript 6.0.3，ESM，strict；
+- React Router 7.18.2 data router；
+- Zustand 5.0.15，并沿用项目自己的 `createStore` wrapper；
+- Tailwind CSS 4.3.3；
 - UI 使用项目内的 `pcode-ui` 组件体系，不引入 shadcn/ui 或 Radix；
 - HTTP 使用项目自己的 fetch `Request` 包装器；
 - 当前没有测试框架，质量门禁使用 typecheck、ESLint、Stylelint 和 Rsbuild。
 
 后端：
 
-- NestJS 11 + Express 5，TypeScript CommonJS strict；
+- NestJS 11.1.9 + Express 5.2.1；
+- TypeScript 5.9.3，CommonJS，strict；
 - 按 controller/service/entity/dto/vo/spec 组织 feature module，使用 `@src/*` 别名；
-- TypeORM 0.3 + MySQL 8.4 LTS；
-- class-validator + class-transformer 做 DTO 校验；
-- Passport JWT + bcrypt 做认证；
-- Swagger 生成 API 文档；
-- Jest 用于后端测试；
+- MySQL 8.4 LTS；
+- TypeORM 0.3.28；
+- class-validator 0.14.3 + class-transformer 0.5.1 做 DTO 校验；
+- Passport JWT 0.7.0 + bcrypt 6.0.0 做认证；
+- Swagger 11.4.2 生成 API 文档；
+- Jest 30.4.2 用于后端测试；
 - 后端提供 Dockerfile，并用 Docker Compose 编排 MySQL。
 
 API 响应统一使用 `{ code, message, data }`，后端默认端口 3001，不给 Controller 路由

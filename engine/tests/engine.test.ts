@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { advanceRun, continueRun, startRun } from "../src/engine.js";
+import { advanceRun, chooseWorkflow, continueRun, startRun } from "../src/engine.js";
 import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
@@ -119,6 +120,14 @@ describe("workflow engine", () => {
     );
   });
 
+  it("rejects duplicate workflow parameters", async () => {
+    const root = await createFixture();
+    const { workflow } = await loadWorkflow(root, "test");
+    expect(() => parseWorkflowParams(workflow, ["target=./a", "target=./b"])).toThrow(
+      "Duplicate parameter: target",
+    );
+  });
+
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
     const first = await start(root);
@@ -197,6 +206,106 @@ describe("workflow engine", () => {
 
     const resumed = await proceed(root, first.run_id);
     expect(resumed.status).toBe("succeeded");
+  });
+
+  it("clears stale outputs before a node reruns", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "needs_input",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
+    });
+    await advance(root, first.run_id);
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.status).toBe("ready");
+
+    const outputDir = path.join(
+      root,
+      ".workflow",
+      "runs",
+      first.run_id,
+      "nodes",
+      "requirements",
+      "output",
+    );
+    expect(existsSync(path.join(outputDir, "requirements.md"))).toBe(false);
+    expect(existsSync(path.join(outputDir, "fragments"))).toBe(false);
+  });
+
+  it("resumes a waiting node from a new result without marking it finished", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "needs_input",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
+    });
+    const paused = await advance(root, first.run_id);
+    expect(paused.status).toBe("needs_input");
+
+    const pausedState = JSON.parse(
+      await readFile(
+        path.join(root, ".workflow", "runs", first.run_id, "run.json"),
+        "utf8",
+      ),
+    ) as { nodes: Record<string, { finished_at?: string }> };
+    expect(pausedState.nodes.requirements?.finished_at).toBeUndefined();
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "succeeded",
+      summary: "Requirements confirmed",
+    });
+    const next = await advance(root, first.run_id);
+    expect(next.status).toBe("ready");
+    if (next.status !== "ready") throw new Error("Expected the solution node");
+    expect(next.node_id).toBe("solution");
+  });
+
+  it("refuses to resume a run after its workflow changed", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    const workflowPath = path.join(root, "workflows", "test.yaml");
+    await writeFile(
+      workflowPath,
+      `${await readFile(workflowPath, "utf8")}\n# changed\n`,
+      "utf8",
+    );
+
+    await expect(advance(root, first.run_id)).rejects.toThrow("has changed since run");
+  });
+
+  it("rejects run ids that would escape the runs directory", async () => {
+    const root = await createFixture();
+    await expect(proceed(root, "../outside")).rejects.toThrow("Invalid run id");
+  });
+
+  it("lists workflows without validating every node skill", async () => {
+    const root = await createFixture();
+    await writeFile(
+      path.join(root, "workflows", "broken.yaml"),
+      [
+        "id: broken",
+        "description: Broken workflow",
+        "nodes:",
+        "  - id: only",
+        "    skill: missing-skill",
+        "    outputs: {}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const listed = await chooseWorkflow(root);
+    if (listed.status !== "choose_workflow") throw new Error("Expected a workflow list");
+    expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
   });
 });
 
@@ -283,8 +392,6 @@ params:
   target:
     type: path
     default: ./app
-stack:
-  framework: Next.js
 nodes:
   - id: requirements
     skill: webapp-requirements
@@ -314,7 +421,6 @@ nodes:
     needs: [solution]
     inputs:
       solution: \${nodes.solution.outputs.solution}
-      stack: \${stack}
     outputs:
       build_report:
         path: build-report.md
