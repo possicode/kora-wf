@@ -18,7 +18,7 @@ await build({
     "skills",
     "workflow",
     "scripts",
-    "engine.mjs",
+    "run.mjs",
   ),
   legalComments: "eof",
   banner: {

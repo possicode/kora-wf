@@ -1,3 +1,0 @@
-interface:
-  display_name: "WebApp 方案审查"
-  short_description: "检查方案合理性，并确认用户是否通过该方案"

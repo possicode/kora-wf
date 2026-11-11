@@ -1,1 +1,5 @@
-export { main } from "./app.js";
+#!/usr/bin/env node
+
+import { main } from "./app.js";
+
+process.exitCode = await main(process.argv.slice(2), process.cwd());
