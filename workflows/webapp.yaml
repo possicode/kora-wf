@@ -6,10 +6,6 @@ params:
     type: path
     default: ./app
     description: WebApp 项目输出目录
-  idea:
-    type: string
-    default: ""
-    description: 用户最初的产品想法，可以留空
 
 stack:
   toolchain:
@@ -50,7 +46,6 @@ nodes:
     name: 收集和固化需求
     skill: webapp-requirements
     inputs:
-      idea: ${params.idea}
       target: ${params.target}
     outputs:
       requirements:
