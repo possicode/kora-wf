@@ -6,3 +6,4 @@ engine/dist/
 coverage/
 installer/assets/
 installer/*.tgz
+.DS_Store
