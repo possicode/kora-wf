@@ -1,21 +1,27 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "workflow node result",
+  "description": "节点执行结果，写入 context.yaml 里的 result_file（<run>/nodes/<node>/result.json）。多余字段会被 engine 忽略。",
   "type": "object",
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["needs_input", "succeeded", "failed"]
+      "enum": ["needs_input", "succeeded", "failed"],
+      "description": "必填。needs_input 挂起等待用户回答；succeeded 校验产物后推进；failed 记为该节点失败。"
     },
     "summary": {
-      "type": "string"
+      "type": "string",
+      "default": "",
+      "description": "可选，缺省为空字符串。给用户看的简短结论。"
     },
     "questions": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "default": [],
+      "description": "可选，缺省为空数组。status 为 needs_input 时必须至少有一条问题，否则 engine 报错。"
     }
   },
-  "required": ["status", "summary", "questions"],
-  "additionalProperties": false
+  "required": ["status"]
 }

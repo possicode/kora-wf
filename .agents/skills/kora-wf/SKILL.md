@@ -94,7 +94,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 
 使用 context 里 `node.skill` 对应的 skill，执行且仅执行这一个节点，产物只写入
 `output_directory`。执行完把 `{"status": ..., "summary": ..., "questions": [...]}` 写入
-context 里的 `result_file`，形状见 `schemas/node-result.schema.json`。
+context 里的 `result_file`，形状见 `schemas/node-result.schema.json`（只有 `status` 必填，
+`summary`、`questions` 可省略，缺省分别为空字符串和空数组）。
 
 engine 会校验声明的必需产物，缺任何一个都会判该节点失败；报 `succeeded` 前自己先确认产物
 已落盘。
