@@ -26,18 +26,20 @@ import {
 } from "./workflow.js";
 
 export interface StartOptions {
-  projectRoot: string;
+  workspaceRoot: string;
+  skillRoot: string;
   workflowName: string;
   parameterTokens: string[];
 }
 
 export interface RunOptions {
-  projectRoot: string;
+  workspaceRoot: string;
+  skillRoot: string;
   runId: string;
 }
 
-export async function chooseWorkflow(projectRoot: string): Promise<EngineResult> {
-  const workflows = await listWorkflows(projectRoot);
+export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
+  const workflows = await listWorkflows(skillRoot);
   if (workflows.length === 0) {
     throw new Error(`No workflows found under ${WORKFLOW_DIRECTORY_LABEL}/`);
   }
@@ -49,15 +51,18 @@ export async function chooseWorkflow(projectRoot: string): Promise<EngineResult>
 }
 
 export async function startRun(options: StartOptions): Promise<EngineResult> {
-  const { workflow, digest } = await loadWorkflow(options.projectRoot, options.workflowName);
+  const { workflow, digest } = await loadWorkflow(
+    options.skillRoot,
+    options.workflowName,
+  );
   const params = parseWorkflowParams(workflow, options.parameterTokens);
   const state = createRunState(workflow, digest, params);
-  const runDir = runDirectory(options.projectRoot, state.run_id);
+  const runDir = runDirectory(options.workspaceRoot, state.run_id);
 
   await mkdir(runDir, { recursive: true });
   await saveRunState(runDir, state);
 
-  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
+  return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
 export async function continueRun(options: RunOptions): Promise<EngineResult> {
@@ -78,7 +83,13 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
   resetForRerun(workflow, node, state);
   await saveRunState(runDir, state);
 
-  return prepareNode({ workflow, node, state, runDir, projectRoot: options.projectRoot });
+  return prepareNode({
+    workflow,
+    node,
+    state,
+    runDir,
+    workspaceRoot: options.workspaceRoot,
+  });
 }
 
 function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
@@ -122,18 +133,21 @@ export async function advanceRun(options: RunOptions): Promise<EngineResult> {
   const completed = await completeNode({ node, state, runDir });
   if (completed) return completed;
 
-  return prepareNext({ workflow, state, runDir, projectRoot: options.projectRoot });
+  return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
 async function loadRun(
   options: RunOptions,
 ): Promise<{ workflow: Workflow; state: RunState; runDir: string }> {
-  const runDir = runDirectory(options.projectRoot, options.runId);
+  const runDir = runDirectory(options.workspaceRoot, options.runId);
   if (!existsSync(path.join(runDir, "run.json"))) {
     throw new Error(`Run not found: ${options.runId}`);
   }
   const state = await loadRunState(runDir);
-  const { workflow, digest } = await loadWorkflow(options.projectRoot, state.workflow_id);
+  const { workflow, digest } = await loadWorkflow(
+    options.skillRoot,
+    state.workflow_id,
+  );
   if (state.workflow_version !== digest) {
     throw new Error(
       `Workflow "${WORKFLOW_DIRECTORY_LABEL}/${state.workflow_id}.yaml" has changed since run ${state.run_id} started; start a new run`,
@@ -143,14 +157,14 @@ async function loadRun(
 }
 
 interface PrepareNextOptions {
-  projectRoot: string;
+  workspaceRoot: string;
   workflow: Workflow;
   state: RunState;
   runDir: string;
 }
 
 async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
-  const { workflow, state, runDir, projectRoot } = options;
+  const { workflow, state, runDir, workspaceRoot } = options;
 
   const node = firstPendingNode(workflow, state);
   if (!node) {
@@ -160,7 +174,7 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
     return finalResult(state);
   }
 
-  return prepareNode({ workflow, node, state, runDir, projectRoot });
+  return prepareNode({ workflow, node, state, runDir, workspaceRoot });
 }
 
 function firstPendingNode(workflow: Workflow, state: RunState): WorkflowNode | undefined {
@@ -172,7 +186,7 @@ function firstPendingNode(workflow: Workflow, state: RunState): WorkflowNode | u
 }
 
 interface PrepareOptions {
-  projectRoot: string;
+  workspaceRoot: string;
   workflow: Workflow;
   node: WorkflowNode;
   state: RunState;
@@ -180,7 +194,7 @@ interface PrepareOptions {
 }
 
 async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
-  const { workflow, node, state, runDir, projectRoot } = options;
+  const { workflow, node, state, runDir, workspaceRoot } = options;
   const current = nodeState(state, node.id);
   const nodeDir = path.join(runDir, "nodes", node.id);
   const outputDir = path.join(nodeDir, "output");
@@ -201,7 +215,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
         name: node.name,
         skill: node.skill,
       },
-      project_root: projectRoot,
+      workspace_root: workspaceRoot,
       output_directory: outputDir,
       result_file: resultPath,
       inputs,

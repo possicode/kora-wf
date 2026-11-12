@@ -11,6 +11,9 @@ const temporaryRoots: string[] = [];
 const workflowFilePath = (root: string, name: string): string =>
   path.join(root, ".agents", "skills", "kora-wf", "workflows", `${name}.yaml`);
 
+const workflowSkillRoot = (root: string): string =>
+  path.join(root, ".agents", "skills", "kora-wf");
+
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
 });
@@ -117,7 +120,7 @@ describe("workflow engine", () => {
 
   it("rejects unknown workflow parameters before starting a run", async () => {
     const root = await createFixture();
-    const { workflow } = await loadWorkflow(root, "test");
+    const { workflow } = await loadWorkflow(workflowSkillRoot(root), "test");
     expect(() => parseWorkflowParams(workflow, ["unknown=value"])).toThrow(
       "Unknown parameter: unknown",
     );
@@ -125,7 +128,7 @@ describe("workflow engine", () => {
 
   it("rejects duplicate workflow parameters", async () => {
     const root = await createFixture();
-    const { workflow } = await loadWorkflow(root, "test");
+    const { workflow } = await loadWorkflow(workflowSkillRoot(root), "test");
     expect(() => parseWorkflowParams(workflow, ["target=./a", "target=./b"])).toThrow(
       "Duplicate parameter: target",
     );
@@ -306,10 +309,47 @@ describe("workflow engine", () => {
       "utf8",
     );
 
-    const listed = await chooseWorkflow(root);
+    const listed = await chooseWorkflow(workflowSkillRoot(root));
     if (listed.status !== "choose_workflow") throw new Error("Expected a workflow list");
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
   });
+
+  it("uses user-level resources while keeping run state in the workspace", async () => {
+    const resourceRoot = await createFixture();
+    const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "workflow-workspace-"));
+    temporaryRoots.push(workspaceRoot);
+    const skillRoot = workflowSkillRoot(resourceRoot);
+
+    const listed = await chooseWorkflow(skillRoot);
+    if (listed.status !== "choose_workflow") {
+      throw new Error("Expected a workflow list");
+    }
+    expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["test"]);
+
+    const first = await startRun({
+      workspaceRoot,
+      skillRoot,
+      workflowName: "test",
+      parameterTokens: [],
+    });
+    expect(first.status).toBe("ready");
+    if (first.status !== "ready") throw new Error("Expected the first node to be ready");
+
+    expect(first.output_directory).toContain(
+      path.join(workspaceRoot, ".workflow", "runs", first.run_id),
+    );
+    const context = await readFile(first.context_path, "utf8");
+    expect(context).toContain("workspace_root:");
+    expect(context).not.toContain("project_root:");
+    expect(
+      await readFile(
+        path.join(workspaceRoot, ".workflow", "runs", first.run_id, "run.json"),
+        "utf8",
+      ),
+    ).toContain('"workflow_id": "test"');
+    expect(existsSync(path.join(resourceRoot, ".workflow"))).toBe(false);
+  });
+
 });
 
 async function act(
@@ -337,15 +377,28 @@ async function act(
 }
 
 function start(root: string, parameterTokens: string[] = []) {
-  return startRun({ projectRoot: root, workflowName: "test", parameterTokens });
+  return startRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    workflowName: "test",
+    parameterTokens,
+  });
 }
 
 function proceed(root: string, runId: string) {
-  return continueRun({ projectRoot: root, runId });
+  return continueRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    runId,
+  });
 }
 
 function advance(root: string, runId: string) {
-  return advanceRun({ projectRoot: root, runId });
+  return advanceRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    runId,
+  });
 }
 
 function requirementsFiles(): Record<string, string> {

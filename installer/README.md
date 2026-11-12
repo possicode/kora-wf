@@ -1,24 +1,33 @@
 # @possicode/kora-wf
 
-把 Codex workflow skill 及其内置的工作流定义增量安装到已有项目。
+把 Codex workflow skill 及其内置的工作流定义增量安装到当前项目或用户根目录。
 
 ## 使用
 
 ```bash
-npx --package @possicode/kora-wf kora-wf install /path/to/project --dry-run
-npx --package @possicode/kora-wf kora-wf install /path/to/project
+npx --package @possicode/kora-wf kora-wf install
+npx --package @possicode/kora-wf kora-wf install --scope project
+npx --package @possicode/kora-wf kora-wf install --scope user
 ```
 
 全局安装：
 
 ```bash
 npm install --global @possicode/kora-wf
-kora-wf install /path/to/project
+kora-wf install
 ```
+
+不传 `--scope` 时，交互终端会询问安装级别；非交互环境或使用 `--json` 时默认使用
+`project`。
+
+- `--scope project`：安装到执行命令时的当前目录，即项目级 `.agents/skills/`。
+- `--scope user`：安装到用户根目录，即用户级 `~/.agents/skills/`。
+- workflow 和节点 skill 始终从当前加载的 kora-wf skill 所在安装目录读取；run 状态和产物
+  始终写入当前项目的 `.workflow/`。
 
 ## 安装行为
 
-- 向目标项目补充 `.agents/skills/`，工作流定义随 skill 一起装在
+- 向安装根目录补充 `.agents/skills/`，工作流定义随 skill 一起装在
   `.agents/skills/kora-wf/workflows/`。
 - 源包中的同名文件会覆盖目标旧文件。
 - 目标中额外的文件、skill 和 workflow 会保留。

@@ -16,11 +16,10 @@ import {
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
-const WORKFLOW_DIRECTORY = [".agents", "skills", "kora-wf", "workflows"];
-export const WORKFLOW_DIRECTORY_LABEL = WORKFLOW_DIRECTORY.join("/");
+export const WORKFLOW_DIRECTORY_LABEL = ".agents/skills/kora-wf/workflows";
 
-export function workflowDirectory(projectRoot: string): string {
-  return path.join(projectRoot, ...WORKFLOW_DIRECTORY);
+export function workflowDirectory(skillRoot: string): string {
+  return path.join(skillRoot, "workflows");
 }
 
 const workflowSummarySchema = z.object({
@@ -32,8 +31,8 @@ function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export async function listWorkflows(projectRoot: string): Promise<WorkflowSummary[]> {
-  const directory = workflowDirectory(projectRoot);
+export async function listWorkflows(skillRoot: string): Promise<WorkflowSummary[]> {
+  const directory = workflowDirectory(skillRoot);
   if (!existsSync(directory)) return [];
 
   const names = (await readdir(directory))
@@ -60,18 +59,14 @@ export async function listWorkflows(projectRoot: string): Promise<WorkflowSummar
 }
 
 export async function loadWorkflow(
-  projectRoot: string,
+  skillRoot: string,
   workflowName: string,
 ): Promise<{ workflow: Workflow; digest: string }> {
   if (!WORKFLOW_NAME.test(workflowName)) {
     throw new Error(`Invalid workflow name: ${workflowName}`);
   }
 
-  const filePath = path.join(
-    projectRoot,
-    ...WORKFLOW_DIRECTORY,
-    `${workflowName}.yaml`,
-  );
+  const filePath = path.join(workflowDirectory(skillRoot), `${workflowName}.yaml`);
   if (!existsSync(filePath)) {
     throw new Error(
       `Workflow not found: ${WORKFLOW_DIRECTORY_LABEL}/${workflowName}.yaml`,
@@ -85,7 +80,7 @@ export async function loadWorkflow(
   }
 
   validateWorkflowGraph(parsed);
-  validateSkills(projectRoot, parsed);
+  validateSkills(skillRoot, parsed);
   return { workflow: parsed, digest: sha256(source) };
 }
 
@@ -161,10 +156,10 @@ function validateWorkflowGraph(workflow: Workflow): void {
   topologicalNodes(workflow);
 }
 
-function validateSkills(projectRoot: string, workflow: Workflow): void {
+function validateSkills(skillRoot: string, workflow: Workflow): void {
+  const skillsRoot = path.dirname(skillRoot);
   for (const node of workflow.nodes) {
-    const skillPath = path.join(projectRoot, ".agents", "skills", node.skill, "SKILL.md");
-    if (!existsSync(skillPath)) {
+    if (!existsSync(path.join(skillsRoot, node.skill, "SKILL.md"))) {
       throw new Error(`Node "${node.id}" references missing skill "${node.skill}"`);
     }
   }

@@ -2,7 +2,16 @@ import { Command, CommanderError } from "commander";
 import { advanceRun, chooseWorkflow, continueRun, startRun } from "./engine.js";
 import type { EngineResult } from "./types.js";
 
-export async function main(args: string[], cwd = process.cwd()): Promise<number> {
+interface MainOptions {
+  workspaceRoot: string;
+  skillRoot: string;
+}
+
+export async function main(
+  args: string[],
+  options: MainOptions,
+): Promise<number> {
+  const { workspaceRoot, skillRoot } = options;
   let exitCode = 0;
   const program = new Command();
 
@@ -16,7 +25,7 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     .command("choose")
     .description("列出工作流清单，供 agent 让用户选择后开新 run")
     .action(async () => {
-      exitCode = emit(await chooseWorkflow(cwd));
+      exitCode = emit(await chooseWorkflow(skillRoot));
     });
 
   program
@@ -26,7 +35,12 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     .argument("[params...]", "工作流参数，使用 key=value 形式")
     .action(async (workflowName: string, parameterTokens: string[]) => {
       exitCode = emit(
-        await startRun({ projectRoot: cwd, workflowName, parameterTokens }),
+        await startRun({
+          workspaceRoot,
+          skillRoot,
+          workflowName,
+          parameterTokens,
+        }),
       );
     });
 
@@ -35,7 +49,7 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     .description("提交当前节点结果并推进 run，返回下一个待执行节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
-      exitCode = emit(await advanceRun({ projectRoot: cwd, runId }));
+      exitCode = emit(await advanceRun({ workspaceRoot, skillRoot, runId }));
     });
 
   program
@@ -43,7 +57,7 @@ export async function main(args: string[], cwd = process.cwd()): Promise<number>
     .description("接着推进 run：重跑当前节点或失败节点，并作废其下游产物")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
-      exitCode = emit(await continueRun({ projectRoot: cwd, runId }));
+      exitCode = emit(await continueRun({ workspaceRoot, skillRoot, runId }));
     });
 
   try {

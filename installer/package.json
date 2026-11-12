@@ -1,7 +1,7 @@
 {
   "name": "@possicode/kora-wf",
   "version": "0.1.0",
-  "description": "Install Codex workflow skills (with bundled workflow definitions) into an existing project without deleting project files.",
+  "description": "Install Codex workflow skills (with bundled workflow definitions) at project or user scope without deleting existing files.",
   "keywords": [
     "codex",
     "workflow",

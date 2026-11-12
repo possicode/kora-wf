@@ -47,8 +47,11 @@ engine。
 
 ### 1. 列工作流并让用户选
 
+下文用 `<kora-wf-skill-dir>` 表示当前加载的 kora-wf skill 所在目录。执行前把它替换为该目录
+的绝对路径；始终调用当前 skill 自带的 engine，由 engine 自行判断项目级或用户级资源：
+
 ```bash
-node .agents/skills/kora-wf/scripts/run.mjs choose
+node "<kora-wf-skill-dir>/scripts/run.mjs" choose
 ```
 
 返回 `choose_workflow`，`workflows` 是 engine 给出的清单。把清单原样摆给用户选（用
@@ -57,7 +60,7 @@ AskUserQuestion），不要替用户决定，也不要跳过这一步直接 `sta
 ### 2. 开工
 
 ```bash
-node .agents/skills/kora-wf/scripts/run.mjs start <workflow-name>
+node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 ```
 
 不传参数，全部走工作流声明的默认值。engine 报缺必填参数时，把报错原样交给用户，不要自己
@@ -69,7 +72,7 @@ node .agents/skills/kora-wf/scripts/run.mjs start <workflow-name>
 ## 继续
 
 ```bash
-node .agents/skills/kora-wf/scripts/run.mjs continue <run-id>
+node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 ```
 
 返回与 `ready` 相同：重新给出 `context_path`，你可以接着执行当前节点。
@@ -99,7 +102,7 @@ engine 会校验声明的必需产物，缺任何一个都会判该节点失败�
 ### 3. 交付
 
 ```bash
-node .agents/skills/kora-wf/scripts/run.mjs advance <run-id>
+node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id>
 ```
 
 engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `ready` 或终态。重复第 1、2

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const projectRoot = path.resolve(engineRoot, "..");
+const repositoryRoot = path.resolve(engineRoot, "..");
 
 await build({
   entryPoints: [path.join(engineRoot, "src", "cli.ts")],
@@ -13,7 +13,7 @@ await build({
   format: "esm",
   target: "node22",
   outfile: path.join(
-    projectRoot,
+    repositoryRoot,
     ".agents",
     "skills",
     "kora-wf",
