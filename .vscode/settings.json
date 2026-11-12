@@ -22,14 +22,18 @@
     "**/package-lock.json",
     "**/*.tgz",
     "**/dist",
-    ".vscode"
+    ".vscode",
+    ".agents/skills/kora-wf/scripts/run.mjs"
   ],
   "cSpell.words": [
     "codex",
+    "esbuild",
     "kora",
+    "outfile",
     "possicode",
+    "postpack",
     "tsx",
-    "vitest",
-    "typecheck"
+    "typecheck",
+    "vitest"
   ]
 }
