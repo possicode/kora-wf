@@ -1,5 +1,5 @@
 {
-  "name": "codex-workflow",
+  "name": "@possicode/kora-wf-engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
