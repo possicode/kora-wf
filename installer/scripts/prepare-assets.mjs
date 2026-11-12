@@ -17,10 +17,5 @@ await cp(
   path.join(assetsRoot, "skills"),
   { recursive: true },
 );
-await cp(
-  path.join(projectRoot, "workflows"),
-  path.join(assetsRoot, "workflows"),
-  { recursive: true },
-);
 
 process.stdout.write(`Prepared npm assets at ${assetsRoot}\n`);

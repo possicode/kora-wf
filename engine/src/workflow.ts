@@ -16,6 +16,13 @@ import {
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
+const WORKFLOW_DIRECTORY = [".agents", "skills", "workflow", "workflows"];
+export const WORKFLOW_DIRECTORY_LABEL = WORKFLOW_DIRECTORY.join("/");
+
+export function workflowDirectory(projectRoot: string): string {
+  return path.join(projectRoot, ...WORKFLOW_DIRECTORY);
+}
+
 const workflowSummarySchema = z.object({
   id: z.string().regex(WORKFLOW_NAME),
   description: z.string().optional(),
@@ -26,7 +33,7 @@ function sha256(value: string | Buffer): string {
 }
 
 export async function listWorkflows(projectRoot: string): Promise<WorkflowSummary[]> {
-  const directory = path.join(projectRoot, "workflows");
+  const directory = workflowDirectory(projectRoot);
   if (!existsSync(directory)) return [];
 
   const names = (await readdir(directory))
@@ -60,9 +67,15 @@ export async function loadWorkflow(
     throw new Error(`Invalid workflow name: ${workflowName}`);
   }
 
-  const filePath = path.join(projectRoot, "workflows", `${workflowName}.yaml`);
+  const filePath = path.join(
+    projectRoot,
+    ...WORKFLOW_DIRECTORY,
+    `${workflowName}.yaml`,
+  );
   if (!existsSync(filePath)) {
-    throw new Error(`Workflow not found: workflows/${workflowName}.yaml`);
+    throw new Error(
+      `Workflow not found: ${WORKFLOW_DIRECTORY_LABEL}/${workflowName}.yaml`,
+    );
   }
 
   const source = await readFile(filePath, "utf8");

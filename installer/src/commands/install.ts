@@ -1,27 +1,40 @@
 import path from "node:path";
-import { installWorkflowAssets } from "../installer.mjs";
+import type { Command } from "commander";
+import { type InstallResult, installWorkflowAssets } from "../installer.js";
 
-export function registerInstallCommand(program, { sourceRoot }) {
+interface InstallCommandOptions {
+  dryRun?: boolean;
+  json?: boolean;
+}
+
+interface RegisterInstallCommandContext {
+  sourceRoot: string;
+}
+
+export function registerInstallCommand(
+  program: Command,
+  { sourceRoot }: RegisterInstallCommandContext,
+): void {
   program
     .command("install")
-    .description("向已有项目增量安装或更新 skills 和 workflows")
+    .description("向已有项目增量安装或更新 workflow skills")
     .argument("[target]", "目标项目根目录，默认为当前目录")
     .option("--dry-run", "只输出变更计划，不修改文件")
     .option("--json", "输出机器可读 JSON")
-    .action(async (target, options) => {
+    .action(async (target: string | undefined, options: InstallCommandOptions) => {
       const targetRoot = path.resolve(target ?? process.cwd());
 
       try {
         const result = await installWorkflowAssets({
           sourceRoot,
           targetRoot,
-          dryRun: options.dryRun,
+          ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
         });
-        printResult(result, options.json);
+        printResult(result, options.json === true);
         if (result.conflicts.length > 0) process.exitCode = 2;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (options.json) {
+        if (options.json === true) {
           process.stdout.write(
             `${JSON.stringify({ status: "failed", error: message }, null, 2)}\n`,
           );
@@ -33,7 +46,7 @@ export function registerInstallCommand(program, { sourceRoot }) {
     });
 }
 
-function printResult(result, json) {
+function printResult(result: InstallResult, json: boolean): void {
   if (json) {
     process.stdout.write(
       `${JSON.stringify(

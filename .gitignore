@@ -1,6 +1,7 @@
 engine/node_modules/
 installer/node_modules/
 engine/dist/
+installer/dist/
 .workflow/
 .trae/documents/
 coverage/

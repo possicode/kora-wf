@@ -1,21 +1,25 @@
 #!/usr/bin/env node
 
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
-import packageJson from "../package.json" with { type: "json" };
-import { registerInstallCommand } from "../src/commands/install.mjs";
+import { registerInstallCommand } from "./commands/install.js";
 
 const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+const { version } = JSON.parse(
+  readFileSync(path.join(packageRoot, "package.json"), "utf8"),
+) as { version: string };
+
 const program = new Command();
 
 program
   .name("possicode-wf")
-  .description("向已有项目增量安装 Codex workflow skills 和 workflow 定义")
-  .version(packageJson.version)
+  .description("向已有项目增量安装 Codex workflow skills 及其工作流定义")
+  .version(version)
   .showHelpAfterError("（使用 --help 查看可用命令）")
   .showSuggestionAfterError();
 

@@ -1,22 +1,37 @@
-import {
-  copyFile,
-  lstat,
-  mkdir,
-  readdir,
-  rename,
-  unlink,
-} from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
-const ASSET_DIRECTORIES = [
+export interface AssetDirectory {
+  source: string;
+  destination: string;
+}
+
+export interface InstallConflict {
+  path: string;
+  reason: string;
+}
+
+export interface InstallResult {
+  sourceRoot: string;
+  targetRoot: string;
+  dryRun: boolean;
+  createdDirectories: string[];
+  createdFiles: string[];
+  updatedFiles: string[];
+  conflicts: InstallConflict[];
+}
+
+export interface InstallOptions {
+  sourceRoot: string;
+  targetRoot: string;
+  dryRun?: boolean;
+}
+
+const ASSET_DIRECTORIES: AssetDirectory[] = [
   {
     source: "skills",
     destination: path.join(".agents", "skills"),
-  },
-  {
-    source: "workflows",
-    destination: "workflows",
   },
 ];
 
@@ -24,12 +39,12 @@ export async function installWorkflowAssets({
   sourceRoot,
   targetRoot,
   dryRun = false,
-}) {
+}: InstallOptions): Promise<InstallResult> {
   const source = path.resolve(sourceRoot);
   const target = path.resolve(targetRoot);
   await validateSource(source);
 
-  const result = {
+  const result: InstallResult = {
     sourceRoot: source,
     targetRoot: target,
     dryRun,
@@ -54,7 +69,7 @@ export async function installWorkflowAssets({
   return result;
 }
 
-async function validateSource(sourceRoot) {
+async function validateSource(sourceRoot: string): Promise<void> {
   for (const asset of ASSET_DIRECTORIES) {
     const sourcePath = path.join(sourceRoot, asset.source);
     const stats = await statOrUndefined(sourcePath);
@@ -64,13 +79,21 @@ async function validateSource(sourceRoot) {
   }
 }
 
+interface MergeDirectoryOptions {
+  sourceDirectory: string;
+  destinationDirectory: string;
+  relativeBase: string;
+  dryRun: boolean;
+  result: InstallResult;
+}
+
 async function mergeDirectory({
   sourceDirectory,
   destinationDirectory,
   relativeBase,
   dryRun,
   result,
-}) {
+}: MergeDirectoryOptions): Promise<void> {
   const destinationStats = await statOrUndefined(destinationDirectory);
   if (destinationStats && !destinationStats.isDirectory()) {
     result.conflicts.push({
@@ -131,7 +154,10 @@ async function mergeDirectory({
   }
 }
 
-async function replaceFileAtomically(sourcePath, destinationPath) {
+async function replaceFileAtomically(
+  sourcePath: string,
+  destinationPath: string,
+): Promise<void> {
   const temporaryPath = path.join(
     path.dirname(destinationPath),
     `.workflow-install-${process.pid}-${randomUUID()}`,
@@ -140,13 +166,13 @@ async function replaceFileAtomically(sourcePath, destinationPath) {
     await copyFile(sourcePath, temporaryPath);
     await rename(temporaryPath, destinationPath);
   } finally {
-    await unlink(temporaryPath).catch((error) => {
+    await unlink(temporaryPath).catch((error: unknown) => {
       if (!isNotFound(error)) throw error;
     });
   }
 }
 
-async function statOrUndefined(filePath) {
+async function statOrUndefined(filePath: string) {
   try {
     return await lstat(filePath);
   } catch (error) {
@@ -155,6 +181,10 @@ async function statOrUndefined(filePath) {
   }
 }
 
-function isNotFound(error) {
-  return error && typeof error === "object" && error.code === "ENOENT";
+function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    (error as NodeJS.ErrnoException).code === "ENOENT"
+  );
 }

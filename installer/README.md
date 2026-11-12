@@ -1,6 +1,6 @@
 # @possicode/workflow
 
-把 Codex workflow skills 和 workflow 定义增量安装到已有项目。
+把 Codex workflow skill 及其内置的工作流定义增量安装到已有项目。
 
 ## 使用
 
@@ -18,7 +18,8 @@ possicode-wf install /path/to/project
 
 ## 安装行为
 
-- 向目标项目补充 `.agents/skills/` 和 `workflows/`。
+- 向目标项目补充 `.agents/skills/`，工作流定义随 skill 一起装在
+  `.agents/skills/workflow/workflows/`。
 - 源包中的同名文件会覆盖目标旧文件。
 - 目标中额外的文件、skill 和 workflow 会保留。
 - 不会清空或镜像目标目录。

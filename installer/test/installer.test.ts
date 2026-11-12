@@ -3,9 +3,9 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { installWorkflowAssets } from "../src/installer.mjs";
+import { installWorkflowAssets } from "../src/installer.js";
 
-const temporaryRoots = [];
+const temporaryRoots: string[] = [];
 
 afterEach(async () => {
   await Promise.all(
@@ -48,7 +48,17 @@ describe("installWorkflowAssets", () => {
       "engine",
     );
     assert.equal(
-      await readFile(path.join(targetRoot, "workflows", "webapp.yaml"), "utf8"),
+      await readFile(
+        path.join(
+          targetRoot,
+          ".agents",
+          "skills",
+          "workflow",
+          "workflows",
+          "webapp.yaml",
+        ),
+        "utf8",
+      ),
       "id: webapp\n",
     );
     assert.equal(
@@ -70,28 +80,38 @@ describe("installWorkflowAssets", () => {
     assert.equal(result.createdFiles.length, 3);
     assert.equal(result.updatedFiles.length, 0);
     await assert.rejects(
-      readFile(path.join(targetRoot, "workflows", "webapp.yaml"), "utf8"),
+      readFile(
+        path.join(
+          targetRoot,
+          ".agents",
+          "skills",
+          "workflow",
+          "workflows",
+          "webapp.yaml",
+        ),
+        "utf8",
+      ),
       { code: "ENOENT" },
     );
   });
 });
 
-async function createSource() {
+async function createSource(): Promise<string> {
   const root = await createTemporaryRoot("source");
   const workflowSkill = path.join(root, "skills", "workflow");
   await mkdir(workflowSkill, { recursive: true });
   await writeFile(path.join(workflowSkill, "SKILL.md"), "skill", "utf8");
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");
-  await mkdir(path.join(root, "workflows"), { recursive: true });
+  await mkdir(path.join(workflowSkill, "workflows"), { recursive: true });
   await writeFile(
-    path.join(root, "workflows", "webapp.yaml"),
+    path.join(workflowSkill, "workflows", "webapp.yaml"),
     "id: webapp\n",
     "utf8",
   );
   return root;
 }
 
-async function createTemporaryRoot(prefix) {
+async function createTemporaryRoot(prefix: string): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), `workflow-${prefix}-`));
   temporaryRoots.push(root);
   return root;

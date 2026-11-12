@@ -14,6 +14,7 @@ import {
   nodeResultSchema,
 } from "./types.js";
 import {
+  WORKFLOW_DIRECTORY_LABEL,
   downstreamNodes,
   listWorkflows,
   loadRunState,
@@ -38,7 +39,7 @@ export interface RunOptions {
 export async function chooseWorkflow(projectRoot: string): Promise<EngineResult> {
   const workflows = await listWorkflows(projectRoot);
   if (workflows.length === 0) {
-    throw new Error("No workflows found under workflows/");
+    throw new Error(`No workflows found under ${WORKFLOW_DIRECTORY_LABEL}/`);
   }
 
   return {
@@ -135,7 +136,7 @@ async function loadRun(
   const { workflow, digest } = await loadWorkflow(options.projectRoot, state.workflow_id);
   if (state.workflow_version !== digest) {
     throw new Error(
-      `Workflow "workflows/${state.workflow_id}.yaml" has changed since run ${state.run_id} started; start a new run`,
+      `Workflow "${WORKFLOW_DIRECTORY_LABEL}/${state.workflow_id}.yaml" has changed since run ${state.run_id} started; start a new run`,
     );
   }
   return { workflow, state, runDir };

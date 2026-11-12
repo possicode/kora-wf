@@ -1,7 +1,7 @@
 {
   "name": "@possicode/workflow",
   "version": "0.1.0",
-  "description": "Install Codex workflow skills and workflow definitions into an existing project without deleting project files.",
+  "description": "Install Codex workflow skills (with bundled workflow definitions) into an existing project without deleting project files.",
   "keywords": [
     "codex",
     "workflow",
@@ -11,8 +11,7 @@
   "type": "module",
   "license": "MIT",
   "files": [
-    "bin",
-    "src",
+    "dist",
     "assets",
     "README.md",
     "LICENSE"
@@ -21,20 +20,27 @@
     "node": ">=22"
   },
   "bin": {
-    "possicode-wf": "./bin/cli.mjs"
+    "possicode-wf": "./dist/cli.js"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "assets:prepare": "node scripts/prepare-assets.mjs",
     "assets:clean": "node scripts/clean-assets.mjs",
-    "prepack": "npm run assets:prepare",
+    "prepack": "npm run build && npm run assets:prepare",
     "postpack": "npm run assets:clean",
-    "test": "node --test",
-    "prepublishOnly": "npm test"
+    "test": "node --import tsx --test test/*.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "dependencies": {
     "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
   }
 }

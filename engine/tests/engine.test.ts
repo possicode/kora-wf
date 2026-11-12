@@ -8,6 +8,9 @@ import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
 
+const workflowFilePath = (root: string, name: string): string =>
+  path.join(root, ".agents", "skills", "workflow", "workflows", `${name}.yaml`);
+
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
 });
@@ -272,7 +275,7 @@ describe("workflow engine", () => {
     const first = await start(root);
     if (first.status !== "ready") throw new Error("Expected the requirements node");
 
-    const workflowPath = path.join(root, "workflows", "test.yaml");
+    const workflowPath = workflowFilePath(root, "test");
     await writeFile(
       workflowPath,
       `${await readFile(workflowPath, "utf8")}\n# changed\n`,
@@ -290,7 +293,7 @@ describe("workflow engine", () => {
   it("lists workflows without validating every node skill", async () => {
     const root = await createFixture();
     await writeFile(
-      path.join(root, "workflows", "broken.yaml"),
+      workflowFilePath(root, "broken"),
       [
         "id: broken",
         "description: Broken workflow",
@@ -368,7 +371,9 @@ function verifyFiles(): Record<string, string> {
 async function createFixture(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "workflow-engine-"));
   temporaryRoots.push(root);
-  await mkdir(path.join(root, "workflows"), { recursive: true });
+  await mkdir(path.join(root, ".agents", "skills", "workflow", "workflows"), {
+    recursive: true,
+  });
 
   for (const skill of [
     "webapp-requirements",
@@ -386,7 +391,7 @@ async function createFixture(): Promise<string> {
   }
 
   await writeFile(
-    path.join(root, "workflows", "test.yaml"),
+    workflowFilePath(root, "test"),
     `id: test
 params:
   target:
