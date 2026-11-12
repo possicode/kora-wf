@@ -298,7 +298,7 @@ function getTemplateValue(
     const outputName = segments[3];
     const output = state.nodes[nodeId]?.outputs[outputName];
     if (!output) throw new Error(`Input references missing output: ${expression}`);
-    return path.join(runDir, output.path);
+    return path.join(runDir, "nodes", nodeId, output.path);
   }
   throw new Error(`Unknown workflow input expression: ${expression}`);
 }

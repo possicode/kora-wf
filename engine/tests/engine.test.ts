@@ -273,6 +273,34 @@ describe("workflow engine", () => {
     expect(next.node_id).toBe("solution");
   });
 
+  it("resolves upstream artifacts to their real paths", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.status !== "ready") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "succeeded",
+      summary: "Requirements confirmed",
+    });
+
+    const next = await advance(root, first.run_id);
+    expect(next.status).toBe("ready");
+    if (next.status !== "ready") throw new Error("Expected the solution node");
+
+    const requirementsPath = path.join(
+      root,
+      ".workflow",
+      "runs",
+      first.run_id,
+      "nodes",
+      "requirements",
+      "output",
+      "requirements.md",
+    );
+    expect(existsSync(requirementsPath)).toBe(true);
+    expect(await readFile(next.context_path, "utf8")).toContain(requirementsPath);
+  });
+
   it("refuses to resume a run after its workflow changed", async () => {
     const root = await createFixture();
     const first = await start(root);
