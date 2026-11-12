@@ -1,11 +1,11 @@
 ---
-name: workflow
-description: 通过 `/workflow` 指令运行仓库工作流。壳子只做调度：列工作流、start、advance、continue；具体做什么由工作流节点的 skill 决定。
+name: kora-wf
+description: 通过 `/kora-wf` 指令运行仓库工作流。壳子只做调度：列工作流、start、advance、continue；具体做什么由工作流节点的 skill 决定。
 ---
 
 # 工作流
 
-用户输入 `/workflow`，或要求运行本仓库中的命名工作流时，使用此 skill。
+用户输入 `/kora-wf`，或要求运行本仓库中的命名工作流时，使用此 skill。
 
 ## 入口
 
@@ -14,13 +14,13 @@ description: 通过 `/workflow` 指令运行仓库工作流。壳子只做调度
 新起一个 run：
 
 ```text
-/workflow
+/kora-wf
 ```
 
 继续一个 run：
 
 ```text
-/workflow
+/kora-wf
 run_id: <run-id>
 ```
 
@@ -48,7 +48,7 @@ engine。
 ### 1. 列工作流并让用户选
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs choose
+node .agents/skills/kora-wf/scripts/run.mjs choose
 ```
 
 返回 `choose_workflow`，`workflows` 是 engine 给出的清单。把清单原样摆给用户选（用
@@ -57,7 +57,7 @@ AskUserQuestion），不要替用户决定，也不要跳过这一步直接 `sta
 ### 2. 开工
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs start <workflow-name>
+node .agents/skills/kora-wf/scripts/run.mjs start <workflow-name>
 ```
 
 不传参数，全部走工作流声明的默认值。engine 报缺必填参数时，把报错原样交给用户，不要自己
@@ -69,7 +69,7 @@ node .agents/skills/workflow/scripts/run.mjs start <workflow-name>
 ## 继续
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs continue <run-id>
+node .agents/skills/kora-wf/scripts/run.mjs continue <run-id>
 ```
 
 返回与 `ready` 相同：重新给出 `context_path`，你可以接着执行当前节点。
@@ -99,7 +99,7 @@ engine 会校验声明的必需产物，缺任何一个都会判该节点失败�
 ### 3. 交付
 
 ```bash
-node .agents/skills/workflow/scripts/run.mjs advance <run-id>
+node .agents/skills/kora-wf/scripts/run.mjs advance <run-id>
 ```
 
 engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `ready` 或终态。重复第 1、2

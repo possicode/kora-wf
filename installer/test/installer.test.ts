@@ -17,11 +17,11 @@ describe("installWorkflowAssets", () => {
   it("覆盖同名旧文件，同时保留目标中额外的文件", async () => {
     const sourceRoot = await createSource();
     const targetRoot = await createTemporaryRoot("target");
-    await mkdir(path.join(targetRoot, ".agents", "skills", "workflow"), {
+    await mkdir(path.join(targetRoot, ".agents", "skills", "kora-wf"), {
       recursive: true,
     });
     await writeFile(
-      path.join(targetRoot, ".agents", "skills", "workflow", "SKILL.md"),
+      path.join(targetRoot, ".agents", "skills", "kora-wf", "SKILL.md"),
       "项目原有内容",
       "utf8",
     );
@@ -31,18 +31,18 @@ describe("installWorkflowAssets", () => {
 
     assert.equal(result.createdFiles.length, 2);
     assert.deepEqual(result.updatedFiles, [
-      path.join(".agents", "skills", "workflow", "SKILL.md"),
+      path.join(".agents", "skills", "kora-wf", "SKILL.md"),
     ]);
     assert.equal(
       await readFile(
-        path.join(targetRoot, ".agents", "skills", "workflow", "SKILL.md"),
+        path.join(targetRoot, ".agents", "skills", "kora-wf", "SKILL.md"),
         "utf8",
       ),
       "skill",
     );
     assert.equal(
       await readFile(
-        path.join(targetRoot, ".agents", "skills", "workflow", "engine.mjs"),
+        path.join(targetRoot, ".agents", "skills", "kora-wf", "engine.mjs"),
         "utf8",
       ),
       "engine",
@@ -53,7 +53,7 @@ describe("installWorkflowAssets", () => {
           targetRoot,
           ".agents",
           "skills",
-          "workflow",
+          "kora-wf",
           "workflows",
           "webapp.yaml",
         ),
@@ -85,7 +85,7 @@ describe("installWorkflowAssets", () => {
           targetRoot,
           ".agents",
           "skills",
-          "workflow",
+          "kora-wf",
           "workflows",
           "webapp.yaml",
         ),
@@ -98,7 +98,7 @@ describe("installWorkflowAssets", () => {
 
 async function createSource(): Promise<string> {
   const root = await createTemporaryRoot("source");
-  const workflowSkill = path.join(root, "skills", "workflow");
+  const workflowSkill = path.join(root, "skills", "kora-wf");
   await mkdir(workflowSkill, { recursive: true });
   await writeFile(path.join(workflowSkill, "SKILL.md"), "skill", "utf8");
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");

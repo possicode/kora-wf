@@ -16,7 +16,7 @@ await build({
     projectRoot,
     ".agents",
     "skills",
-    "workflow",
+    "kora-wf",
     "scripts",
     "run.mjs",
   ),

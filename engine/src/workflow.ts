@@ -16,7 +16,7 @@ import {
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
-const WORKFLOW_DIRECTORY = [".agents", "skills", "workflow", "workflows"];
+const WORKFLOW_DIRECTORY = [".agents", "skills", "kora-wf", "workflows"];
 export const WORKFLOW_DIRECTORY_LABEL = WORKFLOW_DIRECTORY.join("/");
 
 export function workflowDirectory(projectRoot: string): string {

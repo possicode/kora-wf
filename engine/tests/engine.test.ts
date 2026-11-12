@@ -9,7 +9,7 @@ import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 const temporaryRoots: string[] = [];
 
 const workflowFilePath = (root: string, name: string): string =>
-  path.join(root, ".agents", "skills", "workflow", "workflows", `${name}.yaml`);
+  path.join(root, ".agents", "skills", "kora-wf", "workflows", `${name}.yaml`);
 
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
@@ -371,7 +371,7 @@ function verifyFiles(): Record<string, string> {
 async function createFixture(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "workflow-engine-"));
   temporaryRoots.push(root);
-  await mkdir(path.join(root, ".agents", "skills", "workflow", "workflows"), {
+  await mkdir(path.join(root, ".agents", "skills", "kora-wf", "workflows"), {
     recursive: true,
   });
 

@@ -1,5 +1,5 @@
 {
-  "name": "@possicode/workflow",
+  "name": "@possicode/kora-wf",
   "version": "0.1.0",
   "description": "Install Codex workflow skills (with bundled workflow definitions) into an existing project without deleting project files.",
   "keywords": [
@@ -20,7 +20,7 @@
     "node": ">=22"
   },
   "bin": {
-    "possicode-wf": "./dist/cli.js"
+    "kora-wf": "./dist/cli.js"
   },
   "publishConfig": {
     "access": "public"

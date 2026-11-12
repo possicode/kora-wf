@@ -1,18 +1,18 @@
 # 工作流路由
 
-当用户消息以 `/workflow` 开头时，加载并遵循
-`.agents/skills/workflow/SKILL.md`。
+当用户消息以 `/kora-wf` 开头时，加载并遵循
+`.agents/skills/kora-wf/SKILL.md`。
 
 对用户只展示两种语法。新起不带任何参数：
 
 ```text
-/workflow
+/kora-wf
 ```
 
 继续时 `run_id:` 是唯一的技能参数：
 
 ```text
-/workflow
+/kora-wf
 run_id: <run-id>
 ```
 

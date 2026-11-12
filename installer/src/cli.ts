@@ -17,7 +17,7 @@ const { version } = JSON.parse(
 const program = new Command();
 
 program
-  .name("possicode-wf")
+  .name("kora-wf")
   .description("向已有项目增量安装 Codex workflow skills 及其工作流定义")
   .version(version)
   .showHelpAfterError("（使用 --help 查看可用命令）")
