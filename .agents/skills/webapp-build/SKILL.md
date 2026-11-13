@@ -45,8 +45,7 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 API 响应统一使用 `{ code, message, data }`，后端默认端口 3001，不给 Controller 路由
 添加 `/api` 全局前缀。前端业务请求沿用项目的 POST `Request` 包装器。
 
-不得替换为 Next.js、Prisma、SQLite、Drizzle、shadcn/ui 或其他前端框架。如果已确认
-方案无法用这套栈实现，返回 `status: "failed"` 并说明具体不兼容点。
+不得替换为 Next.js、Prisma、SQLite、Drizzle、shadcn/ui 或其他前端框架。
 
 ## 构建
 
@@ -59,5 +58,7 @@ API 响应统一使用 `{ code, message, data }`，后端默认端口 3001，不
 执行项目可用的安装、lint、类型检查、测试和生产构建命令，并修复范围内的错误。写入
 `build-report.md`，记录执行过的命令、结果、已实现路由/功能和遗留限制。
 
-只有项目构建成功且实现范围符合已确认方案时，才返回 `status: "completed"`；否则返回
-`status: "failed"` 并给出具体原因。最终 JSON 必须符合 engine 的节点结果 schema。
+## 节点结果判定
+
+- `completed`：前后端构建成功，且实现范围符合已确认方案。
+- `failed`：固定技术栈无法实现方案，或项目无法完成有效构建；在 `summary` 中给出具体原因。

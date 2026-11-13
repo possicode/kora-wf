@@ -18,6 +18,7 @@ description: 根据已确认需求和验收标准验证已构建的 WebApp，给
 写入 `verification.md`，包含简洁的证据表和已执行命令。优先说明逻辑和行为问题，其次
 才是视觉细节。
 
-只有所有必需验收标准均为 `PASS` 时才返回 `status: "completed"`；否则返回
-`status: "failed"`，并在摘要中列出最重要的不符合项。最终 JSON 必须符合 engine 的
-节点结果 schema。
+## 节点结果判定
+
+- `completed`：所有必需验收标准均为 `PASS`。
+- `failed`：任一必需验收标准为 `FAIL` 或 `UNVERIFIED`；在 `summary` 中列出最重要的不符合项。

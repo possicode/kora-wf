@@ -97,8 +97,14 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 context 里的 `result_file`，形状见 `schemas/node-result.schema.json`（只有 `status` 必填，
 `summary`、`questions` 可省略，缺省分别为空字符串和空数组）。
 
-节点结果只有三个 `status`：`completed`、`waiting`、`failed`。engine 会校验声明的必需产物，
-缺任何一个都会判该节点失败；报 `completed` 前自己先确认产物已落盘。
+节点结果只有三个 `status`：
+
+- `completed`：节点工作已完成并提交产物，等待 engine 校验；它不代表最终成功。
+- `waiting`：节点需要用户回答后才能继续，`questions` 必须非空。
+- `failed`：节点工作未能完成，`summary` 应说明具体原因。
+
+engine 会校验声明的必需产物，缺任何一个都会判该节点失败；写 `completed` 前自己先确认产物
+已落盘。
 
 ### 3. 交付
 
