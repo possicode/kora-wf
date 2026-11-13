@@ -99,12 +99,11 @@ context 里的 `result_file`，形状见 `schemas/node-result.schema.json`（只
 
 节点结果只有三个 `status`：
 
-- `completed`：节点工作已完成并提交产物，等待 engine 校验；它不代表最终成功。
-- `waiting`：节点需要用户回答后才能继续，`questions` 必须非空。
-- `failed`：节点工作未能完成，`summary` 应说明具体原因。
+- `completed`：工作完成且已提交产物；engine 校验通过前不得视为最终成功。
+- `waiting`：必须等待用户回答；`questions` 不得为空。
+- `failed`：工作无法完成；`summary` 必须说明原因。
 
-engine 会校验声明的必需产物，缺任何一个都会判该节点失败；写 `completed` 前自己先确认产物
-已落盘。
+engine 必须校验全部必需产物；缺失任意一项即判节点失败。写 `completed` 前必须确认产物已落盘。
 
 ### 3. 交付
 
