@@ -6,8 +6,8 @@
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["needs_input", "succeeded", "failed"],
-      "description": "必填。needs_input 挂起等待用户回答；succeeded 校验产物后推进；failed 记为该节点失败。"
+      "enum": ["completed", "waiting", "failed"],
+      "description": "必填。completed 表示节点执行完成并已提交产物，等待 engine 校验；waiting 表示等待用户回答；failed 表示节点执行失败。"
     },
     "summary": {
       "type": "string",
@@ -20,7 +20,7 @@
         "type": "string"
       },
       "default": [],
-      "description": "可选，缺省为空数组。status 为 needs_input 时必须至少有一条问题，否则 engine 报错。"
+      "description": "可选，缺省为空数组。status 为 waiting 时必须至少有一条问题，否则 engine 报错。"
     }
   },
   "required": ["status"]

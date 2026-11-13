@@ -67,7 +67,6 @@ export async function main(
       return 0;
     }
     printJson({
-      status: "error",
       error: error instanceof Error ? error.message : String(error),
     });
     return 1;
@@ -78,7 +77,7 @@ export async function main(
 
 function emit(result: EngineResult): number {
   printJson(result);
-  return result.status === "failed" ? 1 : 0;
+  return result.action === "report_failure" ? 1 : 0;
 }
 
 export function printJson(value: unknown): void {

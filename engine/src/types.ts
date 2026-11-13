@@ -29,8 +29,17 @@ export const workflowSchema = z.object({
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 
+export const nodeResultStatuses = ["completed", "waiting", "failed"] as const;
+export const engineActions = [
+  "choose_workflow",
+  "execute_node",
+  "request_input",
+  "report_success",
+  "report_failure",
+] as const;
+
 export const nodeResultSchema = z.object({
-  status: z.enum(["needs_input", "succeeded", "failed"]),
+  status: z.enum(nodeResultStatuses),
   summary: z.string().default(""),
   questions: z.array(z.string()).default([]),
 });
@@ -42,6 +51,8 @@ export const artifactStateSchema = z.object({
   size: z.number().int().nonnegative(),
 });
 
+// Engine-owned persisted lifecycle. This is intentionally separate from the
+// Agent -> Engine node result protocol above.
 export const nodeRunStateSchema = z.object({
   status: z
     .enum(["pending", "running", "waiting_input", "succeeded", "failed"])
@@ -83,11 +94,11 @@ export interface WorkflowSummary {
 
 export type EngineResult =
   | {
-      status: "choose_workflow";
+      action: "choose_workflow";
       workflows: WorkflowSummary[];
     }
   | {
-      status: "ready";
+      action: "execute_node";
       run_id: string;
       node_id: string;
       skill: string;
@@ -96,7 +107,7 @@ export type EngineResult =
       output_directory: string;
     }
   | {
-      status: "needs_input";
+      action: "request_input";
       run_id: string;
       node_id: string;
       summary: string;
@@ -104,13 +115,13 @@ export type EngineResult =
       outputs: Record<string, ArtifactState>;
     }
   | {
-      status: "succeeded";
+      action: "report_success";
       run_id: string;
       summary: string;
       outputs: Record<string, ArtifactState>;
     }
   | {
-      status: "failed";
+      action: "report_failure";
       run_id: string;
       node_id?: string;
       error: string;

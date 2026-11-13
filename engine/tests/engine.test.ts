@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { advanceRun, chooseWorkflow, continueRun, startRun } from "../src/engine.js";
+import { engineActions, nodeResultStatuses } from "../src/types.js";
 import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
@@ -19,18 +20,23 @@ afterEach(async () => {
 });
 
 interface NodeOutcome {
-  status: "needs_input" | "succeeded" | "failed";
+  status: "completed" | "waiting" | "failed";
   summary: string;
   questions?: string[];
 }
 
 describe("workflow engine", () => {
+  it("keeps node statuses to one word and engine actions to two words", () => {
+    expect(nodeResultStatuses.every((status) => /^[a-z]+$/.test(status))).toBe(true);
+    expect(engineActions.every((action) => /^[a-z]+_[a-z]+$/.test(action))).toBe(true);
+  });
+
   it("pauses for both confirmations, resumes, then builds and verifies", async () => {
     const root = await createFixture();
 
     const first = await start(root, ["target=./app"]);
-    expect(first.status).toBe("ready");
-    if (first.status !== "ready") throw new Error("Expected the first node to be ready");
+    expect(first.action).toBe("execute_node");
+    if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
     expect(first.node_id).toBe("requirements");
     expect(first.output_directory).toContain(
       path.join(".workflow", "runs", first.run_id, "nodes", "requirements", "output"),
@@ -40,66 +46,66 @@ describe("workflow engine", () => {
     expect(context).toContain("result_file:");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "needs_input",
+      status: "waiting",
       summary: "Need confirmation",
       questions: ["需求是否已经差不多？"],
     });
     const paused = await advance(root, first.run_id);
-    expect(paused.status).toBe("needs_input");
-    if (paused.status !== "needs_input") throw new Error("Expected input request");
+    expect(paused.action).toBe("request_input");
+    if (paused.action !== "request_input") throw new Error("Expected input request");
     expect(paused.node_id).toBe("requirements");
     expect(paused.questions).toEqual(["需求是否已经差不多？"]);
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.status).toBe("ready");
-    if (resumed.status !== "ready") throw new Error("Expected continue");
+    expect(resumed.action).toBe("execute_node");
+    if (resumed.action !== "execute_node") throw new Error("Expected continue");
     expect(resumed.node_id).toBe("requirements");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Requirements confirmed",
     });
     const solutionReady = await advance(root, first.run_id);
-    expect(solutionReady.status).toBe("ready");
-    if (solutionReady.status !== "ready") throw new Error("Expected the solution node");
+    expect(solutionReady.action).toBe("execute_node");
+    if (solutionReady.action !== "execute_node") throw new Error("Expected the solution node");
     expect(solutionReady.node_id).toBe("solution");
 
     await act(root, first.run_id, "solution", solutionFiles(), {
-      status: "needs_input",
+      status: "waiting",
       summary: "Need approval",
       questions: ["是否确认方案通过？"],
     });
     const approval = await advance(root, first.run_id);
-    expect(approval.status).toBe("needs_input");
+    expect(approval.action).toBe("request_input");
 
     const resumedSolution = await proceed(root, first.run_id);
-    expect(resumedSolution.status).toBe("ready");
+    expect(resumedSolution.action).toBe("execute_node");
     await act(root, first.run_id, "solution", solutionFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Solution approved",
     });
 
     const buildReady = await advance(root, first.run_id);
-    expect(buildReady.status).toBe("ready");
-    if (buildReady.status !== "ready") throw new Error("Expected the build node");
+    expect(buildReady.action).toBe("execute_node");
+    if (buildReady.action !== "execute_node") throw new Error("Expected the build node");
     expect(buildReady.node_id).toBe("build");
     await act(root, first.run_id, "build", buildFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Build completed",
     });
 
     const verifyReady = await advance(root, first.run_id);
-    expect(verifyReady.status).toBe("ready");
-    if (verifyReady.status !== "ready") throw new Error("Expected the verify node");
+    expect(verifyReady.action).toBe("execute_node");
+    if (verifyReady.action !== "execute_node") throw new Error("Expected the verify node");
     expect(verifyReady.node_id).toBe("verify");
     await act(root, first.run_id, "verify", verifyFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Verification passed",
     });
 
     const final = await advance(root, first.run_id);
-    expect(final.status).toBe("succeeded");
-    if (final.status !== "succeeded") throw new Error("Expected workflow success");
+    expect(final.action).toBe("report_success");
+    if (final.action !== "report_success") throw new Error("Expected workflow success");
     expect(Object.keys(final.outputs)).toEqual([
       "requirements.requirements",
       "requirements.fragments",
@@ -137,22 +143,22 @@ describe("workflow engine", () => {
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Requirements confirmed",
     });
     await advance(root, first.run_id);
 
     await act(root, first.run_id, "solution", solutionFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Solution approved",
     });
     await advance(root, first.run_id);
 
     await act(root, first.run_id, "build", buildFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Build completed",
     });
     await advance(root, first.run_id);
@@ -163,13 +169,13 @@ describe("workflow engine", () => {
     });
     const final = await advance(root, first.run_id);
 
-    expect(final.status).toBe("failed");
-    if (final.status !== "failed") throw new Error("Expected workflow failure");
+    expect(final.action).toBe("report_failure");
+    if (final.action !== "report_failure") throw new Error("Expected workflow failure");
     expect(final.outputs["verify.verification"]).toBeDefined();
 
     const retried = await proceed(root, first.run_id);
-    expect(retried.status).toBe("ready");
-    if (retried.status !== "ready") throw new Error("Expected verify to rerun");
+    expect(retried.action).toBe("execute_node");
+    if (retried.action !== "execute_node") throw new Error("Expected verify to rerun");
     expect(retried.node_id).toBe("verify");
     expect(retried.attempt).toBe(2);
 
@@ -184,15 +190,38 @@ describe("workflow engine", () => {
   it("reports a clear error when the node has no result.json", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await expect(advance(root, first.run_id)).rejects.toThrow("has no result file");
+  });
+
+  it("rejects legacy node result status names", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const nodeDir = path.join(
+      root,
+      ".workflow",
+      "runs",
+      first.run_id,
+      "nodes",
+      "requirements",
+    );
+    await mkdir(path.join(nodeDir, "output"), { recursive: true });
+    await writeFile(
+      path.join(nodeDir, "result.json"),
+      JSON.stringify({ status: "succeeded", summary: "Legacy result" }),
+      "utf8",
+    );
+
+    await expect(advance(root, first.run_id)).rejects.toThrow("invalid result file");
   });
 
   it("returns the terminal result again for a finished run", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     for (const [nodeId, files] of [
       ["requirements", requirementsFiles()],
@@ -201,33 +230,33 @@ describe("workflow engine", () => {
       ["verify", verifyFiles()],
     ] as const) {
       await act(root, first.run_id, nodeId, files, {
-        status: "succeeded",
+        status: "completed",
         summary: `${nodeId} done`,
       });
       await advance(root, first.run_id);
     }
 
     const again = await advance(root, first.run_id);
-    expect(again.status).toBe("succeeded");
+    expect(again.action).toBe("report_success");
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.status).toBe("succeeded");
+    expect(resumed.action).toBe("report_success");
   });
 
   it("clears stale outputs before a node reruns", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "needs_input",
+      status: "waiting",
       summary: "Need confirmation",
       questions: ["需求是否已经差不多？"],
     });
     await advance(root, first.run_id);
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.status).toBe("ready");
+    expect(resumed.action).toBe("execute_node");
 
     const outputDir = path.join(
       root,
@@ -245,15 +274,15 @@ describe("workflow engine", () => {
   it("resumes a waiting node from a new result without marking it finished", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "needs_input",
+      status: "waiting",
       summary: "Need confirmation",
       questions: ["需求是否已经差不多？"],
     });
     const paused = await advance(root, first.run_id);
-    expect(paused.status).toBe("needs_input");
+    expect(paused.action).toBe("request_input");
 
     const pausedState = JSON.parse(
       await readFile(
@@ -264,28 +293,28 @@ describe("workflow engine", () => {
     expect(pausedState.nodes.requirements?.finished_at).toBeUndefined();
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Requirements confirmed",
     });
     const next = await advance(root, first.run_id);
-    expect(next.status).toBe("ready");
-    if (next.status !== "ready") throw new Error("Expected the solution node");
+    expect(next.action).toBe("execute_node");
+    if (next.action !== "execute_node") throw new Error("Expected the solution node");
     expect(next.node_id).toBe("solution");
   });
 
   it("resolves upstream artifacts to their real paths", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
-      status: "succeeded",
+      status: "completed",
       summary: "Requirements confirmed",
     });
 
     const next = await advance(root, first.run_id);
-    expect(next.status).toBe("ready");
-    if (next.status !== "ready") throw new Error("Expected the solution node");
+    expect(next.action).toBe("execute_node");
+    if (next.action !== "execute_node") throw new Error("Expected the solution node");
 
     const requirementsPath = path.join(
       root,
@@ -304,7 +333,7 @@ describe("workflow engine", () => {
   it("refuses to resume a run after its workflow changed", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.status !== "ready") throw new Error("Expected the requirements node");
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     const workflowPath = workflowFilePath(root, "test");
     await writeFile(
@@ -338,7 +367,7 @@ describe("workflow engine", () => {
     );
 
     const listed = await chooseWorkflow(workflowSkillRoot(root));
-    if (listed.status !== "choose_workflow") throw new Error("Expected a workflow list");
+    if (listed.action !== "choose_workflow") throw new Error("Expected a workflow list");
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
   });
 
@@ -349,7 +378,7 @@ describe("workflow engine", () => {
     const skillRoot = workflowSkillRoot(resourceRoot);
 
     const listed = await chooseWorkflow(skillRoot);
-    if (listed.status !== "choose_workflow") {
+    if (listed.action !== "choose_workflow") {
       throw new Error("Expected a workflow list");
     }
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["test"]);
@@ -360,8 +389,8 @@ describe("workflow engine", () => {
       workflowName: "test",
       parameterTokens: [],
     });
-    expect(first.status).toBe("ready");
-    if (first.status !== "ready") throw new Error("Expected the first node to be ready");
+    expect(first.action).toBe("execute_node");
+    if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
 
     expect(first.output_directory).toContain(
       path.join(workspaceRoot, ".workflow", "runs", first.run_id),

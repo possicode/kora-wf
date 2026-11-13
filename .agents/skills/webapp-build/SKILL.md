@@ -59,5 +59,5 @@ API 响应统一使用 `{ code, message, data }`，后端默认端口 3001，不
 执行项目可用的安装、lint、类型检查、测试和生产构建命令，并修复范围内的错误。写入
 `build-report.md`，记录执行过的命令、结果、已实现路由/功能和遗留限制。
 
-只有项目构建成功且实现范围符合已确认方案时，才返回 `status: "succeeded"`；否则返回
-`status: "failed"` 并给出具体原因。最终 JSON 必须符合 engine 的输出 schema。
+只有项目构建成功且实现范围符合已确认方案时，才返回 `status: "completed"`；否则返回
+`status: "failed"` 并给出具体原因。最终 JSON 必须符合 engine 的节点结果 schema。

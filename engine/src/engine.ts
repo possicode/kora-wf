@@ -45,7 +45,7 @@ export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
   }
 
   return {
-    status: "choose_workflow",
+    action: "choose_workflow",
     workflows,
   };
 }
@@ -235,7 +235,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   await saveRunState(runDir, state);
 
   return {
-    status: "ready",
+    action: "execute_node",
     run_id: state.run_id,
     node_id: node.id,
     skill: node.skill,
@@ -261,7 +261,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   const result = await readNodeResult(resultPath, node.id);
   current.summary = result.summary;
 
-  if (result.status === "needs_input") {
+  if (result.status === "waiting") {
     if (result.questions.length === 0) {
       throw new Error(`Node "${node.id}" requested input without providing questions`);
     }
@@ -295,7 +295,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     state.status = "failed";
     await saveRunState(runDir, state);
     return {
-      status: "failed",
+      action: "report_failure",
       run_id: state.run_id,
       node_id: node.id,
       error: failure,
@@ -329,7 +329,7 @@ async function readNodeResult(resultPath: string, nodeId: string): Promise<NodeR
 function waitingResult(state: RunState, nodeId: string): EngineResult {
   const current = nodeState(state, nodeId);
   return {
-    status: "needs_input",
+    action: "request_input",
     run_id: state.run_id,
     node_id: nodeId,
     summary: current.summary ?? "",
@@ -342,7 +342,7 @@ function finalResult(state: RunState): EngineResult {
   if (state.status === "failed") {
     const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
     return {
-      status: "failed",
+      action: "report_failure",
       run_id: state.run_id,
       ...(failed ? { node_id: failed[0] } : {}),
       error: failed?.[1].error ?? "Workflow failed",
@@ -354,7 +354,7 @@ function finalResult(state: RunState): EngineResult {
     .filter((node) => node.status === "succeeded")
     .at(-1)?.summary;
   return {
-    status: "succeeded",
+    action: "report_success",
     run_id: state.run_id,
     summary: lastSummary ?? "Workflow completed",
     outputs: aggregateOutputs(state),

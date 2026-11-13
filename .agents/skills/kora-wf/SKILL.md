@@ -54,8 +54,8 @@ engine。
 node "<kora-wf-skill-dir>/scripts/run.mjs" choose
 ```
 
-返回 `choose_workflow`，`workflows` 是 engine 给出的清单。把清单原样摆给用户选（用
-AskUserQuestion），不要替用户决定，也不要跳过这一步直接 `start`。
+返回 `action: "choose_workflow"`，`workflows` 是 engine 给出的清单。把清单原样摆给用户选
+（用 AskUserQuestion），不要替用户决定，也不要跳过这一步直接 `start`。
 
 ### 2. 开工
 
@@ -66,7 +66,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 不传参数，全部走工作流声明的默认值。engine 报缺必填参数时，把报错原样交给用户，不要自己
 编造参数值。
 
-返回 `ready`，带上 `context_path`、`output_directory` 和 `run_id`。把这个 `run_id`
+返回 `action: "execute_node"`，带上 `context_path`、`output_directory` 和 `run_id`。把这个 `run_id`
 记在会话里，后续 `advance` 和「继续」都要用。
 
 ## 继续
@@ -75,7 +75,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 ```
 
-返回与 `ready` 相同：重新给出 `context_path`，你可以接着执行当前节点。
+返回与 `execute_node` 相同：重新给出 `context_path`，你可以接着执行当前节点。
 
 重跑哪个节点由 engine 决定，不要自己判断：有 `current_node` 就用它（正在执行、等回答或
 失败的那个），没有就取拓扑序里第一个可执行节点；被重跑的节点和它的全部下游都会清空产物、
@@ -97,8 +97,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 context 里的 `result_file`，形状见 `schemas/node-result.schema.json`（只有 `status` 必填，
 `summary`、`questions` 可省略，缺省分别为空字符串和空数组）。
 
-engine 会校验声明的必需产物，缺任何一个都会判该节点失败；报 `succeeded` 前自己先确认产物
-已落盘。
+节点结果只有三个 `status`：`completed`、`waiting`、`failed`。engine 会校验声明的必需产物，
+缺任何一个都会判该节点失败；报 `completed` 前自己先确认产物已落盘。
 
 ### 3. 交付
 
@@ -106,19 +106,19 @@ engine 会校验声明的必需产物，缺任何一个都会判该节点失败�
 node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id>
 ```
 
-engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `ready` 或终态。重复第 1、2
-步直到结束。
+engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `execute_node` 或终态动作。
+重复第 1、2 步直到结束。
 
 ## 处理返回
 
-- `choose_workflow`：把清单给用户选，然后 `start`
-- `ready`：执行这个节点
-- `needs_input`：把 `summary` 和全部 `questions` 展示给用户，然后停止并等待回答。不得代替
+- `action: "choose_workflow"`：把清单给用户选，然后 `start`
+- `action: "execute_node"`：执行这个节点
+- `action: "request_input"`：把 `summary` 和全部 `questions` 展示给用户，然后停止并等待回答。不得代替
   用户回答，也不得提前声称节点已完成。拿到回答后继续执行同一节点，重新写 `result_file`
   并再次 `advance`；回答本身留在你的会话里，不需要传给 engine
-- `succeeded`：总结结果并列出输出文件
-- `failed`：报告失败节点和错误原因。不要静默重试或切换工作流
-- `error`：命令用法或前置条件不对（缺 `result.json`、run id 不存在等），run 状态没有变化。
+- `action: "report_success"`：总结结果并列出输出文件
+- `action: "report_failure"`：报告失败节点和错误原因。不要静默重试或切换工作流
+- 仅有 `error` 字段：命令用法或前置条件不对（缺 `result.json`、run id 不存在等），run 状态没有变化。
   修好后再执行一次，不要当节点失败处理
 
 ## 断点恢复
