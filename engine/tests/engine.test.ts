@@ -140,6 +140,96 @@ describe("workflow engine", () => {
     );
   });
 
+  it("appends every node result round to run.json and clears current questions", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Need first confirmation",
+      questions: ["第一轮问题"],
+    });
+    await advance(root, first.run_id);
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Need second confirmation",
+      questions: ["第二轮问题"],
+    });
+    const secondPause = await advance(root, first.run_id);
+    expect(secondPause.action).toBe("request_input");
+    if (secondPause.action !== "request_input") {
+      throw new Error("Expected second input request");
+    }
+    expect(secondPause.questions).toEqual(["第二轮问题"]);
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "completed",
+      summary: "Requirements confirmed",
+    });
+    await advance(root, first.run_id);
+
+    const runDir = path.join(root, ".workflow", "runs", first.run_id);
+    const runState = JSON.parse(
+      await readFile(path.join(runDir, "run.json"), "utf8"),
+    ) as {
+      nodes: Record<
+        string,
+        {
+          attempt: number;
+          status: string;
+          questions: string[];
+          summary?: string;
+          rounds: Array<{
+            attempt: number;
+            questions: string[];
+            round: number;
+            status: string;
+            summary: string;
+          }>;
+        }
+      >;
+    };
+    expect(runState.nodes.requirements).toMatchObject({
+      attempt: 1,
+      status: "succeeded",
+      questions: [],
+      summary: "Requirements confirmed",
+      rounds: [
+        {
+          attempt: 1,
+          round: 1,
+          status: "waiting_input",
+          summary: "Need first confirmation",
+          questions: ["第一轮问题"],
+        },
+        {
+          attempt: 1,
+          round: 2,
+          status: "waiting_input",
+          summary: "Need second confirmation",
+          questions: ["第二轮问题"],
+        },
+        {
+          attempt: 1,
+          round: 3,
+          status: "succeeded",
+          summary: "Requirements confirmed",
+          questions: [],
+        },
+      ],
+    });
+
+    const latestResult = JSON.parse(
+      await readFile(
+        path.join(runDir, "nodes", "requirements", "result.json"),
+        "utf8",
+      ),
+    ) as { status: string };
+    expect(latestResult.status).toBe("completed");
+  });
+
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
     const first = await start(root);
@@ -172,6 +262,28 @@ describe("workflow engine", () => {
     expect(final.action).toBe("report_failure");
     if (final.action !== "report_failure") throw new Error("Expected workflow failure");
     expect(final.outputs["verify.verification"]).toBeDefined();
+
+    const failedState = JSON.parse(
+      await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
+    ) as {
+      nodes: Record<
+        string,
+        {
+          questions: string[];
+          rounds: Array<{ questions: string[]; round: number; status: string }>;
+        }
+      >;
+    };
+    expect(failedState.nodes.verify).toMatchObject({
+      questions: [],
+      rounds: [
+        {
+          round: 1,
+          status: "failed",
+          questions: [],
+        },
+      ],
+    });
 
     const retried = await proceed(root, first.run_id);
     expect(retried.action).toBe("execute_node");
@@ -257,6 +369,13 @@ describe("workflow engine", () => {
 
     const resumed = await proceed(root, first.run_id);
     expect(resumed.action).toBe("execute_node");
+    const resumedState = JSON.parse(
+      await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
+    ) as {
+      nodes: Record<string, { rounds: unknown[]; questions: string[] }>;
+    };
+    expect(resumedState.nodes.requirements?.rounds).toHaveLength(1);
+    expect(resumedState.nodes.requirements?.questions).toEqual([]);
 
     const outputDir = path.join(
       root,

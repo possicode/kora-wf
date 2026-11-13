@@ -7,6 +7,7 @@ import { createRunState, runDirectory, saveRunState } from "./state.js";
 import {
   type ArtifactState,
   type EngineResult,
+  type NodeRunState,
   type NodeResult,
   type RunState,
   type Workflow,
@@ -271,6 +272,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
       allowMissing: true,
     });
     state.status = "waiting_input";
+    recordNodeRound(current, "waiting_input");
     await saveRunState(runDir, state);
     return waitingResult(state, node.id);
   }
@@ -287,12 +289,14 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (failure) {
     current.status = "failed";
+    current.questions = [];
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
     current.finished_at = new Date().toISOString();
     state.status = "failed";
+    recordNodeRound(current, "failed");
     await saveRunState(runDir, state);
     return {
       action: "report_failure",
@@ -304,10 +308,28 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   }
 
   current.status = "succeeded";
+  current.questions = [];
   current.finished_at = new Date().toISOString();
   delete state.current_node;
+  recordNodeRound(current, "succeeded");
   await saveRunState(runDir, state);
   return undefined;
+}
+
+function recordNodeRound(
+  current: NodeRunState,
+  status: "waiting_input" | "succeeded" | "failed",
+): void {
+  current.rounds.push({
+    attempt: current.attempt,
+    round: current.rounds.length + 1,
+    status,
+    summary: current.summary ?? "",
+    questions: current.questions,
+    outputs: current.outputs,
+    ...(current.error ? { error: current.error } : {}),
+    recorded_at: new Date().toISOString(),
+  });
 }
 
 async function readNodeResult(resultPath: string, nodeId: string): Promise<NodeResult> {
