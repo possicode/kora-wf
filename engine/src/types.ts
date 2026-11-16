@@ -61,23 +61,11 @@ export const artifactStateSchema = z.object({
   size: z.number().int().nonnegative(),
 });
 
-export const nodeRoundStateSchema = z.object({
-  attempt: z.number().int().nonnegative(),
-  round: z.number().int().positive(),
-  status: z.enum(["waiting", "completed", "failed"]),
-  summary: z.string().default(""),
-  questions: z.array(z.string()).default([]),
-  outputs: z.record(z.string(), artifactStateSchema).default({}),
-  error: z.string().optional(),
-  recorded_at: z.string(),
-});
-
 // Engine-owned persisted lifecycle. This is intentionally separate from the
 // Agent -> Engine node report protocol above.
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses).default("pending"),
   attempt: z.number().int().nonnegative().default(0),
-  rounds: z.array(nodeRoundStateSchema).default([]),
   outputs: z.record(z.string(), artifactStateSchema).default({}),
   error: z.string().optional(),
   started_at: z.string().optional(),
@@ -92,6 +80,7 @@ export const runStateSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
   current: currentWorkSchema.optional(),
+  summary: z.string().optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
   created_at: z.string(),
   updated_at: z.string(),
@@ -103,7 +92,6 @@ export type OutputSpec = z.infer<typeof outputSpecSchema>;
 export type NodeReport = z.infer<typeof nodeReportSchema>;
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
-export type NodeRoundState = z.infer<typeof nodeRoundStateSchema>;
 export type RunState = z.infer<typeof runStateSchema>;
 
 export interface WorkflowSummary {

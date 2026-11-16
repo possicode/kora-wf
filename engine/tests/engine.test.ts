@@ -133,7 +133,7 @@ describe("workflow engine", () => {
     );
   });
 
-  it("appends every node result round to run.json and clears current questions", async () => {
+  it("keeps only the latest report in current and records the run summary", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -164,49 +164,23 @@ describe("workflow engine", () => {
     const runState = JSON.parse(
       await readFile(path.join(runDir, "run.json"), "utf8"),
     ) as {
+      summary?: string;
       current?: { node: string; status: string; summary: string; questions: string[] };
       nodes: Record<
         string,
         {
           attempt: number;
           status: string;
-          rounds: Array<{
-            attempt: number;
-            questions: string[];
-            round: number;
-            status: string;
-            summary: string;
-          }>;
+          outputs: Record<string, unknown>;
         }
       >;
     };
     expect(runState.nodes.requirements).toMatchObject({
       attempt: 1,
       status: "completed",
-      rounds: [
-        {
-          attempt: 1,
-          round: 1,
-          status: "waiting",
-          summary: "Need first confirmation",
-          questions: ["第一轮问题"],
-        },
-        {
-          attempt: 1,
-          round: 2,
-          status: "waiting",
-          summary: "Need second confirmation",
-          questions: ["第二轮问题"],
-        },
-        {
-          attempt: 1,
-          round: 3,
-          status: "completed",
-          summary: "Requirements confirmed",
-          questions: [],
-        },
-      ],
     });
+    expect(runState.nodes.requirements?.outputs).toHaveProperty("requirements");
+    expect(runState.summary).toBe("Requirements confirmed");
     expect(runState.current).toEqual({
       node: "solution",
       status: "running",
@@ -251,19 +225,13 @@ describe("workflow engine", () => {
       nodes: Record<
         string,
         {
-          rounds: Array<{ questions: string[]; round: number; status: string }>;
+          status: string;
+          error?: string;
         }
       >;
     };
-    expect(failedState.nodes.verify).toMatchObject({
-      rounds: [
-        {
-          round: 1,
-          status: "failed",
-          questions: [],
-        },
-      ],
-    });
+    expect(failedState.nodes.verify?.status).toBe("failed");
+    expect(failedState.nodes.verify?.error).toBe("Requirement REQ-001 does not match");
     expect(failedState.current).toEqual({
       node: "verify",
       status: "failed",
@@ -349,9 +317,10 @@ describe("workflow engine", () => {
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
       current?: { node: string; status: string; summary: string; questions: string[] };
-      nodes: Record<string, { rounds: unknown[] }>;
+      nodes: Record<string, { attempt: number; outputs: Record<string, unknown> }>;
     };
-    expect(resumedState.nodes.requirements?.rounds).toHaveLength(1);
+    expect(resumedState.nodes.requirements?.attempt).toBe(2);
+    expect(resumedState.nodes.requirements?.outputs).toEqual({});
     expect(resumedState.current).toEqual({
       node: "requirements",
       status: "running",

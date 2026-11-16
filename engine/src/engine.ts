@@ -8,7 +8,6 @@ import {
   type ArtifactState,
   type EngineResult,
   type NodeReport,
-  type NodeRunState,
   type RunState,
   type Workflow,
   type WorkflowNode,
@@ -291,7 +290,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
       allowMissing: true,
     });
     state.status = "waiting";
-    recordNodeRound(current, "waiting", report);
     await saveRunState(runDir, state);
     return waitingResult(state, node.id);
   }
@@ -313,7 +311,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     });
     current.finished_at = new Date().toISOString();
     state.status = "failed";
-    recordNodeRound(current, "failed", report);
     await saveRunState(runDir, state);
     return {
       action: "report_failure",
@@ -326,27 +323,10 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   current.status = "completed";
   current.finished_at = new Date().toISOString();
-  recordNodeRound(current, "completed", report);
+  if (report.summary) state.summary = report.summary;
   delete state.current;
   await saveRunState(runDir, state);
   return undefined;
-}
-
-function recordNodeRound(
-  current: NodeRunState,
-  status: "waiting" | "completed" | "failed",
-  report: NodeReport,
-): void {
-  current.rounds.push({
-    attempt: current.attempt,
-    round: current.rounds.length + 1,
-    status,
-    summary: report.summary,
-    questions: report.questions,
-    outputs: current.outputs,
-    ...(current.error ? { error: current.error } : {}),
-    recorded_at: new Date().toISOString(),
-  });
 }
 
 function waitingResult(state: RunState, nodeId: string): EngineResult {
@@ -372,11 +352,7 @@ function finalResult(state: RunState): EngineResult {
     };
   }
 
-  const lastSummary = Object.values(state.nodes)
-    .filter((node) => node.status === "completed")
-    .map((node) => node.rounds.at(-1)?.summary)
-    .filter((summary): summary is string => Boolean(summary))
-    .at(-1);
+  const lastSummary = state.summary;
   return {
     action: "report_success",
     run_id: state.run_id,
