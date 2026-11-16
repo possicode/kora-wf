@@ -80,7 +80,6 @@ export const runStateSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
   current: currentWorkSchema.optional(),
-  summary: z.string().optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
   created_at: z.string(),
   updated_at: z.string(),
@@ -124,7 +123,6 @@ export type EngineResult =
   | {
       action: "report_success";
       run_id: string;
-      summary: string;
       outputs: Record<string, ArtifactState>;
     }
   | {

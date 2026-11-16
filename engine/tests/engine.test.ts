@@ -133,7 +133,7 @@ describe("workflow engine", () => {
     );
   });
 
-  it("keeps only the latest report in current and records the run summary", async () => {
+  it("keeps only the latest report in current", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -164,7 +164,6 @@ describe("workflow engine", () => {
     const runState = JSON.parse(
       await readFile(path.join(runDir, "run.json"), "utf8"),
     ) as {
-      summary?: string;
       current?: { node: string; status: string; summary: string; questions: string[] };
       nodes: Record<
         string,
@@ -180,7 +179,6 @@ describe("workflow engine", () => {
       status: "completed",
     });
     expect(runState.nodes.requirements?.outputs).toHaveProperty("requirements");
-    expect(runState.summary).toBe("Requirements confirmed");
     expect(runState.current).toEqual({
       node: "solution",
       status: "running",

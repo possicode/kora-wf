@@ -323,7 +323,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   current.status = "completed";
   current.finished_at = new Date().toISOString();
-  if (report.summary) state.summary = report.summary;
   delete state.current;
   await saveRunState(runDir, state);
   return undefined;
@@ -352,11 +351,9 @@ function finalResult(state: RunState): EngineResult {
     };
   }
 
-  const lastSummary = state.summary;
   return {
     action: "report_success",
     run_id: state.run_id,
-    summary: lastSummary ?? "Workflow completed",
     outputs: aggregateOutputs(state),
   };
 }
