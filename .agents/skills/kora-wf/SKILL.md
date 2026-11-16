@@ -75,14 +75,25 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 ```
 
-返回与 `execute_node` 相同：重新给出 `context_path`，你可以接着执行当前节点。
+返回与 `execute_node` 相同：给出 `context_path`，你可以接着执行当前节点。
 
-重跑哪个节点由 engine 决定，不要自己判断：有 `current.node` 就用它（正在执行、等回答或
-失败的那个），没有就取拓扑序里第一个可执行节点；被重跑的节点和它的全部下游都会清空产物、
-一起重跑。run 已 `completed` 时直接返回终态。
+「继续」不是重跑：engine 在工作流里找**非终态**的节点接着执行。终态只有 `completed` 和
+`failed` 两个，其余状态都算没走完；已 `completed` 的节点保留产物和结论，不会被重做。
+
+接着执行哪个节点由 engine 决定，不要自己判断：
+
+- 有 `current.node`（正在执行或等回答）就接着执行它
+- 否则按拓扑序取第一个非终态的可执行节点：`pending` 且全部 `needs` 已完成，或已开始但没走完的
+- 继续不会清理任何产物：`output_directory` 里上次已产出的文件原样保留，从停下的地方接着做；
+  下游节点本来就还没开始
+
+一个非终态节点都找不到时，直接返回终态，不当成错误：
+
+- run 已 `completed` → `report_success`
+- run 已 `failed`（和 `completed` 一样是终态）→ `report_failure`
 
 - `run-id` 不存在 → `error`，不要当成节点失败
-- 不要为了重跑去改 `run.json`，也不要跳过 engine 自己重放节点
+- 不要为了继续去改 `run.json`，也不要绕过 engine 自己执行节点
 
 ## 执行节点的三步循环
 
@@ -134,11 +145,13 @@ engine 把汇报写入 `run.json` 的 `current`，校验产物，然后返回下
 待回答的问题。
 
 用户只说「继续上次」但没给 run id 时，去 `.workflow/runs/` 找 `run.json` 中 `status` 为
-`running`、`waiting` 或 `failed` 的 run；多于一个就把候选列给用户选，不要自己猜。
+`running` 或 `waiting` 的 run；多于一个就把候选列给用户选，不要自己猜。`completed` 和
+`failed` 已是终态，不用再列。
 
 ## 边界
 
 - 不要跳过节点、合并节点，也不要替 engine 决定顺序：`advance` 只接受 `current.node`，agent
   没有跳步的能力
 - 用户回答只存在于你的会话里，engine 不保存回答
-- `failed` 只是暂停点：`continue` 会重跑失败节点及其下游，`advance` 不会
+- `failed` 和 `completed` 一样是终态：`continue` 直接返回 `report_failure`，不会自动继续失败
+  节点；要重做只能新起 run

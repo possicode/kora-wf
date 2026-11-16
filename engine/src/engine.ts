@@ -16,7 +16,6 @@ import {
 } from "./types.js";
 import {
   WORKFLOW_DIRECTORY_LABEL,
-  downstreamNodes,
   listWorkflows,
   loadRunState,
   loadWorkflow,
@@ -75,20 +74,12 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
 export async function continueRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
-  if (state.status === "completed") {
+  if (state.status === "completed" || state.status === "failed") {
     return finalResult(state);
   }
 
   const node = nodeToExecute(workflow, state);
-  if (!node) {
-    state.status = "completed";
-    delete state.current;
-    await saveRunState(runDir, state);
-    return finalResult(state);
-  }
-
-  resetForRerun(workflow, node, state);
-  await saveRunState(runDir, state);
+  if (!node) return settleTerminal(workflow, state, runDir);
 
   return prepareNode({
     workflow,
@@ -96,31 +87,45 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
     state,
     runDir,
     workspaceRoot: options.workspaceRoot,
+    keepArtifacts: true,
   });
 }
 
+// Terminal node states are completed and failed; anything else can continue.
 function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
   if (state.current) {
     const node = workflow.nodes.find((candidate) => candidate.id === state.current?.node);
     if (!node) throw new Error(`Run state has no node: ${state.current.node}`);
-    return node;
+    if (isUnfinished(state, node.id)) return node;
   }
 
-  return firstPendingNode(workflow, state);
+  return topologicalNodes(workflow).find(
+    (node) =>
+      isUnfinished(state, node.id) &&
+      (nodeState(state, node.id).status !== "pending" ||
+        node.needs.every(
+          (dependency) => nodeState(state, dependency).status === "completed",
+        )),
+  );
 }
 
-function resetForRerun(workflow: Workflow, node: WorkflowNode, state: RunState): void {
-  for (const candidate of [node, ...downstreamNodes(workflow, node.id)]) {
-    const current = nodeState(state, candidate.id);
-    current.status = "pending";
-    current.outputs = {};
-    delete current.error;
-    delete current.started_at;
-    delete current.finished_at;
-  }
+function isUnfinished(state: RunState, nodeId: string): boolean {
+  const status = nodeState(state, nodeId).status;
+  return status !== "completed" && status !== "failed";
+}
 
-  state.status = "running";
-  state.current = { node: node.id, status: "running", summary: "", questions: [] };
+async function settleTerminal(
+  workflow: Workflow,
+  state: RunState,
+  runDir: string,
+): Promise<EngineResult> {
+  const hasFailed = workflow.nodes.some(
+    (node) => nodeState(state, node.id).status === "failed",
+  );
+  state.status = hasFailed ? "failed" : "completed";
+  delete state.current;
+  await saveRunState(runDir, state);
+  return finalResult(state);
 }
 
 export async function advanceRun(options: AdvanceOptions): Promise<EngineResult> {
@@ -221,15 +226,16 @@ interface PrepareOptions {
   node: WorkflowNode;
   state: RunState;
   runDir: string;
+  keepArtifacts?: boolean;
 }
 
 async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
-  const { workflow, node, state, runDir, workspaceRoot } = options;
+  const { workflow, node, state, runDir, workspaceRoot, keepArtifacts } = options;
   const current = nodeState(state, node.id);
   const nodeDir = path.join(runDir, "nodes", node.id);
   const outputDir = path.join(nodeDir, "output");
   const contextPath = path.join(nodeDir, "context.yaml");
-  await rm(nodeDir, { recursive: true, force: true });
+  if (!keepArtifacts) await rm(nodeDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
 
   const inputs = resolveInputs(node.inputs, state, runDir);

@@ -237,18 +237,23 @@ describe("workflow engine", () => {
       questions: [],
     });
 
-    const retried = await proceed(root, first.run_id);
-    expect(retried.action).toBe("execute_node");
-    if (retried.action !== "execute_node") throw new Error("Expected verify to rerun");
-    expect(retried.node_id).toBe("verify");
-    expect(retried.attempt).toBe(2);
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe("report_failure");
+    if (resumed.action !== "report_failure") throw new Error("Expected terminal failure");
+    expect(resumed.node_id).toBe("verify");
+    expect(resumed.outputs["verify.verification"]).toBeDefined();
 
-    const runState = JSON.parse(
+    const resumedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
-    ) as { status: string; nodes: Record<string, { status: string; outputs: unknown }> };
-    expect(runState.status).toBe("running");
-    expect(runState.nodes.verify?.outputs).toEqual({});
-    expect(runState.nodes.build?.status).toBe("completed");
+    ) as {
+      status: string;
+      nodes: Record<string, { status: string; attempt: number; outputs: unknown }>;
+    };
+    expect(resumedState.status).toBe("failed");
+    expect(resumedState.nodes.verify?.status).toBe("failed");
+    expect(resumedState.nodes.verify?.attempt).toBe(1);
+    expect(resumedState.nodes.verify?.outputs).toHaveProperty("verification");
+    expect(resumedState.nodes.build?.status).toBe("completed");
   });
 
   it("rejects unknown report status values", async () => {
@@ -298,7 +303,7 @@ describe("workflow engine", () => {
     expect(resumed.action).toBe("report_success");
   });
 
-  it("clears stale outputs before a node reruns", async () => {
+  it("keeps artifacts when a waiting node continues", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -318,7 +323,7 @@ describe("workflow engine", () => {
       nodes: Record<string, { attempt: number; outputs: Record<string, unknown> }>;
     };
     expect(resumedState.nodes.requirements?.attempt).toBe(2);
-    expect(resumedState.nodes.requirements?.outputs).toEqual({});
+    expect(resumedState.nodes.requirements?.outputs).toHaveProperty("requirements");
     expect(resumedState.current).toEqual({
       node: "requirements",
       status: "running",
@@ -335,8 +340,8 @@ describe("workflow engine", () => {
       "requirements",
       "output",
     );
-    expect(existsSync(path.join(outputDir, "requirements.md"))).toBe(false);
-    expect(existsSync(path.join(outputDir, "fragments"))).toBe(false);
+    expect(existsSync(path.join(outputDir, "requirements.md"))).toBe(true);
+    expect(existsSync(path.join(outputDir, "fragments"))).toBe(true);
   });
 
   it("resumes a waiting node from a new result without marking it finished", async () => {
