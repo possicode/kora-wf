@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { collectArtifacts } from "./artifacts.js";
@@ -7,12 +7,13 @@ import { createRunState, runDirectory, saveRunState } from "./state.js";
 import {
   type ArtifactState,
   type EngineResult,
+  type NodeReport,
   type NodeRunState,
-  type NodeResult,
   type RunState,
   type Workflow,
   type WorkflowNode,
-  nodeResultSchema,
+  nodeReportSchema,
+  nodeReportStatuses,
 } from "./types.js";
 import {
   WORKFLOW_DIRECTORY_LABEL,
@@ -37,6 +38,12 @@ export interface RunOptions {
   workspaceRoot: string;
   skillRoot: string;
   runId: string;
+}
+
+export interface AdvanceOptions extends RunOptions {
+  status: string;
+  summary: string;
+  questions: string[];
 }
 
 export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
@@ -69,14 +76,14 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
 export async function continueRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
-  if (state.status === "succeeded") {
+  if (state.status === "completed") {
     return finalResult(state);
   }
 
   const node = nodeToExecute(workflow, state);
   if (!node) {
-    state.status = "succeeded";
-    delete state.current_node;
+    state.status = "completed";
+    delete state.current;
     await saveRunState(runDir, state);
     return finalResult(state);
   }
@@ -94,9 +101,9 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
 }
 
 function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
-  if (state.current_node) {
-    const node = workflow.nodes.find((candidate) => candidate.id === state.current_node);
-    if (!node) throw new Error(`Run state has no node: ${state.current_node}`);
+  if (state.current) {
+    const node = workflow.nodes.find((candidate) => candidate.id === state.current?.node);
+    if (!node) throw new Error(`Run state has no node: ${state.current.node}`);
     return node;
   }
 
@@ -108,33 +115,56 @@ function resetForRerun(workflow: Workflow, node: WorkflowNode, state: RunState):
     const current = nodeState(state, candidate.id);
     current.status = "pending";
     current.outputs = {};
-    current.questions = [];
-    delete current.summary;
     delete current.error;
     delete current.started_at;
     delete current.finished_at;
   }
 
   state.status = "running";
-  state.current_node = node.id;
+  state.current = { node: node.id, status: "running", summary: "", questions: [] };
 }
 
-export async function advanceRun(options: RunOptions): Promise<EngineResult> {
+export async function advanceRun(options: AdvanceOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
-  if (state.status === "succeeded" || state.status === "failed") {
+  if (state.status === "completed" || state.status === "failed") {
     return finalResult(state);
   }
 
-  const nodeId = state.current_node;
+  const nodeId = state.current?.node;
   if (!nodeId) throw new Error(`Run "${state.run_id}" has no node in progress`);
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
 
-  const completed = await completeNode({ node, state, runDir });
+  const report = parseReport(options, nodeId);
+  state.current = { node: nodeId, ...report };
+
+  const completed = await completeNode({ node, report, state, runDir });
   if (completed) return completed;
 
   return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
+}
+
+function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
+  if (!(nodeReportStatuses as readonly string[]).includes(options.status)) {
+    throw new Error(
+      `Invalid report status "${options.status}"; use one of ${nodeReportStatuses.join(", ")}`,
+    );
+  }
+
+  const report = nodeReportSchema.parse({
+    status: options.status,
+    summary: options.summary,
+    questions: options.questions,
+  });
+  if (report.status === "waiting" && report.questions.length === 0) {
+    throw new Error(`Node "${nodeId}" cannot report "waiting" without questions`);
+  }
+  if (report.status === "failed" && report.summary.trim() === "") {
+    throw new Error(`Node "${nodeId}" cannot report "failed" without a summary`);
+  }
+
+  return report;
 }
 
 async function loadRun(
@@ -169,8 +199,8 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
 
   const node = firstPendingNode(workflow, state);
   if (!node) {
-    state.status = "succeeded";
-    delete state.current_node;
+    state.status = "completed";
+    delete state.current;
     await saveRunState(runDir, state);
     return finalResult(state);
   }
@@ -182,7 +212,7 @@ function firstPendingNode(workflow: Workflow, state: RunState): WorkflowNode | u
   return topologicalNodes(workflow).find((node) => {
     const current = nodeState(state, node.id);
     if (current.status !== "pending") return false;
-    return node.needs.every((dependency) => nodeState(state, dependency).status === "succeeded");
+    return node.needs.every((dependency) => nodeState(state, dependency).status === "completed");
   });
 }
 
@@ -200,7 +230,6 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   const nodeDir = path.join(runDir, "nodes", node.id);
   const outputDir = path.join(nodeDir, "output");
   const contextPath = path.join(nodeDir, "context.yaml");
-  const resultPath = path.join(nodeDir, "result.json");
   await rm(nodeDir, { recursive: true, force: true });
   await mkdir(outputDir, { recursive: true });
 
@@ -218,7 +247,6 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
       },
       workspace_root: workspaceRoot,
       output_directory: outputDir,
-      result_file: resultPath,
       inputs,
       outputs: node.outputs,
     }),
@@ -226,11 +254,10 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   );
 
   state.status = "running";
-  state.current_node = node.id;
+  state.current = { node: node.id, status: "running", summary: "", questions: [] };
   current.status = "running";
   current.attempt += 1;
   current.started_at = new Date().toISOString();
-  current.questions = [];
   delete current.error;
   delete current.finished_at;
   await saveRunState(runDir, state);
@@ -248,37 +275,28 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
 
 interface CompleteOptions {
   node: WorkflowNode;
+  report: NodeReport;
   state: RunState;
   runDir: string;
 }
 
 async function completeNode(options: CompleteOptions): Promise<EngineResult | undefined> {
-  const { node, state, runDir } = options;
+  const { node, report, state, runDir } = options;
   const current = nodeState(state, node.id);
-  const nodeDir = path.join(runDir, "nodes", node.id);
-  const outputDir = path.join(nodeDir, "output");
-  const resultPath = path.join(nodeDir, "result.json");
+  const outputDir = path.join(runDir, "nodes", node.id, "output");
 
-  const result = await readNodeResult(resultPath, node.id);
-  current.summary = result.summary;
-
-  if (result.status === "waiting") {
-    if (result.questions.length === 0) {
-      throw new Error(`Node "${node.id}" requested input without providing questions`);
-    }
-    current.status = "waiting_input";
-    current.questions = result.questions;
+  if (report.status === "waiting") {
+    current.status = "waiting";
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
-    state.status = "waiting_input";
-    recordNodeRound(current, "waiting_input");
+    state.status = "waiting";
+    recordNodeRound(current, "waiting", report);
     await saveRunState(runDir, state);
     return waitingResult(state, node.id);
   }
 
-  let failure =
-    result.status === "failed" ? result.summary || "Node reported failure" : undefined;
+  let failure = report.status === "failed" ? report.summary || "Node reported failure" : undefined;
   if (!failure) {
     try {
       current.outputs = await collectArtifacts(outputDir, node.outputs);
@@ -289,14 +307,13 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (failure) {
     current.status = "failed";
-    current.questions = [];
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
     current.finished_at = new Date().toISOString();
     state.status = "failed";
-    recordNodeRound(current, "failed");
+    recordNodeRound(current, "failed", report);
     await saveRunState(runDir, state);
     return {
       action: "report_failure",
@@ -307,55 +324,38 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     };
   }
 
-  current.status = "succeeded";
-  current.questions = [];
+  current.status = "completed";
   current.finished_at = new Date().toISOString();
-  delete state.current_node;
-  recordNodeRound(current, "succeeded");
+  recordNodeRound(current, "completed", report);
+  delete state.current;
   await saveRunState(runDir, state);
   return undefined;
 }
 
 function recordNodeRound(
   current: NodeRunState,
-  status: "waiting_input" | "succeeded" | "failed",
+  status: "waiting" | "completed" | "failed",
+  report: NodeReport,
 ): void {
   current.rounds.push({
     attempt: current.attempt,
     round: current.rounds.length + 1,
     status,
-    summary: current.summary ?? "",
-    questions: current.questions,
+    summary: report.summary,
+    questions: report.questions,
     outputs: current.outputs,
     ...(current.error ? { error: current.error } : {}),
     recorded_at: new Date().toISOString(),
   });
 }
 
-async function readNodeResult(resultPath: string, nodeId: string): Promise<NodeResult> {
-  let text: string;
-  try {
-    text = await readFile(resultPath, "utf8");
-  } catch {
-    throw new Error(`Node "${nodeId}" has no result file at ${resultPath}`);
-  }
-
-  try {
-    return nodeResultSchema.parse(JSON.parse(text));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Node "${nodeId}" has an invalid result file: ${message}`);
-  }
-}
-
 function waitingResult(state: RunState, nodeId: string): EngineResult {
-  const current = nodeState(state, nodeId);
   return {
     action: "request_input",
     run_id: state.run_id,
     node_id: nodeId,
-    summary: current.summary ?? "",
-    questions: current.questions,
+    summary: state.current?.summary ?? "",
+    questions: state.current?.questions ?? [],
     outputs: aggregateOutputs(state),
   };
 }
@@ -373,8 +373,10 @@ function finalResult(state: RunState): EngineResult {
   }
 
   const lastSummary = Object.values(state.nodes)
-    .filter((node) => node.status === "succeeded")
-    .at(-1)?.summary;
+    .filter((node) => node.status === "completed")
+    .map((node) => node.rounds.at(-1)?.summary)
+    .filter((summary): summary is string => Boolean(summary))
+    .at(-1);
   return {
     action: "report_success",
     run_id: state.run_id,

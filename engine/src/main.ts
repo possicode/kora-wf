@@ -1,5 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { advanceRun, chooseWorkflow, continueRun, startRun } from "./engine.js";
+import { nodeReportStatuses } from "./types.js";
 import type { EngineResult } from "./types.js";
 
 interface MainOptions {
@@ -48,9 +49,29 @@ export async function main(
     .command("advance")
     .description("提交当前节点结果并推进 run，返回下一个待执行节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
-    .action(async (runId: string) => {
-      exitCode = emit(await advanceRun({ workspaceRoot, skillRoot, runId }));
-    });
+    .option("--status <status>", `节点结果：${nodeReportStatuses.join(" | ")}`)
+    .option("--summary <text>", "给用户看的简短结论", "")
+    .option("--question <text>", "status 为 waiting 时的问题，可重复", collect, [])
+    .action(
+      async (
+        runId: string,
+        advanceOptions: { status?: string; summary: string; question: string[] },
+      ) => {
+        if (!advanceOptions.status) {
+          throw new Error("Missing required option: --status");
+        }
+        exitCode = emit(
+          await advanceRun({
+            workspaceRoot,
+            skillRoot,
+            runId,
+            status: advanceOptions.status,
+            summary: advanceOptions.summary,
+            questions: advanceOptions.question,
+          }),
+        );
+      },
+    );
 
   program
     .command("continue")
@@ -82,4 +103,8 @@ function emit(result: EngineResult): number {
 
 export function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function collect(value: string, previous: string[]): string[] {
+  return [...previous, value];
 }

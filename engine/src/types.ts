@@ -29,7 +29,8 @@ export const workflowSchema = z.object({
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 
-export const nodeResultStatuses = ["completed", "waiting", "failed"] as const;
+export const nodeReportStatuses = ["completed", "waiting", "failed"] as const;
+export const nodeStatuses = ["pending", "running", "waiting", "completed", "failed"] as const;
 export const engineActions = [
   "choose_workflow",
   "execute_node",
@@ -38,8 +39,17 @@ export const engineActions = [
   "report_failure",
 ] as const;
 
-export const nodeResultSchema = z.object({
-  status: z.enum(nodeResultStatuses),
+export const nodeReportSchema = z.object({
+  status: z.enum(nodeReportStatuses),
+  summary: z.string().default(""),
+  questions: z.array(z.string()).default([]),
+});
+
+// Agent -> Engine protocol for the node currently being executed. The report is
+// stored in run.json (current block) instead of a per-node result file.
+export const currentWorkSchema = z.object({
+  node: z.string(),
+  status: z.enum(["running", ...nodeReportStatuses]),
   summary: z.string().default(""),
   questions: z.array(z.string()).default([]),
 });
@@ -54,7 +64,7 @@ export const artifactStateSchema = z.object({
 export const nodeRoundStateSchema = z.object({
   attempt: z.number().int().nonnegative(),
   round: z.number().int().positive(),
-  status: z.enum(["waiting_input", "succeeded", "failed"]),
+  status: z.enum(["waiting", "completed", "failed"]),
   summary: z.string().default(""),
   questions: z.array(z.string()).default([]),
   outputs: z.record(z.string(), artifactStateSchema).default({}),
@@ -63,15 +73,11 @@ export const nodeRoundStateSchema = z.object({
 });
 
 // Engine-owned persisted lifecycle. This is intentionally separate from the
-// Agent -> Engine node result protocol above.
+// Agent -> Engine node report protocol above.
 export const nodeRunStateSchema = z.object({
-  status: z
-    .enum(["pending", "running", "waiting_input", "succeeded", "failed"])
-    .default("pending"),
+  status: z.enum(nodeStatuses).default("pending"),
   attempt: z.number().int().nonnegative().default(0),
   rounds: z.array(nodeRoundStateSchema).default([]),
-  summary: z.string().optional(),
-  questions: z.array(z.string()).default([]),
   outputs: z.record(z.string(), artifactStateSchema).default({}),
   error: z.string().optional(),
   started_at: z.string().optional(),
@@ -79,13 +85,13 @@ export const nodeRunStateSchema = z.object({
 });
 
 export const runStateSchema = z.object({
-  schema_version: z.literal(1),
+  schema_version: z.literal(2),
   run_id: z.string(),
   workflow_id: z.string(),
   workflow_version: z.string(),
   params: z.record(z.string(), z.unknown()),
-  status: z.enum(["running", "waiting_input", "succeeded", "failed"]),
-  current_node: z.string().optional(),
+  status: z.enum(["running", "waiting", "completed", "failed"]),
+  current: currentWorkSchema.optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
   created_at: z.string(),
   updated_at: z.string(),
@@ -94,7 +100,7 @@ export const runStateSchema = z.object({
 export type Workflow = z.infer<typeof workflowSchema>;
 export type WorkflowNode = z.infer<typeof nodeDefinitionSchema>;
 export type OutputSpec = z.infer<typeof outputSpecSchema>;
-export type NodeResult = z.infer<typeof nodeResultSchema>;
+export type NodeReport = z.infer<typeof nodeReportSchema>;
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 export type NodeRoundState = z.infer<typeof nodeRoundStateSchema>;

@@ -77,9 +77,9 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 
 返回与 `execute_node` 相同：重新给出 `context_path`，你可以接着执行当前节点。
 
-重跑哪个节点由 engine 决定，不要自己判断：有 `current_node` 就用它（正在执行、等回答或
+重跑哪个节点由 engine 决定，不要自己判断：有 `current.node` 就用它（正在执行、等回答或
 失败的那个），没有就取拓扑序里第一个可执行节点；被重跑的节点和它的全部下游都会清空产物、
-一起重跑。run 已 `succeeded` 时直接返回终态。
+一起重跑。run 已 `completed` 时直接返回终态。
 
 - `run-id` 不存在 → `error`，不要当成节点失败
 - 不要为了重跑去改 `run.json`，也不要跳过 engine 自己重放节点
@@ -93,9 +93,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 ### 2. 执行这一个节点
 
 使用 context 里 `node.skill` 对应的 skill，执行且仅执行这一个节点，产物只写入
-`output_directory`。执行完把 `{"status": ..., "summary": ..., "questions": [...]}` 写入
-context 里的 `result_file`，形状见 `schemas/node-result.schema.json`（只有 `status` 必填，
-`summary`、`questions` 可省略，缺省分别为空字符串和空数组）。
+`output_directory`。不要写任何结果文件，节点结果在交付时随 `advance` 一起提交。
 
 节点结果只有三个 `status`：
 
@@ -108,10 +106,13 @@ engine 必须校验全部必需产物；缺失任意一项即判节点失败。�
 ### 3. 交付
 
 ```bash
-node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id>
+node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> --status completed --summary "一句话结论"
 ```
 
-engine 读取当前节点的 `result_file`，校验产物，然后返回下一个 `execute_node` 或终态动作。
+- `waiting`：用 `--question "..."` 至少给出一条问题，可重复传多个 `--question`
+- `failed`：`--summary` 必须说明原因
+
+engine 把汇报写入 `run.json` 的 `current`，校验产物，然后返回下一个 `execute_node` 或终态动作。
 重复第 1、2 步直到结束。
 
 ## 处理返回
@@ -119,24 +120,25 @@ engine 读取当前节点的 `result_file`，校验产物，然后返回下一�
 - `action: "choose_workflow"`：把清单给用户选，然后 `start`
 - `action: "execute_node"`：执行这个节点
 - `action: "request_input"`：把 `summary` 和全部 `questions` 展示给用户，然后停止并等待回答。不得代替
-  用户回答，也不得提前声称节点已完成。拿到回答后继续执行同一节点，重新写 `result_file`
-  并再次 `advance`；回答本身留在你的会话里，不需要传给 engine
+  用户回答，也不得提前声称节点已完成。拿到回答后继续执行同一节点，再次 `advance` 提交新结果；
+  回答本身留在你的会话里，不需要传给 engine
 - `action: "report_success"`：总结结果并列出输出文件
 - `action: "report_failure"`：报告失败节点和错误原因。不要静默重试或切换工作流
-- 仅有 `error` 字段：命令用法或前置条件不对（缺 `result.json`、run id 不存在等），run 状态没有变化。
-  修好后再执行一次，不要当节点失败处理
+- 仅有 `error` 字段：命令用法或前置条件不对（漏传 `--status`、`waiting` 没带问题、run id
+  不存在等），run 状态没有变化。修好后再执行一次，不要当节点失败处理
 
 ## 断点恢复
 
 会话丢失（新会话、重启、换机器）时，让用户给出 run id，然后走「继续」。历史状态和产物都在
-`.workflow/runs/<run-id>/` 下。
+`.workflow/runs/<run-id>/` 下，`run.json` 的 `current` 记录当前节点、汇报状态、summary 和
+待回答的问题。
 
 用户只说「继续上次」但没给 run id 时，去 `.workflow/runs/` 找 `run.json` 中 `status` 为
-`running`、`waiting_input` 或 `failed` 的 run；多于一个就把候选列给用户选，不要自己猜。
+`running`、`waiting` 或 `failed` 的 run；多于一个就把候选列给用户选，不要自己猜。
 
 ## 边界
 
-- 不要跳过节点、合并节点，也不要替 engine 决定顺序：`advance` 只接受 `current_node`，agent
+- 不要跳过节点、合并节点，也不要替 engine 决定顺序：`advance` 只接受 `current.node`，agent
   没有跳步的能力
 - 用户回答只存在于你的会话里，engine 不保存回答
 - `failed` 只是暂停点：`continue` 会重跑失败节点及其下游，`advance` 不会

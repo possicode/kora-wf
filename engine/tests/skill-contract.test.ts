@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { nodeResultStatuses, workflowSchema } from "../src/types.js";
+import { nodeReportStatuses, workflowSchema } from "../src/types.js";
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -18,7 +18,7 @@ const templatePath = path.join(
   "node-skill-template",
   "SKILL.md",
 );
-const allowedStatuses = new Set<string>(nodeResultStatuses);
+const allowedStatuses = new Set<string>(nodeReportStatuses);
 
 describe("workflow node skill contract", () => {
   it("requires every workflow node skill to declare its I/O and result rules", async () => {
@@ -64,7 +64,7 @@ describe("workflow node skill contract", () => {
           ).toBe(true);
         }
 
-        expect(skill).not.toMatch(/context\.yaml|result_file|output_directory/);
+        expect(skill).not.toMatch(/context\.yaml|output_directory|run\.json/);
       }
     }
   });

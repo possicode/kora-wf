@@ -316,7 +316,9 @@ function getNested(value: unknown, segments: string[], expression: string): unkn
 }
 
 export async function loadRunState(runDir: string): Promise<RunState> {
-  return runStateSchema.parse(JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8")));
+  return runStateSchema.parse(
+    JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8")),
+  );
 }
 
 export function nodeState(state: RunState, nodeId: string): NodeRunState {

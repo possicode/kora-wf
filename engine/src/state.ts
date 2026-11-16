@@ -19,7 +19,7 @@ export function createRunState(
 ): RunState {
   const now = new Date().toISOString();
   return {
-    schema_version: 1,
+    schema_version: 2,
     run_id: newRunId(workflow.id),
     workflow_id: workflow.id,
     workflow_version: workflowDigest,
@@ -32,7 +32,6 @@ export function createRunState(
           status: "pending" as const,
           attempt: 0,
           rounds: [],
-          questions: [],
           outputs: {},
         },
       ]),
