@@ -42,6 +42,8 @@ export interface AdvanceOptions extends RunOptions {
   status: string;
   summary: string;
   questions: string[];
+  node?: string | undefined;
+  revision?: number | undefined;
 }
 
 export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
@@ -76,6 +78,12 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
 
   if (state.status === "completed" || state.status === "failed") {
     return finalResult(state);
+  }
+
+  // A waiting node keeps its report on disk. Replaying it lets a restarted
+  // session see what was asked instead of silently restarting the node.
+  if (state.current?.status === "waiting") {
+    return replayWaiting(workflow, state, runDir);
   }
 
   const node = nodeToExecute(workflow, state);
@@ -141,6 +149,8 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
 
   const report = parseReport(options, nodeId);
+  guardAgainstStaleReport(state, nodeId, options);
+
   state.current = { node: nodeId, ...report };
 
   const completed = await completeNode({ node, report, state, runDir });
@@ -169,6 +179,36 @@ function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
   }
 
   return report;
+}
+
+// A report is only valid for the exact node and revision the caller was given.
+// This keeps a stale session from applying its answer to a node that has moved
+// on, or to an older waiting round of the same node.
+function guardAgainstStaleReport(
+  state: RunState,
+  nodeId: string,
+  options: AdvanceOptions,
+): void {
+  if (!options.node) {
+    throw new Error(
+      `Missing --node for run "${state.run_id}"; current node is "${nodeId}"`,
+    );
+  }
+  if (options.node !== nodeId) {
+    throw new Error(
+      `Stale report for run "${state.run_id}": current node is "${nodeId}", got "${options.node}"`,
+    );
+  }
+  if (options.revision === undefined) {
+    throw new Error(
+      `Missing --revision for run "${state.run_id}"; current revision is ${state.revision}`,
+    );
+  }
+  if (options.revision !== state.revision) {
+    throw new Error(
+      `Stale report for run "${state.run_id}": current revision is ${state.revision}, got ${options.revision}`,
+    );
+  }
 }
 
 async function loadRun(
@@ -265,6 +305,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   current.started_at = new Date().toISOString();
   delete current.error;
   delete current.finished_at;
+  state.revision += 1;
   await saveRunState(runDir, state);
 
   return {
@@ -273,6 +314,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
     node_id: node.id,
     skill: node.skill,
     attempt: current.attempt,
+    revision: state.revision,
     context_path: contextPath,
     output_directory: outputDir,
   };
@@ -296,8 +338,9 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
       allowMissing: true,
     });
     state.status = "waiting";
+    state.revision += 1;
     await saveRunState(runDir, state);
-    return waitingResult(state, node.id);
+    return waitingResult(state, node, runDir);
   }
 
   let failure = report.status === "failed" ? report.summary || "Node reported failure" : undefined;
@@ -334,15 +377,52 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   return undefined;
 }
 
-function waitingResult(state: RunState, nodeId: string): EngineResult {
+function waitingResult(
+  state: RunState,
+  node: WorkflowNode,
+  runDir: string,
+  outputs: Record<string, ArtifactState> = aggregateOutputs(state),
+): EngineResult {
+  const nodeDir = path.join(runDir, "nodes", node.id);
   return {
     action: "request_input",
     run_id: state.run_id,
-    node_id: nodeId,
+    node_id: node.id,
+    skill: node.skill,
     summary: state.current?.summary ?? "",
     questions: state.current?.questions ?? [],
-    outputs: aggregateOutputs(state),
+    revision: state.revision,
+    context_path: path.join(nodeDir, "context.yaml"),
+    output_directory: path.join(nodeDir, "output"),
+    outputs,
   };
+}
+
+// Replaying must describe what is on disk now, not the snapshot taken when the
+// node paused. The refreshed values are not persisted: continue stays read-only
+// and the next advance records the artifacts again.
+async function replayWaiting(
+  workflow: Workflow,
+  state: RunState,
+  runDir: string,
+): Promise<EngineResult> {
+  const nodeId = state.current?.node;
+  const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) throw new Error(`Run state has no node: ${nodeId}`);
+
+  const outputDir = path.join(runDir, "nodes", node.id, "output");
+  const outputs = aggregateOutputs(state);
+  for (const key of Object.keys(outputs)) {
+    if (key.startsWith(`${node.id}.`)) delete outputs[key];
+  }
+  const current = await collectArtifacts(outputDir, node.outputs, {
+    allowMissing: true,
+  });
+  for (const [name, artifact] of Object.entries(current)) {
+    outputs[`${node.id}.${name}`] = artifact;
+  }
+
+  return waitingResult(state, node, runDir, outputs);
 }
 
 function finalResult(state: RunState): EngineResult {

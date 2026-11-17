@@ -57,9 +57,10 @@ describe("workflow engine", () => {
     expect(paused.questions).toEqual(["需求是否已经差不多？"]);
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("execute_node");
-    if (resumed.action !== "execute_node") throw new Error("Expected continue");
+    expect(resumed.action).toBe("request_input");
+    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
     expect(resumed.node_id).toBe("requirements");
+    expect(resumed.questions).toEqual(["需求是否已经差不多？"]);
 
     const solutionReady = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
@@ -77,7 +78,12 @@ describe("workflow engine", () => {
     expect(approval.action).toBe("request_input");
 
     const resumedSolution = await proceed(root, first.run_id);
-    expect(resumedSolution.action).toBe("execute_node");
+    expect(resumedSolution.action).toBe("request_input");
+    if (resumedSolution.action !== "request_input") {
+      throw new Error("Expected replayed input request");
+    }
+    expect(resumedSolution.node_id).toBe("solution");
+    expect(resumedSolution.questions).toEqual(["是否确认方案通过？"]);
     const buildReady = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "completed",
       summary: "Solution approved",
@@ -303,7 +309,7 @@ describe("workflow engine", () => {
     expect(resumed.action).toBe("report_success");
   });
 
-  it("keeps artifacts when a waiting node continues", async () => {
+  it("replays a waiting report without restarting the node", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -315,20 +321,35 @@ describe("workflow engine", () => {
     });
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("execute_node");
+    expect(resumed.action).toBe("request_input");
+    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.node_id).toBe("requirements");
+    expect(resumed.skill).toBe("webapp-requirements");
+    expect(resumed.summary).toBe("Need confirmation");
+    expect(resumed.questions).toEqual(["需求是否已经差不多？"]);
+    expect(resumed.revision).toBe(2);
+    expect(resumed.context_path).toContain(
+      path.join("nodes", "requirements", "context.yaml"),
+    );
+    expect(resumed.output_directory).toContain(
+      path.join("nodes", "requirements", "output"),
+    );
+
     const resumedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
+      status: string;
       current?: { node: string; status: string; summary: string; questions: string[] };
       nodes: Record<string, { attempt: number; outputs: Record<string, unknown> }>;
     };
-    expect(resumedState.nodes.requirements?.attempt).toBe(2);
+    expect(resumedState.status).toBe("waiting");
+    expect(resumedState.nodes.requirements?.attempt).toBe(1);
     expect(resumedState.nodes.requirements?.outputs).toHaveProperty("requirements");
     expect(resumedState.current).toEqual({
       node: "requirements",
-      status: "running",
-      summary: "",
-      questions: [],
+      status: "waiting",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
     });
 
     const outputDir = path.join(
@@ -342,6 +363,145 @@ describe("workflow engine", () => {
     );
     expect(existsSync(path.join(outputDir, "requirements.md"))).toBe(true);
     expect(existsSync(path.join(outputDir, "fragments"))).toBe(true);
+
+    const again = await proceed(root, first.run_id);
+    expect(again.action).toBe("request_input");
+
+    const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "completed",
+      summary: "Requirements confirmed",
+    });
+    expect(next.action).toBe("execute_node");
+    if (next.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(next.node_id).toBe("solution");
+    expect(next.revision).toBe(3);
+  });
+
+  it("rescans waiting artifacts on replay instead of returning the pause snapshot", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
+    });
+    expect(paused.action).toBe("request_input");
+    if (paused.action !== "request_input") throw new Error("Expected input request");
+    const before = paused.outputs["requirements.requirements"];
+    expect(before).toBeDefined();
+
+    const outputDir = path.join(
+      root,
+      ".workflow",
+      "runs",
+      first.run_id,
+      "nodes",
+      "requirements",
+      "output",
+    );
+    await writeFile(path.join(outputDir, "requirements.md"), "# Requirements v2\n", "utf8");
+    await rm(path.join(outputDir, "fragments"), { recursive: true, force: true });
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe("request_input");
+    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.outputs["requirements.requirements"]?.sha256).not.toBe(before?.sha256);
+    expect(resumed.outputs["requirements.fragments"]).toBeUndefined();
+
+    const pausedState = JSON.parse(
+      await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
+    ) as { nodes: Record<string, { outputs: Record<string, unknown> }> };
+    expect(pausedState.nodes.requirements?.outputs).toHaveProperty("fragments");
+  });
+
+  it("rejects a run whose waiting node is not in the workflow", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
+    });
+
+    const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
+    const state = JSON.parse(await readFile(runPath, "utf8")) as {
+      current?: { node: string };
+    };
+    if (state.current) state.current.node = "missing";
+    await writeFile(runPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+
+    await expect(proceed(root, first.run_id)).rejects.toThrow("Run state has no node");
+  });
+
+  it("rejects advance reports that do not match the current node or revision", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    expect(first.revision).toBe(1);
+
+    await expect(
+      advance(root, first.run_id, { status: "completed", summary: "Wrong node" }, "solution", 1),
+    ).rejects.toThrow("Stale report");
+
+    await expect(
+      advance(root, first.run_id, { status: "completed", summary: "Wrong revision" }, "requirements", 99),
+    ).rejects.toThrow("Stale report");
+
+    await expect(
+      advance(root, first.run_id, { status: "completed", summary: "Missing fence" }),
+    ).rejects.toThrow("Missing --node");
+
+    const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "completed",
+      summary: "Requirements confirmed",
+    });
+    expect(next.action).toBe("execute_node");
+  });
+
+  it("rejects an answer from an older waiting round of the same node", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "First round",
+      questions: ["第一轮问题"],
+    });
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe("request_input");
+    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.revision).toBe(2);
+
+    const secondPause = await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Second round",
+      questions: ["第二轮问题"],
+    });
+    expect(secondPause.action).toBe("request_input");
+    if (secondPause.action !== "request_input") throw new Error("Expected second pause");
+    expect(secondPause.revision).toBe(3);
+
+    await expect(
+      advance(
+        root,
+        first.run_id,
+        { status: "completed", summary: "旧答案" },
+        "requirements",
+        resumed.revision,
+      ),
+    ).rejects.toThrow("Stale report");
+
+    const latest = await proceed(root, first.run_id);
+    expect(latest.action).toBe("request_input");
+    if (latest.action !== "request_input") throw new Error("Expected latest input request");
+    expect(latest.revision).toBe(3);
+    expect(latest.questions).toEqual(["第二轮问题"]);
   });
 
   it("resumes a waiting node from a new result without marking it finished", async () => {
@@ -503,7 +663,7 @@ async function act(
     await writeFile(absolutePath, content, "utf8");
   }
 
-  return advance(root, runId, outcome);
+  return advance(root, runId, outcome, nodeId, await readRevision(root, runId));
 }
 
 function start(root: string, parameterTokens: string[] = []) {
@@ -527,6 +687,8 @@ function advance(
   root: string,
   runId: string,
   outcome: ReportInput = { status: "completed", summary: "" },
+  node?: string,
+  revision?: number,
 ) {
   return advanceRun({
     workspaceRoot: root,
@@ -535,7 +697,16 @@ function advance(
     status: outcome.status,
     summary: outcome.summary,
     questions: outcome.questions ?? [],
+    node,
+    revision,
   });
+}
+
+async function readRevision(root: string, runId: string): Promise<number> {
+  const state = JSON.parse(
+    await readFile(path.join(root, ".workflow", "runs", runId, "run.json"), "utf8"),
+  ) as { revision: number };
+  return state.revision;
 }
 
 function requirementsFiles(): Record<string, string> {

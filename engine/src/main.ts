@@ -52,10 +52,18 @@ export async function main(
     .option("--status <status>", `节点结果：${nodeReportStatuses.join(" | ")}`)
     .option("--summary <text>", "给用户看的简短结论", "")
     .option("--question <text>", "status 为 waiting 时的问题，可重复", collect, [])
+    .option("--node <id>", "当前节点 id，必须与最近一次返回的一致")
+    .option("--revision <n>", "当前轮次，来自最近一次 execute_node 或 request_input")
     .action(
       async (
         runId: string,
-        advanceOptions: { status?: string; summary: string; question: string[] },
+        advanceOptions: {
+          status?: string;
+          summary: string;
+          question: string[];
+          node?: string;
+          revision?: string;
+        },
       ) => {
         if (!advanceOptions.status) {
           throw new Error("Missing required option: --status");
@@ -68,6 +76,8 @@ export async function main(
             status: advanceOptions.status,
             summary: advanceOptions.summary,
             questions: advanceOptions.question,
+            node: advanceOptions.node,
+            revision: parseRevision(advanceOptions.revision),
           }),
         );
       },
@@ -75,7 +85,7 @@ export async function main(
 
   program
     .command("continue")
-    .description("接着推进 run：重跑当前节点或失败节点，并作废其下游产物")
+    .description("接着推进 run：重放等待中的问题，或继续未完成的节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
       exitCode = emit(await continueRun({ workspaceRoot, skillRoot, runId }));
@@ -107,4 +117,13 @@ export function printJson(value: unknown): void {
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
+}
+
+function parseRevision(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const revision = Number(value);
+  if (!Number.isInteger(revision) || revision < 0) {
+    throw new Error(`Invalid revision "${value}"; use a non-negative integer`);
+  }
+  return revision;
 }

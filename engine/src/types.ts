@@ -79,6 +79,8 @@ export const runStateSchema = z.object({
   workflow_version: z.string(),
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
+  // Monotonic token for fencing stale advance reports.
+  revision: z.number().int().nonnegative().default(0),
   current: currentWorkSchema.optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
   created_at: z.string(),
@@ -109,6 +111,7 @@ export type EngineResult =
       node_id: string;
       skill: string;
       attempt: number;
+      revision: number;
       context_path: string;
       output_directory: string;
     }
@@ -116,8 +119,12 @@ export type EngineResult =
       action: "request_input";
       run_id: string;
       node_id: string;
+      skill: string;
       summary: string;
       questions: string[];
+      revision: number;
+      context_path: string;
+      output_directory: string;
       outputs: Record<string, ArtifactState>;
     }
   | {

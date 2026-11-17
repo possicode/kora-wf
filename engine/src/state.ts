@@ -25,6 +25,7 @@ export function createRunState(
     workflow_version: workflowDigest,
     params,
     status: "running",
+    revision: 0,
     nodes: Object.fromEntries(
       workflow.nodes.map((node) => [
         node.id,

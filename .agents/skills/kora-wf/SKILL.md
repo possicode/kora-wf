@@ -66,8 +66,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 不传参数，全部走工作流声明的默认值。engine 报缺必填参数时，把报错原样交给用户，不要自己
 编造参数值。
 
-返回 `action: "execute_node"`，带上 `context_path`、`output_directory` 和 `run_id`。把这个 `run_id`
-记在会话里，后续 `advance` 和「继续」都要用。
+返回 `action: "execute_node"`，带上 `context_path`、`output_directory`、`run_id` 和 `revision`。
+把 `run_id` 和 `revision` 记在会话里：后续 `advance` 要用它们，`continue` 要用 `run_id`。
 
 ## 继续
 
@@ -75,14 +75,23 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 ```
 
-返回与 `execute_node` 相同：给出 `context_path`，你可以接着执行当前节点。
+分两种情况：
+
+- **有节点在等回答**（`current` 状态为 `waiting`）：返回 `request_input`，`summary`、`questions`
+  与当初暂停时一致，并带上 `skill`、`context_path`、`output_directory` 和最新的 `revision`。
+  `outputs` 按当前磁盘重算，不是暂停时的快照；run 状态和 `attempt` 都不变，产物原样保留。
+  把问题摆给用户，拿到回答后**直接执行这个节点**（先读 `context.yaml` 和 `output_directory`
+  里已有的产物），再带上这个 `revision` 去 `advance`；不要为了开始执行再调一次 `continue`，
+  那只会再次重放同一组问题。
+- **没有等待中的节点**：返回 `execute_node`，给出 `context_path`，你可以接着执行当前节点。
 
 「继续」不是重跑：engine 在工作流里找**非终态**的节点接着执行。终态只有 `completed` 和
 `failed` 两个，其余状态都算没走完；已 `completed` 的节点保留产物和结论，不会被重做。
 
 接着执行哪个节点由 engine 决定，不要自己判断：
 
-- 有 `current.node`（正在执行或等回答）就接着执行它
+- 有 `current.node` 就接着执行它；如果这个节点在等回答，`continue` 会重放问题而不是返回
+  `execute_node`（见上一条）
 - 否则按拓扑序取第一个非终态的可执行节点：`pending` 且全部 `needs` 已完成，或已开始但没走完的
 - 继续不会清理任何产物：`output_directory` 里上次已产出的文件原样保留，从停下的地方接着做；
   下游节点本来就还没开始
@@ -117,32 +126,43 @@ engine 必须校验全部必需产物；缺失任意一项即判节点失败。�
 ### 3. 交付
 
 ```bash
-node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> --status completed --summary "一句话结论"
+node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
+  --node <node-id> --revision <revision> \
+  --status completed --summary "一句话结论"
 ```
 
+- `--node` 和 `--revision` 必须原样使用最近一次 `execute_node` 或 `request_input` 返回的值；
+  对不上会被判为 stale report 并拒绝，run 状态不变
 - `waiting`：用 `--question "..."` 至少给出一条问题，可重复传多个 `--question`
 - `failed`：`--summary` 必须说明原因
 
-engine 把汇报写入 `run.json` 的 `current`，校验产物，然后返回下一个 `execute_node` 或终态动作。
-重复第 1、2 步直到结束。
+engine 把汇报写入 `run.json` 的 `current`，校验产物，然后返回下一个 `execute_node`（带新的
+`revision`）或终态动作。重复第 1、2 步直到结束。每次执行都要用最新返回的 `revision`，不要复用
+上一轮的。
 
 ## 处理返回
 
 - `action: "choose_workflow"`：把清单给用户选，然后 `start`
 - `action: "execute_node"`：执行这个节点
-- `action: "request_input"`：把 `summary` 和全部 `questions` 展示给用户，然后停止并等待回答。不得代替
-  用户回答，也不得提前声称节点已完成。拿到回答后继续执行同一节点，再次 `advance` 提交新结果；
-  回答本身留在你的会话里，不需要传给 engine
+- `action: "request_input"`：用返回的 `skill` 加载对应技能，把 `summary` 和全部 `questions`
+  展示给用户，然后停止并等待回答。不得代替用户回答，也不得提前声称节点已完成。拿到回答后
+  继续执行同一节点，再次 `advance` 提交新结果；
+  回答本身留在你的会话里，不需要传给 engine。`continue` 重放的 waiting 按同一条处理，执行前
+  先读 `output_directory` 里的已有产物，避免把草稿当没用过
 - `action: "report_success"`：总结结果并列出输出文件
 - `action: "report_failure"`：报告失败节点和错误原因。不要静默重试或切换工作流
 - 仅有 `error` 字段：命令用法或前置条件不对（漏传 `--status`、`waiting` 没带问题、run id
   不存在等），run 状态没有变化。修好后再执行一次，不要当节点失败处理
+- `error` 里出现 `Stale report` 或 `Missing --node/--revision`：说明提交时用的节点/轮次不是最新的
+  （通常是另一个会话推进过这个 run）。先 `continue <run-id>` 拿最新的节点、问题和 `revision`，
+  再决定怎么提交，不要重试旧参数
 
 ## 断点恢复
 
 会话丢失（新会话、重启、换机器）时，让用户给出 run id，然后走「继续」。历史状态和产物都在
 `.workflow/runs/<run-id>/` 下，`run.json` 的 `current` 记录当前节点、汇报状态、summary 和
-待回答的问题。
+待回答的问题。若上次停在 waiting，`continue` 会把这组问题原样重放出来，直接展示给用户即可，
+不需要自己从 `run.json` 里翻；同时记下返回的 `revision`，后面的 `advance` 必须带上它。
 
 用户只说「继续上次」但没给 run id 时，去 `.workflow/runs/` 找 `run.json` 中 `status` 为
 `running` 或 `waiting` 的 run；多于一个就把候选列给用户选，不要自己猜。`completed` 和
