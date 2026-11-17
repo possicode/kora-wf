@@ -17,9 +17,7 @@ export function createRunState(
   workflowDigest: string,
   params: Record<string, unknown>,
 ): RunState {
-  const now = new Date().toISOString();
   return {
-    schema_version: 2,
     run_id: newRunId(workflow.id),
     workflow_id: workflow.id,
     workflow_version: workflowDigest,
@@ -31,19 +29,15 @@ export function createRunState(
         node.id,
         {
           status: "pending" as const,
-          attempt: 0,
           outputs: {},
         },
       ]),
     ),
-    created_at: now,
-    updated_at: now,
   };
 }
 
 export async function saveRunState(runDir: string, state: RunState): Promise<void> {
   await mkdir(runDir, { recursive: true });
-  state.updated_at = new Date().toISOString();
   const target = path.join(runDir, "run.json");
   const temporary = `${target}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, "utf8");

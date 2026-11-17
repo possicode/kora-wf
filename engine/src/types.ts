@@ -50,41 +50,33 @@ export const nodeReportSchema = z.object({
 export const currentWorkSchema = z.object({
   node: z.string(),
   status: z.enum(["running", ...nodeReportStatuses]),
-  summary: z.string().default(""),
-  questions: z.array(z.string()).default([]),
+  summary: z.string(),
+  questions: z.array(z.string()),
 });
 
 export const artifactStateSchema = z.object({
   path: z.string(),
   type: z.enum(["file", "directory"]),
-  sha256: z.string(),
-  size: z.number().int().nonnegative(),
 });
 
 // Engine-owned persisted lifecycle. This is intentionally separate from the
 // Agent -> Engine node report protocol above.
 export const nodeRunStateSchema = z.object({
-  status: z.enum(nodeStatuses).default("pending"),
-  attempt: z.number().int().nonnegative().default(0),
-  outputs: z.record(z.string(), artifactStateSchema).default({}),
+  status: z.enum(nodeStatuses),
+  outputs: z.record(z.string(), artifactStateSchema),
   error: z.string().optional(),
-  started_at: z.string().optional(),
-  finished_at: z.string().optional(),
 });
 
 export const runStateSchema = z.object({
-  schema_version: z.literal(2),
   run_id: z.string(),
   workflow_id: z.string(),
   workflow_version: z.string(),
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
   // Monotonic token for fencing stale advance reports.
-  revision: z.number().int().nonnegative().default(0),
+  revision: z.number().int().nonnegative(),
   current: currentWorkSchema.optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
-  created_at: z.string(),
-  updated_at: z.string(),
 });
 
 export type Workflow = z.infer<typeof workflowSchema>;
@@ -110,7 +102,6 @@ export type EngineResult =
       run_id: string;
       node_id: string;
       skill: string;
-      attempt: number;
       revision: number;
       context_path: string;
       output_directory: string;
