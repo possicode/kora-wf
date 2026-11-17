@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>kora_wf_full_flow_v14</title>
+<title>kora_wf_full_flow_concise</title>
 <style>
 :root {
   color-scheme: light;
@@ -402,6 +402,9 @@ rect.c-slate,ellipse.c-slate,circle.c-slate,polygon.c-slate{fill:var(--color-sla
   --radius: 8px;
   --radius-card: 12px;
   --radius-full: 999px;
+  --spacer-8: 8px;
+  --spacer-12: 12px;
+  --spacer-16: 16px;
   --spacer-20: 20px;
   --font-sans: "SF Pro Text", "PingFang SC", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --weight-regular: 400;
@@ -410,6 +413,7 @@ rect.c-slate,ellipse.c-slate,circle.c-slate,polygon.c-slate{fill:var(--color-sla
   --text-body: 14px/20px;
   --text-title: 16px/24px;
 }
+
 :root[data-widget-theme="dark"] {
   color-scheme: dark;
   --surface: #171717;
@@ -423,168 +427,189 @@ rect.c-slate,ellipse.c-slate,circle.c-slate,polygon.c-slate{fill:var(--color-sla
   --accent-soft: #123F3C;
   --accent-text: #CCFBF1;
 }
-.card {
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-widget-theme]) {
+    color-scheme: dark;
+    --surface: #171717;
+    --surface-muted: #262626;
+    --text: #E5E5E5;
+    --text-muted: #A1A1AA;
+    --border: rgba(229, 229, 229, 0.12);
+    --brand: #32F08C;
+    --brand-soft: #004D26;
+    --brand-text: #E5FFF2;
+    --accent-soft: #123F3C;
+    --accent-text: #CCFBF1;
+  }
+}
+
+.widget-card {
+  width: 100%;
+  padding: var(--spacer-20);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-  padding: var(--spacer-20);
   color: var(--text);
   font: var(--weight-regular) var(--text-body) var(--font-sans);
 }
 .card-title {
-  font: var(--weight-medium) var(--text-title) var(--font-sans);
+  margin-bottom: var(--spacer-12);
   color: var(--text);
-  margin-bottom: 12px;
+  font: var(--weight-medium) var(--text-title) var(--font-sans);
 }
-svg { display: block; }
+svg { display: block; width: 100%; height: auto; }
 .th { fill: var(--text); font: var(--weight-medium) var(--text-body) var(--font-sans); }
 .ts { fill: var(--text-muted); font: var(--weight-regular) var(--text-caption) var(--font-sans); }
+.cap { fill: var(--surface); stroke: var(--border); }
+.cap-t { fill: var(--text-muted); font: var(--weight-medium) var(--text-caption) var(--font-sans); }
 .arr { stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
-.cap { fill: var(--surface-muted); stroke: var(--border); }
-.cap-t { fill: var(--text-muted); font: var(--weight-regular) var(--text-caption) var(--font-sans); }
+.arr.dash { stroke-dasharray: 4 4; }
 g.c-neutral > rect { fill: var(--surface-muted); stroke: var(--border); }
-g.c-soft > rect { fill: var(--surface); stroke: var(--border); }
 g.c-brand > rect { fill: var(--brand-soft); stroke: var(--brand); }
 .c-brand > .th, .c-brand > .ts { fill: var(--brand-text); }
 g.c-accent > rect { fill: var(--accent-soft); stroke: var(--accent); }
 .c-accent > .th, .c-accent > .ts { fill: var(--accent-text); }
 g.c-warning > rect { fill: color-mix(in srgb, var(--warning) 14%, transparent); stroke: var(--warning); }
-.c-warning > .ts { fill: var(--warning); }
 g.c-danger > rect { fill: color-mix(in srgb, var(--danger) 14%, transparent); stroke: var(--danger); }
-.c-danger > .ts { fill: var(--danger); }
 g.c-success > rect { fill: color-mix(in srgb, var(--success) 14%, transparent); stroke: var(--success); }
-.c-success > .ts { fill: var(--success); }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacer-16); margin-top: var(--spacer-16); }
+.legend-item { display: inline-flex; align-items: center; gap: var(--spacer-8); color: var(--text-muted); font: var(--weight-regular) var(--text-caption) var(--font-sans); }
+.legend-dot { width: var(--spacer-8); height: var(--spacer-8); border-radius: var(--radius-full); background: var(--text-muted); }
+.legend-dot.brand { background: var(--brand); }
+.legend-dot.accent { background: var(--accent); }
+.legend-dot.warning { background: var(--warning); }
+.legend-dot.success { background: var(--success); }
+.legend-dot.danger { background: var(--danger); }
+.legend-line { width: var(--spacer-16); height: 0; border-top: 1.5px dashed var(--text-muted); }
 </style>
-<div class="card" data-dynamic-ui-widget data-template="node-flow">
+<div class="widget-card" data-dynamic-ui-widget data-template="node-flow">
   <div class="card-title">kora-wf 全流程</div>
-  <svg viewBox="0 0 720 760" width="100%" height="auto" role="img" aria-label="kora-wf 全流程图">
+  <svg viewBox="0 0 720 832" role="img" aria-label="kora-wf 全流程图">
     <defs>
-      <marker id="arw-u" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <marker id="arw-kora" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
         <path d="M1 1 L7 4 L1 7 Z" fill="var(--text-muted)"></path>
       </marker>
     </defs>
 
-    <path class="arr" d="M180 72 H232" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M356 72 H408" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M492 104 V140" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M412 172 H360" marker-end="url(#arw-u)"></path>
+    <path class="arr" d="M172 84 H236" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M384 84 H436" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M560 128 V172" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M440 222 H384" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M310 268 V276 Q310 284 318 284 H352 Q360 284 360 292 V296" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M360 392 V428" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M360 524 V560" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M360 656 V692" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M460 610 H516" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M460 640 H480 Q490 640 490 650 V734 Q490 744 500 744 H516" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M460 580 H480 Q490 580 490 570 V350 Q490 340 480 340 H464" marker-end="url(#arw-kora)"></path>
+    <path class="arr" d="M260 720 H240 Q232 720 232 712 V486 Q232 478 240 478 H256" marker-end="url(#arw-kora)"></path>
+    <path class="arr dash" d="M120 696 V354 Q120 346 128 346 H256" marker-end="url(#arw-kora)"></path>
+    <path class="arr dash" d="M200 768 H256" marker-end="url(#arw-kora)"></path>
 
-    <path class="arr" d="M296 208 V232 Q296 244 284 244 H142 Q130 244 130 256 V286" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M640 290 V278 Q640 266 628 266 H212 Q200 266 200 278 V286" marker-end="url(#arw-u)"></path>
-
-    <path class="arr" d="M240 326 H296" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M480 326 H536" marker-end="url(#arw-u)"></path>
-
-    <path class="arr" d="M560 362 V486 Q560 498 548 498 H412 Q400 498 400 510 V532" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M330 420 V366" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M330 536 V488" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M605 362 V532" marker-end="url(#arw-u)"></path>
-
-    <path class="arr" d="M670 326 H683 Q695 326 695 338 V676 Q695 688 683 688 H484" marker-end="url(#arw-u)"></path>
-
-    <path class="arr" d="M155 656 V614" marker-end="url(#arw-u)"></path>
-    <path class="arr" d="M155 546 V366" marker-end="url(#arw-u)"></path>
-
-    <rect class="cap" x="184" y="46" width="48" height="20" rx="8"></rect>
-    <text class="cap-t" x="208" y="60" text-anchor="middle">调引擎</text>
-    <rect class="cap" x="360" y="146" width="48" height="20" rx="8"></rect>
-    <text class="cap-t" x="384" y="160" text-anchor="middle">调引擎</text>
-
-    <rect class="cap" x="250" y="296" width="40" height="20" rx="8"></rect>
-    <text class="cap-t" x="270" y="310" text-anchor="middle">执行</text>
-    <rect class="cap" x="486" y="296" width="48" height="20" rx="8"></rect>
-    <text class="cap-t" x="510" y="310" text-anchor="middle">调引擎</text>
-    <rect class="cap" x="392" y="238" width="76" height="20" rx="8"></rect>
-    <text class="cap-t" x="430" y="252" text-anchor="middle">还有节点</text>
-    <rect class="cap" x="556" y="660" width="76" height="20" rx="8"></rect>
-    <text class="cap-t" x="594" y="674" text-anchor="middle">没有节点</text>
-    <rect class="cap" x="167" y="622" width="48" height="20" rx="8"></rect>
-    <text class="cap-t" x="191" y="636" text-anchor="middle">调引擎</text>
+    <rect class="cap" x="180" y="54" width="52" height="20" rx="10"></rect>
+    <text class="cap-t" x="206" y="68" text-anchor="middle">调引擎</text>
+    <rect class="cap" x="392" y="192" width="44" height="20" rx="10"></rect>
+    <text class="cap-t" x="414" y="206" text-anchor="middle">调引擎</text>
+    <rect class="cap" x="498" y="402" width="76" height="20" rx="10"></rect>
+    <text class="cap-t" x="536" y="416" text-anchor="middle">还有节点</text>
+    <rect class="cap" x="140" y="600" width="84" height="20" rx="10"></rect>
+    <text class="cap-t" x="182" y="614" text-anchor="middle">回答后重跑</text>
+    <rect class="cap" x="128" y="500" width="84" height="20" rx="10"></rect>
+    <text class="cap-t" x="170" y="514" text-anchor="middle">未完成续跑</text>
 
     <g class="c-neutral">
-      <rect x="60" y="40" width="120" height="64" rx="32"></rect>
-      <text class="th" x="120" y="68" text-anchor="middle">/kora-wf</text>
-      <text class="ts" x="120" y="88" text-anchor="middle">你发的指令</text>
+      <rect x="40" y="56" width="132" height="56" rx="28"></rect>
+      <text class="th" x="106" y="80" text-anchor="middle">/kora-wf</text>
+      <text class="ts" x="106" y="100" text-anchor="middle">你发的指令</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="236" y="40" width="120" height="64" rx="8"></rect>
-      <text class="th" x="296" y="68" text-anchor="middle">choose</text>
-      <text class="ts" x="296" y="88" text-anchor="middle">列工作流清单</text>
+      <rect x="240" y="40" width="140" height="88" rx="8"></rect>
+      <text class="th" x="310" y="66" text-anchor="middle">choose</text>
+      <text class="ts" x="310" y="86" text-anchor="middle">列工作流清单</text>
+      <text class="ts" x="310" y="104" text-anchor="middle">供用户选择</text>
     </g>
 
     <g class="c-accent">
-      <rect x="412" y="40" width="160" height="64" rx="8"></rect>
-      <text class="th" x="492" y="68" text-anchor="middle">choose_workflow</text>
-      <text class="ts" x="492" y="88" text-anchor="middle">引擎返回清单</text>
+      <rect x="440" y="40" width="240" height="88" rx="8"></rect>
+      <text class="th" x="560" y="66" text-anchor="middle">choose_workflow</text>
+      <text class="ts" x="560" y="86" text-anchor="middle">返回 workflows 清单</text>
+      <text class="ts" x="560" y="104" text-anchor="middle">供用户选择</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="412" y="144" width="160" height="64" rx="8"></rect>
-      <text class="th" x="492" y="172" text-anchor="middle">agent 询问用户</text>
-      <text class="ts" x="492" y="192" text-anchor="middle">选一个工作流</text>
+      <rect x="440" y="176" width="240" height="92" rx="8"></rect>
+      <text class="th" x="560" y="202" text-anchor="middle">agent 询问用户</text>
+      <text class="ts" x="560" y="222" text-anchor="middle">选一个工作流</text>
+      <text class="ts" x="560" y="240" text-anchor="middle">再调 start</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="236" y="144" width="120" height="64" rx="8"></rect>
-      <text class="th" x="296" y="172" text-anchor="middle">start</text>
-      <text class="ts" x="296" y="192" text-anchor="middle">建 run + 首节点</text>
+      <rect x="240" y="176" width="140" height="92" rx="8"></rect>
+      <text class="th" x="310" y="202" text-anchor="middle">start</text>
+      <text class="ts" x="310" y="222" text-anchor="middle">建 run</text>
+      <text class="ts" x="310" y="240" text-anchor="middle">返回首节点</text>
     </g>
 
     <g class="c-brand">
-      <rect x="90" y="290" width="150" height="72" rx="8"></rect>
-      <text class="th" x="165" y="318" text-anchor="middle">execute_node</text>
-      <text class="ts" x="165" y="338" text-anchor="middle">带 context_path</text>
-    </g>
-
-    <g class="c-soft">
-      <rect x="300" y="290" width="180" height="72" rx="8"></rect>
-      <text class="th" x="390" y="318" text-anchor="middle">agent 执行节点</text>
-      <text class="ts" x="390" y="338" text-anchor="middle">产物写入 output/</text>
+      <rect x="260" y="300" width="200" height="92" rx="8"></rect>
+      <text class="th" x="360" y="326" text-anchor="middle">execute_node</text>
+      <text class="ts" x="360" y="346" text-anchor="middle">context + output 目录</text>
+      <text class="ts" x="360" y="364" text-anchor="middle">node + revision</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="540" y="290" width="130" height="72" rx="8"></rect>
-      <text class="th" x="605" y="318" text-anchor="middle">advance 提交</text>
-      <text class="ts" x="605" y="338" text-anchor="middle">汇报 + 校验产物</text>
+      <rect x="260" y="432" width="200" height="92" rx="8"></rect>
+      <text class="th" x="360" y="458" text-anchor="middle">agent 执行节点</text>
+      <text class="ts" x="360" y="478" text-anchor="middle">按 skill 执行</text>
+      <text class="ts" x="360" y="496" text-anchor="middle">写产物到 output/</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="300" y="420" width="180" height="64" rx="8"></rect>
-      <text class="th" x="390" y="448" text-anchor="middle">agent 询问用户</text>
-      <text class="ts" x="390" y="468" text-anchor="middle">回答提出的问题</text>
+      <rect x="260" y="564" width="200" height="92" rx="8"></rect>
+      <text class="th" x="360" y="590" text-anchor="middle">advance</text>
+      <text class="ts" x="360" y="610" text-anchor="middle">提交 status + revision</text>
+      <text class="ts" x="360" y="628" text-anchor="middle">校验产物</text>
     </g>
 
     <g class="c-warning">
-      <rect x="300" y="536" width="180" height="64" rx="8"></rect>
-      <text class="th" x="390" y="564" text-anchor="middle">waiting</text>
-      <text class="ts" x="390" y="584" text-anchor="middle">questions 非空，记入 current</text>
+      <rect x="260" y="696" width="200" height="96" rx="8"></rect>
+      <text class="th" x="360" y="722" text-anchor="middle">request_input</text>
+      <text class="ts" x="360" y="746" text-anchor="middle">展示问题，结束本轮</text>
+      <text class="ts" x="360" y="768" text-anchor="middle">同 revision 重跑</text>
     </g>
 
     <g class="c-danger">
-      <rect x="540" y="536" width="130" height="64" rx="8"></rect>
-      <text class="th" x="605" y="564" text-anchor="middle">report_failure</text>
-      <text class="ts" x="605" y="584" text-anchor="middle">终态，停在这</text>
+      <rect x="520" y="564" width="160" height="96" rx="8"></rect>
+      <text class="th" x="600" y="590" text-anchor="middle">report_failure</text>
+      <text class="ts" x="600" y="614" text-anchor="middle">failed / 产物缺失</text>
+      <text class="ts" x="600" y="636" text-anchor="middle">终态</text>
     </g>
 
     <g class="c-success">
-      <rect x="300" y="656" width="180" height="64" rx="8"></rect>
-      <text class="th" x="390" y="684" text-anchor="middle">report_success</text>
-      <text class="ts" x="390" y="704" text-anchor="middle">没有待执行节点</text>
+      <rect x="520" y="696" width="160" height="96" rx="8"></rect>
+      <text class="th" x="600" y="722" text-anchor="middle">report_success</text>
+      <text class="ts" x="600" y="746" text-anchor="middle">所有节点完成</text>
+      <text class="ts" x="600" y="768" text-anchor="middle">汇总产物</text>
     </g>
 
     <g class="c-neutral">
-      <rect x="60" y="546" width="190" height="64" rx="8"></rect>
-      <text class="th" x="155" y="574" text-anchor="middle">continue</text>
-      <text class="ts" x="155" y="594" text-anchor="middle">重置失败节点及下游</text>
-    </g>
-
-    <g class="c-neutral">
-      <rect x="60" y="656" width="190" height="64" rx="32"></rect>
-      <text class="th" x="155" y="684" text-anchor="middle">/kora-wf run_id: xxx</text>
-      <text class="ts" x="155" y="704" text-anchor="middle">你发的指令</text>
+      <rect x="40" y="696" width="160" height="96" rx="8"></rect>
+      <text class="th" x="120" y="722" text-anchor="middle">continue</text>
+      <text class="ts" x="120" y="746" text-anchor="middle">/kora-wf run_id</text>
+      <text class="ts" x="120" y="768" text-anchor="middle">重放 / 续跑 / 终态</text>
     </g>
   </svg>
+  <div class="legend">
+    <span class="legend-item"><span class="legend-dot"></span>入口 / 命令 / agent</span>
+    <span class="legend-item"><span class="legend-dot accent"></span>choose_workflow</span>
+    <span class="legend-item"><span class="legend-dot brand"></span>execute_node</span>
+    <span class="legend-item"><span class="legend-dot warning"></span>等待输入</span>
+    <span class="legend-item"><span class="legend-dot success"></span>完成</span>
+    <span class="legend-item"><span class="legend-dot danger"></span>失败</span>
+    <span class="legend-item"><span class="legend-line"></span>虚线 = continue 分支</span>
+  </div>
 </div>
 </div>
 <script>
