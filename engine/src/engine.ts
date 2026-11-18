@@ -25,6 +25,17 @@ import {
   topologicalNodes,
 } from "./workflow.js";
 
+/**
+ * 引擎职责：节点内容由 agent 执行，引擎只负责节点顺序、run 状态持久化和产物校验。
+ *
+ * 一次 run 的主循环：
+ * 1. `start` / `continue` 返回 `execute_node`，给出节点、revision、context.yaml 和输出目录；
+ * 2. agent 执行完用 `advance` 上报结果；
+ * 3. 引擎判定成功/失败/等待，再推进下一节点。
+ *
+ * 全部状态写在 `.workflow/runs/<run_id>/run.json`，revision 用于拒绝过期上报。
+ */
+
 export interface StartOptions {
   workspaceRoot: string;
   skillRoot: string;
@@ -46,6 +57,7 @@ export interface AdvanceOptions extends RunOptions {
   revision?: number | undefined;
 }
 
+/** 列出所有可用工作流，供 agent 让用户挑选后再 start。 */
 export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
   const workflows = await listWorkflows(skillRoot);
   if (workflows.length === 0) {
@@ -58,6 +70,10 @@ export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
   };
 }
 
+/**
+ * 新开一个 run：加载并校验工作流、解析参数、写入初始状态，
+ * 然后直接推进到第一个可执行节点。
+ */
 export async function startRun(options: StartOptions): Promise<EngineResult> {
   const { workflow, digest } = await loadWorkflow(
     options.skillRoot,
@@ -73,6 +89,10 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
   return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
+/**
+ * 继续一个已有 run：终态直接返回结论；等待中的节点重放问题；
+ * 否则接着执行未完成的节点。
+ */
 export async function continueRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
@@ -80,8 +100,7 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
     return finalResult(state);
   }
 
-  // A waiting node keeps its report on disk. Replaying it lets a restarted
-  // session see what was asked instead of silently restarting the node.
+  // 节点在等待用户输入时没有新状态可推进，原样重放同一批问题（revision 不变）。
   if (state.current?.status === "waiting") {
     return replayWaiting(workflow, state, runDir);
   }
@@ -99,7 +118,10 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
   });
 }
 
-// Terminal node states are completed and failed; anything else can continue.
+/**
+ * 选出 continue 要执行的节点：优先沿用 run.json 中未完成的 current 节点（保证中断后可续跑），
+ * 否则按拓扑顺序取第一个依赖已满足的未完成节点。
+ */
 function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
   if (state.current) {
     const node = workflow.nodes.find((candidate) => candidate.id === state.current?.node);
@@ -117,11 +139,13 @@ function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | unde
   );
 }
 
+/** completed / failed 视为已结束，其余（pending、running、waiting）都还需要处理。 */
 function isUnfinished(state: RunState, nodeId: string): boolean {
   const status = nodeState(state, nodeId).status;
   return status !== "completed" && status !== "failed";
 }
 
+/** 没有待执行节点时收尾：只要有任一节点失败，整个 run 记为 failed，否则 completed。 */
 async function settleTerminal(
   workflow: Workflow,
   state: RunState,
@@ -136,6 +160,10 @@ async function settleTerminal(
   return finalResult(state);
 }
 
+/**
+ * 提交当前节点的执行结果：先校验上报合法且未过期，再按 completed/waiting/failed 落盘，
+ * 节点完成则推进到下一个节点。
+ */
 export async function advanceRun(options: AdvanceOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
@@ -159,6 +187,7 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
+/** 校验上报内容：状态必须是枚举值；waiting 必须带问题，failed 必须带失败说明。 */
 function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
   if (!(nodeReportStatuses as readonly string[]).includes(options.status)) {
     throw new Error(
@@ -181,9 +210,10 @@ function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
   return report;
 }
 
-// A report is only valid for the exact node and revision the caller was given.
-// This keeps a stale session from applying its answer to a node that has moved
-// on, or to an older waiting round of the same node.
+/**
+ * 上报只对调用方拿到的那一次节点和 revision 有效：防止过期会话把答案写到已经推进的节点上，
+ * 或写到同一节点更早的等待轮次里。
+ */
 function guardAgainstStaleReport(
   state: RunState,
   nodeId: string,
@@ -211,6 +241,7 @@ function guardAgainstStaleReport(
   }
 }
 
+/** 读取 run 状态并重新加载对应工作流；工作流内容哈希变了就报错，避免用新定义跑旧的 run。 */
 async function loadRun(
   options: RunOptions,
 ): Promise<{ workflow: Workflow; state: RunState; runDir: string }> {
@@ -238,6 +269,7 @@ interface PrepareNextOptions {
   runDir: string;
 }
 
+/** 找一个可以立刻执行的节点；没有则说明整个工作流已走完，收尾为终态。 */
 async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   const { workflow, state, runDir, workspaceRoot } = options;
 
@@ -252,6 +284,7 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   return prepareNode({ workflow, node, state, runDir, workspaceRoot });
 }
 
+/** 按拓扑顺序找第一个状态为 pending 且所有依赖都 completed 的节点。 */
 function firstPendingNode(workflow: Workflow, state: RunState): WorkflowNode | undefined {
   return topologicalNodes(workflow).find((node) => {
     const current = nodeState(state, node.id);
@@ -269,6 +302,10 @@ interface PrepareOptions {
   keepArtifacts?: boolean;
 }
 
+/**
+ * 准备一个节点执行：清理/创建输出目录，解析依赖产物为绝对路径写进 context.yaml，
+ * 递增 revision 并落盘，最后把执行所需信息交给 agent。
+ */
 async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   const { workflow, node, state, runDir, workspaceRoot, keepArtifacts } = options;
   const current = nodeState(state, node.id);
@@ -323,6 +360,10 @@ interface CompleteOptions {
   runDir: string;
 }
 
+/**
+ * 根据节点上报决定状态迁移：waiting 暂停等输入；failed 或产物缺失则整条 run 失败；
+ * 否则标记 completed 并交给上层继续调度。
+ */
 async function completeNode(options: CompleteOptions): Promise<EngineResult | undefined> {
   const { node, report, state, runDir } = options;
   const current = nodeState(state, node.id);
@@ -371,6 +412,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   return undefined;
 }
 
+/** 构造等待输入的返回结果，带上问题、revision 和节点上下文路径，供 agent 追问用户。 */
 function waitingResult(
   state: RunState,
   node: WorkflowNode,
@@ -391,8 +433,7 @@ function waitingResult(
   };
 }
 
-// run.json is engine-owned, so the recorded waiting report is replayed as-is.
-// Continue stays read-only and the next advance records the artifacts again.
+/** 重放等待中的节点：不改变任何状态，只把同一 revision 的问题再返回一次。 */
 function replayWaiting(
   workflow: Workflow,
   state: RunState,
@@ -405,6 +446,7 @@ function replayWaiting(
   return waitingResult(state, node, runDir);
 }
 
+/** 把 run 的最终状态转成对外结果：失败时带上出错节点和错误信息，成功时汇总全部产物。 */
 function finalResult(state: RunState): EngineResult {
   if (state.status === "failed") {
     const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
@@ -424,6 +466,7 @@ function finalResult(state: RunState): EngineResult {
   };
 }
 
+/** 汇总所有节点产物，键名为 "<节点id>.<产物名>"，值为相对 run 目录的路径。 */
 function aggregateOutputs(state: RunState): Record<string, ArtifactState> {
   return Object.fromEntries(
     Object.entries(state.nodes).flatMap(([nodeId, node]) =>
