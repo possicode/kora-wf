@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { collectArtifacts } from "./artifacts.js";
@@ -107,6 +107,9 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
 
   const node = nodeToExecute(workflow, state);
   if (!node) return settleTerminal(workflow, state, runDir);
+
+  // 返回 execute_node 之前先核对历史产物，防止被手工删改后把失效路径交给下游节点。
+  await assertRecordedArtifacts(state, runDir);
 
   return prepareNode({
     workflow,
@@ -260,6 +263,34 @@ async function loadRun(
     );
   }
   return { workflow, state, runDir };
+}
+
+/**
+ * 核对 run.json 中记录的所有产物是否仍然存在且类型未变。
+ * 产物目录被手工删除或替换时直接报错，避免把失效路径继续交给 agent。
+ */
+async function assertRecordedArtifacts(state: RunState, runDir: string): Promise<void> {
+  for (const [nodeId, node] of Object.entries(state.nodes)) {
+    for (const [name, artifact] of Object.entries(node.outputs)) {
+      const absolutePath = path.join(runDir, "nodes", nodeId, artifact.path);
+      const stats = await stat(absolutePath).catch(() => undefined);
+      if (!stats) {
+        throw new Error(
+          `Recorded output "${nodeId}.${name}" is missing at ${artifact.path}; the run directory has been modified, start a new run`,
+        );
+      }
+      if (artifact.type === "file" && !stats.isFile()) {
+        throw new Error(
+          `Recorded output "${nodeId}.${name}" is no longer a file: ${artifact.path}`,
+        );
+      }
+      if (artifact.type === "directory" && !stats.isDirectory()) {
+        throw new Error(
+          `Recorded output "${nodeId}.${name}" is no longer a directory: ${artifact.path}`,
+        );
+      }
+    }
+  }
 }
 
 interface PrepareNextOptions {
