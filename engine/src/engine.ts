@@ -375,7 +375,6 @@ function waitingResult(
   state: RunState,
   node: WorkflowNode,
   runDir: string,
-  outputs: Record<string, ArtifactState> = aggregateOutputs(state),
 ): EngineResult {
   const nodeDir = path.join(runDir, "nodes", node.id);
   return {
@@ -388,35 +387,22 @@ function waitingResult(
     revision: state.revision,
     context_path: path.join(nodeDir, "context.yaml"),
     output_directory: path.join(nodeDir, "output"),
-    outputs,
+    outputs: aggregateOutputs(state),
   };
 }
 
-// Replaying must describe what is on disk now, not the snapshot taken when the
-// node paused. The refreshed values are not persisted: continue stays read-only
-// and the next advance records the artifacts again.
-async function replayWaiting(
+// run.json is engine-owned, so the recorded waiting report is replayed as-is.
+// Continue stays read-only and the next advance records the artifacts again.
+function replayWaiting(
   workflow: Workflow,
   state: RunState,
   runDir: string,
-): Promise<EngineResult> {
+): EngineResult {
   const nodeId = state.current?.node;
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Run state has no node: ${nodeId}`);
 
-  const outputDir = path.join(runDir, "nodes", node.id, "output");
-  const outputs = aggregateOutputs(state);
-  for (const key of Object.keys(outputs)) {
-    if (key.startsWith(`${node.id}.`)) delete outputs[key];
-  }
-  const current = await collectArtifacts(outputDir, node.outputs, {
-    allowMissing: true,
-  });
-  for (const [name, artifact] of Object.entries(current)) {
-    outputs[`${node.id}.${name}`] = artifact;
-  }
-
-  return waitingResult(state, node, runDir, outputs);
+  return waitingResult(state, node, runDir);
 }
 
 function finalResult(state: RunState): EngineResult {

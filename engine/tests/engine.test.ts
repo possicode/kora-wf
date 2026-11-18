@@ -373,7 +373,7 @@ describe("workflow engine", () => {
     expect(next.revision).toBe(3);
   });
 
-  it("rescans waiting artifacts on replay instead of returning the pause snapshot", async () => {
+  it("replays the waiting report recorded in run.json", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -386,6 +386,7 @@ describe("workflow engine", () => {
     expect(paused.action).toBe("request_input");
     if (paused.action !== "request_input") throw new Error("Expected input request");
     expect(paused.outputs["requirements.requirements"]).toBeDefined();
+    expect(paused.outputs["requirements.fragments"]).toBeDefined();
 
     const outputDir = path.join(
       root,
@@ -403,7 +404,7 @@ describe("workflow engine", () => {
     expect(resumed.action).toBe("request_input");
     if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
     expect(resumed.outputs["requirements.requirements"]).toBeDefined();
-    expect(resumed.outputs["requirements.fragments"]).toBeUndefined();
+    expect(resumed.outputs["requirements.fragments"]).toBeDefined();
 
     const pausedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
