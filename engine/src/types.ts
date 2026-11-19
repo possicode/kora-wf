@@ -23,7 +23,13 @@ export const workflowSchema = z.object({
 });
 
 export const nodeReportStatuses = ["completed", "waiting", "failed"] as const;
-export const nodeStatuses = ["pending", "running", "waiting", "completed", "failed"] as const;
+export const nodeStatuses = [
+  "pending",
+  "running",
+  "waiting",
+  "completed",
+  "failed",
+] as const;
 export const engineActions = [
   "choose_workflow",
   "execute_node",
@@ -38,8 +44,6 @@ export const nodeReportSchema = z.object({
   questions: z.array(z.string()).default([]),
 });
 
-// Agent -> Engine protocol for the node currently being executed. The report is
-// stored in run.json (current block) instead of a per-node result file.
 export const currentWorkSchema = z.object({
   node: z.string(),
   status: z.enum(["running", ...nodeReportStatuses]),
@@ -52,8 +56,6 @@ export const artifactStateSchema = z.object({
   type: z.enum(["file", "directory"]),
 });
 
-// Engine-owned persisted lifecycle. This is intentionally separate from the
-// Agent -> Engine node report protocol above.
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses),
   outputs: z.record(z.string(), artifactStateSchema),
@@ -66,7 +68,6 @@ export const runStateSchema = z.object({
   workflow_version: z.string(),
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
-  // Monotonic token for fencing stale advance reports.
   revision: z.number().int().nonnegative(),
   current: currentWorkSchema.optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
