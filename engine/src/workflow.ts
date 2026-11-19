@@ -168,29 +168,7 @@ function validateSkills(skillRoot: string, workflow: Workflow): void {
 export function resolveWorkflowParams(
   workflow: Workflow,
 ): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const [key, spec] of Object.entries(workflow.params)) {
-    if (spec.default !== undefined) {
-      result[key] = normalizeDefault(key, spec.type, spec.default);
-      continue;
-    }
-    if (spec.required) throw new Error(`Missing required parameter: ${key}`);
-    result[key] = spec.type === "boolean" ? false : spec.type === "number" ? 0 : "";
-  }
-
-  return result;
-}
-
-function normalizeDefault(
-  key: string,
-  type: "string" | "number" | "boolean" | "path",
-  value: unknown,
-): unknown {
-  if (type === "path" && typeof value === "string") return path.resolve(value);
-  if (type === "number" && typeof value === "number") return value;
-  if (type === "boolean" && typeof value === "boolean") return value;
-  if (type === "string" && typeof value === "string") return value;
-  throw new Error(`Invalid default for parameter "${key}"`);
+  return structuredClone(workflow.params);
 }
 
 export function resolveInputs(

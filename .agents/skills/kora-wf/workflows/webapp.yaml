@@ -2,10 +2,7 @@ id: webapp
 description: 从碎片需求开始，确认方案并构建和验收一个 0-1 WebApp
 
 params:
-  target:
-    type: path
-    default: ./app
-    description: WebApp 项目输出目录
+  target: ./app
 
 nodes:
   - id: requirements

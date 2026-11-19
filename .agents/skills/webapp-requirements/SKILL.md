@@ -12,7 +12,7 @@ description: 在 webapp 工作流的需求节点中，把用户碎片化描述�
 
 ### 输入
 
-- `target`：WebApp 目标项目目录。
+- `target`：WebApp 目标项目目录；相对路径以当前项目根目录为基准。
 
 ### 输出
 

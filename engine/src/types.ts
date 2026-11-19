@@ -6,13 +6,6 @@ export const outputSpecSchema = z.object({
   required: z.boolean().default(true),
 });
 
-export const paramSpecSchema = z.object({
-  type: z.enum(["string", "number", "boolean", "path"]).default("string"),
-  required: z.boolean().default(false),
-  default: z.unknown().optional(),
-  description: z.string().optional(),
-});
-
 export const nodeDefinitionSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
   name: z.string().optional(),
@@ -25,7 +18,7 @@ export const nodeDefinitionSchema = z.object({
 export const workflowSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: z.string().optional(),
-  params: z.record(z.string(), paramSpecSchema).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 

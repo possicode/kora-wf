@@ -140,6 +140,23 @@ describe("workflow engine", () => {
     }
   });
 
+  it("uses the parameter values defined by the workflow", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const context = await readFile(first.context_path, "utf8");
+    expect(context).toContain("target: ./app");
+
+    const runState = JSON.parse(
+      await readFile(
+        path.join(root, ".workflow", "runs", first.run_id, "run.json"),
+        "utf8",
+      ),
+    ) as { params: Record<string, unknown> };
+    expect(runState.params).toEqual({ target: "./app" });
+  });
+
   it("keeps only the latest report in current", async () => {
     const root = await createFixture();
     const first = await start(root);
@@ -751,9 +768,7 @@ async function createFixture(): Promise<string> {
     workflowFilePath(root, "test"),
     `id: test
 params:
-  target:
-    type: path
-    default: ./app
+  target: ./app
 nodes:
   - id: requirements
     skill: webapp-requirements

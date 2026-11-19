@@ -14,7 +14,7 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 
 - `requirements`：已确认需求，定义实现和验收范围。
 - `solution`：已确认方案，定义页面、接口、数据和验收标准。
-- `target`：WebApp 目标项目目录。
+- `target`：WebApp 目标项目目录；相对路径以当前项目根目录为基准。
 
 ### 输出
 
