@@ -11,8 +11,8 @@ export async function collectArtifacts(
     Object.entries(specs).map(async ([name, spec]) => {
       const absolutePath = safeJoin(outputDir, spec.path);
       if (!(await exists(absolutePath))) {
-        if (spec.required && !options.allowMissing) {
-          throw new Error(`Node is missing required output "${name}" at ${spec.path}`);
+        if (!options.allowMissing) {
+          throw new Error(`Node is missing output "${name}" at ${spec.path}`);
         }
         return undefined;
       }

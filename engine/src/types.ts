@@ -1,11 +1,12 @@
 import { z } from "zod";
 
+/** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
 export const outputSpecSchema = z.object({
   path: z.string().min(1),
   type: z.enum(["file", "directory"]).default("file"),
-  required: z.boolean().default(true),
 });
 
+/** Workflow YAML 中的节点定义，描述节点使用的技能、依赖、输入输出和展示名称。 */
 export const nodeDefinitionSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
   name: z.string().optional(),
@@ -15,6 +16,7 @@ export const nodeDefinitionSchema = z.object({
   outputs: z.record(z.string(), outputSpecSchema),
 });
 
+/** Workflow YAML 的根结构；params 是工作流内置的静态参数值。 */
 export const workflowSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: z.string().optional(),
@@ -22,7 +24,9 @@ export const workflowSchema = z.object({
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 
+/** Agent 通过 advance 提交的节点结果状态。 */
 export const nodeReportStatuses = ["completed", "waiting", "failed"] as const;
+/** Engine 持久化在 run.json 中的节点生命周期状态。 */
 export const nodeStatuses = [
   "pending",
   "running",
@@ -30,6 +34,7 @@ export const nodeStatuses = [
   "completed",
   "failed",
 ] as const;
+/** Engine 返回给 Agent 的全部动作类型。 */
 export const engineActions = [
   "choose_workflow",
   "execute_node",
@@ -38,12 +43,30 @@ export const engineActions = [
   "report_failure",
 ] as const;
 
+/** Agent 对当前节点的执行汇报，包含结论和等待用户回答时的问题。 */
 export const nodeReportSchema = z.object({
   status: z.enum(nodeReportStatuses),
   summary: z.string().default(""),
   questions: z.array(z.string()).default([]),
 });
 
+/** 写入 context.yaml 的节点执行上下文，是 Engine 与节点技能之间的输入协议。 */
+export const nodeContextSchema = z.object({
+  run_id: z.string(),
+  workflow: z.string(),
+  workflow_description: z.string().optional(),
+  node: z.object({
+    id: z.string(),
+    name: z.string().optional(),
+    skill: z.string(),
+  }),
+  workspace_root: z.string(),
+  output_directory: z.string(),
+  inputs: z.record(z.string(), z.unknown()),
+  outputs: z.record(z.string(), outputSpecSchema),
+});
+
+/** run.json 中最近一次节点汇报；同一时间最多记录一个当前节点。 */
 export const currentWorkSchema = z.object({
   node: z.string(),
   status: z.enum(["running", ...nodeReportStatuses]),
@@ -51,17 +74,20 @@ export const currentWorkSchema = z.object({
   questions: z.array(z.string()),
 });
 
+/** run.json 中已收集产物的位置和类型，用于断点续跑和下游输入解析。 */
 export const artifactStateSchema = z.object({
   path: z.string(),
   type: z.enum(["file", "directory"]),
 });
 
+/** run.json 中单个节点的持久化状态，包括生命周期、产物和失败原因。 */
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses),
   outputs: z.record(z.string(), artifactStateSchema),
   error: z.string().optional(),
 });
 
+/** run.json 的完整运行状态，用于恢复调度、校验产物和拒绝过期汇报。 */
 export const runStateSchema = z.object({
   run_id: z.string(),
   workflow_id: z.string(),
@@ -73,19 +99,30 @@ export const runStateSchema = z.object({
   nodes: z.record(z.string(), nodeRunStateSchema),
 });
 
+/** 完整的 Workflow YAML 文档。 */
 export type Workflow = z.infer<typeof workflowSchema>;
+/** Workflow 中单个节点及其 I/O 声明。 */
 export type WorkflowNode = z.infer<typeof nodeDefinitionSchema>;
+/** 单个节点产物的路径和类型配置。 */
 export type OutputSpec = z.infer<typeof outputSpecSchema>;
+/** Agent 向 Engine 提交的节点汇报。 */
 export type NodeReport = z.infer<typeof nodeReportSchema>;
+/** 写入 context.yaml 的节点执行上下文。 */
+export type NodeContext = z.infer<typeof nodeContextSchema>;
+/** run.json 中记录的一个已收集产物。 */
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
+/** run.json 中单个节点的运行状态。 */
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
+/** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
 
+/** 工作流选择列表中的轻量摘要，不包含节点和参数等完整定义。 */
 export interface WorkflowSummary {
   id: string;
   description?: string;
 }
 
+/** Engine 命令的判别联合返回值，Agent 根据 action 决定下一步操作。 */
 export type EngineResult =
   | {
       action: "choose_workflow";

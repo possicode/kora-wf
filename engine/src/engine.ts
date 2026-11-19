@@ -11,6 +11,7 @@ import {
   type RunState,
   type Workflow,
   type WorkflowNode,
+  nodeContextSchema,
   nodeReportSchema,
   nodeReportStatuses,
 } from "./types.js";
@@ -346,22 +347,23 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   await mkdir(outputDir, { recursive: true });
 
   const inputs = resolveInputs(node.inputs, state, runDir);
+  const context = nodeContextSchema.parse({
+    run_id: state.run_id,
+    workflow: workflow.id,
+    workflow_description: workflow.description,
+    node: {
+      id: node.id,
+      name: node.name,
+      skill: node.skill,
+    },
+    workspace_root: workspaceRoot,
+    output_directory: outputDir,
+    inputs,
+    outputs: node.outputs,
+  });
   await writeFile(
     contextPath,
-    YAML.stringify({
-      run_id: state.run_id,
-      workflow: workflow.id,
-      workflow_description: workflow.description,
-      node: {
-        id: node.id,
-        name: node.name,
-        skill: node.skill,
-      },
-      workspace_root: workspaceRoot,
-      output_directory: outputDir,
-      inputs,
-      outputs: node.outputs,
-    }),
+    YAML.stringify(context),
     "utf8",
   );
 

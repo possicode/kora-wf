@@ -300,6 +300,27 @@ describe("workflow engine", () => {
     ).rejects.toThrow("without a summary");
   });
 
+  it("requires every declared output when a node completes", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const result = await advance(
+      root,
+      first.run_id,
+      {
+        status: "completed",
+        summary: "Requirements completed",
+      },
+      "requirements",
+      await readRevision(root, first.run_id),
+    );
+
+    expect(result.action).toBe("report_failure");
+    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.error).toContain('Node is missing output "requirements"');
+  });
+
   it("returns the terminal result again for a finished run", async () => {
     const root = await createFixture();
     const first = await start(root);
