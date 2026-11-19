@@ -20,7 +20,7 @@ import {
   loadRunState,
   loadWorkflow,
   nodeState,
-  parseWorkflowParams,
+  resolveWorkflowParams,
   resolveInputs,
   topologicalNodes,
 } from "./workflow.js";
@@ -40,7 +40,6 @@ export interface StartOptions {
   workspaceRoot: string;
   skillRoot: string;
   workflowName: string;
-  parameterTokens: string[];
 }
 
 export interface RunOptions {
@@ -71,7 +70,7 @@ export async function chooseWorkflow(skillRoot: string): Promise<EngineResult> {
 }
 
 /**
- * 新开一个 run：加载并校验工作流、解析参数、写入初始状态，
+ * 新开一个 run：加载并校验工作流、解析参数默认值、写入初始状态，
  * 然后直接推进到第一个可执行节点。
  */
 export async function startRun(options: StartOptions): Promise<EngineResult> {
@@ -79,7 +78,7 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
     options.skillRoot,
     options.workflowName,
   );
-  const params = parseWorkflowParams(workflow, options.parameterTokens);
+  const params = resolveWorkflowParams(workflow);
   const state = createRunState(workflow, digest, params);
   const runDir = runDirectory(options.workspaceRoot, state.run_id);
 

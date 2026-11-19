@@ -165,42 +165,17 @@ function validateSkills(skillRoot: string, workflow: Workflow): void {
   }
 }
 
-export function parseWorkflowParams(
+export function resolveWorkflowParams(
   workflow: Workflow,
-  tokens: string[],
 ): Record<string, unknown> {
-  const supplied = new Map<string, string>();
-
-  for (const token of tokens) {
-    const separator = token.indexOf("=");
-    if (separator <= 0) {
-      throw new Error(`Invalid parameter "${token}". Use key=value.`);
-    }
-
-    const key = token.slice(0, separator);
-    const value = token.slice(separator + 1);
-    if (!(key in workflow.params)) {
-      throw new Error(`Unknown parameter: ${key}`);
-    }
-    if (supplied.has(key)) {
-      throw new Error(`Duplicate parameter: ${key}`);
-    }
-    supplied.set(key, value);
-  }
-
   const result: Record<string, unknown> = {};
   for (const [key, spec] of Object.entries(workflow.params)) {
-    const raw = supplied.get(key);
-    if (raw === undefined) {
-      if (spec.default !== undefined) {
-        result[key] = normalizeDefault(key, spec.type, spec.default);
-        continue;
-      }
-      if (spec.required) throw new Error(`Missing required parameter: ${key}`);
-      result[key] = spec.type === "boolean" ? false : spec.type === "number" ? 0 : "";
+    if (spec.default !== undefined) {
+      result[key] = normalizeDefault(key, spec.type, spec.default);
       continue;
     }
-    result[key] = coerceParam(key, spec.type, raw);
+    if (spec.required) throw new Error(`Missing required parameter: ${key}`);
+    result[key] = spec.type === "boolean" ? false : spec.type === "number" ? 0 : "";
   }
 
   return result;
@@ -216,25 +191,6 @@ function normalizeDefault(
   if (type === "boolean" && typeof value === "boolean") return value;
   if (type === "string" && typeof value === "string") return value;
   throw new Error(`Invalid default for parameter "${key}"`);
-}
-
-function coerceParam(
-  key: string,
-  type: "string" | "number" | "boolean" | "path",
-  raw: string,
-): unknown {
-  if (type === "number") {
-    const value = Number(raw);
-    if (!Number.isFinite(value)) throw new Error(`Parameter "${key}" must be a number`);
-    return value;
-  }
-  if (type === "boolean") {
-    if (raw === "true") return true;
-    if (raw === "false") return false;
-    throw new Error(`Parameter "${key}" must be true or false`);
-  }
-  if (type === "path") return path.resolve(raw);
-  return raw;
 }
 
 export function resolveInputs(

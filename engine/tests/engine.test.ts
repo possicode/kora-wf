@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { advanceRun, chooseWorkflow, continueRun, startRun } from "../src/engine.js";
+import { main } from "../src/main.js";
 import { engineActions, nodeReportStatuses } from "../src/types.js";
-import { loadWorkflow, parseWorkflowParams } from "../src/workflow.js";
 
 const temporaryRoots: string[] = [];
 
@@ -34,7 +34,7 @@ describe("workflow engine", () => {
   it("pauses for both confirmations, resumes, then builds and verifies", async () => {
     const root = await createFixture();
 
-    const first = await start(root, ["target=./app"]);
+    const first = await start(root);
     expect(first.action).toBe("execute_node");
     if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
     expect(first.node_id).toBe("requirements");
@@ -122,20 +122,22 @@ describe("workflow engine", () => {
     expect(runState.status).toBe("completed");
   });
 
-  it("rejects unknown workflow parameters before starting a run", async () => {
+  it("rejects positional parameters when starting a run", async () => {
     const root = await createFixture();
-    const { workflow } = await loadWorkflow(workflowSkillRoot(root), "test");
-    expect(() => parseWorkflowParams(workflow, ["unknown=value"])).toThrow(
-      "Unknown parameter: unknown",
-    );
-  });
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 
-  it("rejects duplicate workflow parameters", async () => {
-    const root = await createFixture();
-    const { workflow } = await loadWorkflow(workflowSkillRoot(root), "test");
-    expect(() => parseWorkflowParams(workflow, ["target=./a", "target=./b"])).toThrow(
-      "Duplicate parameter: target",
-    );
+    try {
+      const exitCode = await main(["start", "test", "target=./app"], {
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+      });
+      expect(exitCode).toBe(1);
+      expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+    }
   });
 
   it("keeps only the latest report in current", async () => {
@@ -621,7 +623,6 @@ describe("workflow engine", () => {
       workspaceRoot,
       skillRoot,
       workflowName: "test",
-      parameterTokens: [],
     });
     expect(first.action).toBe("execute_node");
     if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
@@ -662,12 +663,11 @@ async function act(
   return advance(root, runId, outcome, nodeId, await readRevision(root, runId));
 }
 
-function start(root: string, parameterTokens: string[] = []) {
+function start(root: string) {
   return startRun({
     workspaceRoot: root,
     skillRoot: workflowSkillRoot(root),
     workflowName: "test",
-    parameterTokens,
   });
 }
 

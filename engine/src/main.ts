@@ -33,14 +33,13 @@ export async function main(
     .command("start")
     .description("开一个新的 run，返回第一个待执行节点")
     .argument("<workflow>", "工作流名称，例如：webapp")
-    .argument("[params...]", "工作流参数，使用 key=value 形式")
-    .action(async (workflowName: string, parameterTokens: string[]) => {
+    .allowExcessArguments(false)
+    .action(async (workflowName: string) => {
       exitCode = emit(
         await startRun({
           workspaceRoot,
           skillRoot,
           workflowName,
-          parameterTokens,
         }),
       );
     });
