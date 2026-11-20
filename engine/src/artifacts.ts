@@ -28,7 +28,7 @@ export async function collectArtifacts(
       return [
         name,
         {
-          path: path.relative(path.dirname(outputDir), absolutePath),
+          path: absolutePath,
           type: spec.type,
         },
       ] as const;

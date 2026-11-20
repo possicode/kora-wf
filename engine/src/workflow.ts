@@ -174,12 +174,11 @@ export function resolveWorkflowParams(
 export function resolveInputs(
   inputs: Record<string, unknown>,
   state: RunState,
-  runDir: string,
 ): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(inputs).map(([key, value]) => [
       key,
-      resolveTemplate(value, state, runDir),
+      resolveTemplate(value, state),
     ]),
   );
 }
@@ -187,16 +186,15 @@ export function resolveInputs(
 function resolveTemplate(
   value: unknown,
   state: RunState,
-  runDir: string,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplate(item, state, runDir));
+    return value.map((item) => resolveTemplate(item, state));
   }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        resolveTemplate(item, state, runDir),
+        resolveTemplate(item, state),
       ]),
     );
   }
@@ -204,11 +202,11 @@ function resolveTemplate(
 
   const exact = value.match(/^\$\{(.+)\}$/);
   if (exact?.[1]) {
-    return getTemplateValue(exact[1], state, runDir);
+    return getTemplateValue(exact[1], state);
   }
 
   return value.replace(/\$\{([^}]+)\}/g, (_match, expression: string) => {
-    const resolved = getTemplateValue(expression, state, runDir);
+    const resolved = getTemplateValue(expression, state);
     return typeof resolved === "string" ? resolved : JSON.stringify(resolved);
   });
 }
@@ -216,7 +214,6 @@ function resolveTemplate(
 function getTemplateValue(
   expression: string,
   state: RunState,
-  runDir: string,
 ): unknown {
   const segments = expression.split(".");
   if (segments[0] === "params" && segments[1]) {
@@ -232,7 +229,7 @@ function getTemplateValue(
     const outputName = segments[3];
     const output = state.nodes[nodeId]?.outputs[outputName];
     if (!output) throw new Error(`Input references missing output: ${expression}`);
-    return path.join(runDir, "nodes", nodeId, output.path);
+    return output.path;
   }
   throw new Error(`Unknown workflow input expression: ${expression}`);
 }

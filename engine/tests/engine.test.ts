@@ -5,7 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { advanceRun, chooseWorkflow, continueRun, startRun } from "../src/engine.js";
 import { main } from "../src/main.js";
-import { engineActions, nodeReportStatuses } from "../src/types.js";
+import {
+  artifactStateSchema,
+  engineActions,
+  nodeReportStatuses,
+} from "../src/types.js";
 
 const temporaryRoots: string[] = [];
 
@@ -29,6 +33,15 @@ describe("workflow engine", () => {
   it("keeps node statuses to one word and engine actions to two words", () => {
     expect(nodeReportStatuses.every((status) => /^[a-z]+$/.test(status))).toBe(true);
     expect(engineActions.every((action) => /^[a-z]+_[a-z]+$/.test(action))).toBe(true);
+  });
+
+  it("requires stored artifact paths to be absolute", () => {
+    expect(() =>
+      artifactStateSchema.parse({
+        path: "output/requirements.md",
+        type: "file",
+      }),
+    ).toThrow("Artifact path must be absolute");
   });
 
   it("pauses for both confirmations, resumes, then builds and verifies", async () => {
@@ -112,6 +125,10 @@ describe("workflow engine", () => {
       "build.build_report",
       "verify.verification",
     ]);
+    expect(final.target).toBe(path.join(root, "app"));
+    for (const artifact of Object.values(final.outputs)) {
+      expect(path.isAbsolute(artifact.path)).toBe(true);
+    }
 
     const runState = JSON.parse(
       await readFile(
@@ -323,6 +340,19 @@ describe("workflow engine", () => {
     expect(final.action).toBe("report_failure");
     if (final.action !== "report_failure") throw new Error("Expected workflow failure");
     expect(final.outputs["verify.verification"]).toBeDefined();
+    expect(final.outputs["verify.verification"]?.path).toBe(
+      path.join(
+        root,
+        ".workflow",
+        "runs",
+        first.run_id,
+        "nodes",
+        "verify",
+        "output",
+        "verification.md",
+      ),
+    );
+    expect(final.target).toBe(path.join(root, "app"));
 
     const failedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),

@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 
 /** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
@@ -74,9 +75,9 @@ export const currentWorkSchema = z.object({
   questions: z.array(z.string()),
 });
 
-/** run.json 中已收集产物的位置和类型，用于断点续跑和下游输入解析。 */
+/** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
 export const artifactStateSchema = z.object({
-  path: z.string(),
+  path: z.string().refine((value) => path.isAbsolute(value), "Artifact path must be absolute"),
   type: z.enum(["file", "directory"]),
 });
 
@@ -156,6 +157,7 @@ export type EngineResult =
   | {
       action: "report_success";
       run_id: string;
+      target?: string;
       outputs: Record<string, ArtifactState>;
     }
   | {
@@ -163,5 +165,6 @@ export type EngineResult =
       run_id: string;
       node_id?: string;
       error: string;
+      target?: string;
       outputs: Record<string, ArtifactState>;
     };
