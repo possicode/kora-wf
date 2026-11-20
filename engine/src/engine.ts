@@ -370,6 +370,10 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   state.status = "running";
   state.current = { node: node.id, status: "running", summary: "", questions: [] };
   current.status = "running";
+  current.attempt += 1;
+  current.started_at = new Date().toISOString();
+  delete current.finished_at;
+  current.summary = "";
   delete current.error;
   state.revision += 1;
   await saveRunState(runDir, state);
@@ -403,6 +407,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (report.status === "waiting") {
     current.status = "waiting";
+    current.summary = report.summary;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
@@ -423,6 +428,8 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (failure) {
     current.status = "failed";
+    current.finished_at = new Date().toISOString();
+    current.summary = report.summary;
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
@@ -439,6 +446,8 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   }
 
   current.status = "completed";
+  current.finished_at = new Date().toISOString();
+  current.summary = report.summary;
   delete state.current;
   await saveRunState(runDir, state);
   return undefined;

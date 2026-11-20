@@ -29,6 +29,8 @@ export function createRunState(
         node.id,
         {
           status: "pending" as const,
+          attempt: 0,
+          summary: "",
           outputs: {},
         },
       ]),

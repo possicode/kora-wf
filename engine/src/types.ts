@@ -80,9 +80,13 @@ export const artifactStateSchema = z.object({
   type: z.enum(["file", "directory"]),
 });
 
-/** run.json 中单个节点的持久化状态，包括生命周期、产物和失败原因。 */
+/** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物和结论。 */
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses),
+  attempt: z.number().int().nonnegative().default(0),
+  started_at: z.iso.datetime().optional(),
+  finished_at: z.iso.datetime().optional(),
+  summary: z.string().default(""),
   outputs: z.record(z.string(), artifactStateSchema),
   error: z.string().optional(),
 });

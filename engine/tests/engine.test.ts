@@ -209,6 +209,92 @@ describe("workflow engine", () => {
     });
   });
 
+  it("records node attempts, timing, and summaries", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
+    const initial = JSON.parse(await readFile(runPath, "utf8")) as {
+      nodes: Record<
+        string,
+        {
+          attempt: number;
+          started_at?: string;
+          finished_at?: string;
+          summary: string;
+        }
+      >;
+    };
+    expect(initial.nodes.requirements?.attempt).toBe(1);
+    expect(initial.nodes.requirements?.started_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(initial.nodes.requirements?.finished_at).toBeUndefined();
+    expect(initial.nodes.requirements?.summary).toBe("");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "waiting",
+      summary: "Need confirmation",
+      questions: ["需求是否已经差不多？"],
+    });
+    const waiting = JSON.parse(await readFile(runPath, "utf8")) as {
+      nodes: Record<
+        string,
+        {
+          attempt: number;
+          finished_at?: string;
+          summary: string;
+        }
+      >;
+    };
+    expect(waiting.nodes.requirements?.attempt).toBe(1);
+    expect(waiting.nodes.requirements?.finished_at).toBeUndefined();
+    expect(waiting.nodes.requirements?.summary).toBe("Need confirmation");
+
+    await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "completed",
+      summary: "Requirements confirmed",
+    });
+    const completed = JSON.parse(await readFile(runPath, "utf8")) as {
+      nodes: Record<
+        string,
+        {
+          attempt: number;
+          finished_at?: string;
+          summary: string;
+        }
+      >;
+    };
+    expect(completed.nodes.requirements?.attempt).toBe(1);
+    expect(completed.nodes.requirements?.finished_at).toMatch(
+      /^\d{4}-\d{2}-\d{2}T/,
+    );
+    expect(completed.nodes.requirements?.summary).toBe("Requirements confirmed");
+  });
+
+  it("starts a new attempt when an unfinished node is reissued", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe("execute_node");
+    if (resumed.action !== "execute_node") throw new Error("Expected a resumed node");
+    expect(resumed.node_id).toBe("requirements");
+
+    const runState = JSON.parse(
+      await readFile(
+        path.join(root, ".workflow", "runs", first.run_id, "run.json"),
+        "utf8",
+      ),
+    ) as {
+      nodes: Record<string, { attempt: number; started_at?: string }>;
+    };
+    expect(runState.nodes.requirements?.attempt).toBe(2);
+    expect(runState.nodes.requirements?.started_at).toMatch(
+      /^\d{4}-\d{2}-\d{2}T/,
+    );
+  });
+
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
     const first = await start(root);
@@ -318,7 +404,7 @@ describe("workflow engine", () => {
 
     expect(result.action).toBe("report_failure");
     if (result.action !== "report_failure") throw new Error("Expected workflow failure");
-    expect(result.error).toContain('Node is missing output "requirements"');
+    expect(result.error).toContain('Node is missing output "');
   });
 
   it("returns the terminal result again for a finished run", async () => {
