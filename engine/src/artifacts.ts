@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { ArtifactState, OutputSpec } from "./types.js";
 
@@ -24,6 +24,19 @@ export async function collectArtifacts(
       if (spec.type === "directory" && !stats.isDirectory()) {
         throw new Error(`Output "${name}" must be a directory: ${spec.path}`);
       }
+      if (!options.allowMissing) {
+        if (spec.type === "file" && stats.size === 0) {
+          throw new Error(`Output "${name}" must be a non-empty file: ${spec.path}`);
+        }
+        if (
+          spec.type === "directory" &&
+          !(await directoryHasNonEmptyFile(absolutePath))
+        ) {
+          throw new Error(
+            `Output "${name}" must contain at least one non-empty file: ${spec.path}`,
+          );
+        }
+      }
 
       return [
         name,
@@ -38,6 +51,21 @@ export async function collectArtifacts(
   return Object.fromEntries(
     entries.filter((entry): entry is readonly [string, ArtifactState] => entry !== undefined),
   );
+}
+
+async function directoryHasNonEmptyFile(directory: string): Promise<boolean> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isFile()) {
+      if ((await lstat(entryPath)).size > 0) return true;
+      continue;
+    }
+    if (entry.isDirectory() && (await directoryHasNonEmptyFile(entryPath))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function safeJoin(root: string, relativePath: string): string {

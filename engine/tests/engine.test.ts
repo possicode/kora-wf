@@ -437,6 +437,54 @@ describe("workflow engine", () => {
     expect(result.error).toContain('Node is missing output "');
   });
 
+  it("rejects an empty file output", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const result = await act(
+      root,
+      first.run_id,
+      "requirements",
+      {
+        ...requirementsFiles(),
+        "requirements.md": "",
+      },
+      {
+        status: "completed",
+        summary: "Requirements completed",
+      },
+    );
+
+    expect(result.action).toBe("report_failure");
+    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.error).toContain("must be a non-empty file");
+  });
+
+  it("rejects a directory output without a non-empty file", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const result = await act(
+      root,
+      first.run_id,
+      "requirements",
+      {
+        ...requirementsFiles(),
+        "fragments/REQ-001.md": "",
+      },
+      {
+        status: "completed",
+        summary: "Requirements completed",
+      },
+    );
+
+    expect(result.action).toBe("report_failure");
+    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.error).toContain("must contain at least one non-empty file");
+  });
+
   it("returns the terminal result again for a finished run", async () => {
     const root = await createFixture();
     const first = await start(root);
