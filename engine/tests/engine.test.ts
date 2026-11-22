@@ -851,7 +851,7 @@ describe("workflow engine", () => {
     expect(await readFile(next.context_path, "utf8")).toContain(requirementsPath);
   });
 
-  it("refuses to resume a run after its workflow changed", async () => {
+  it("ignores workflow changes that only affect comments and formatting", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -863,7 +863,73 @@ describe("workflow engine", () => {
       "utf8",
     );
 
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe("execute_node");
+    if (resumed.action !== "execute_node") throw new Error("Expected the requirements node");
+    expect(resumed.node_id).toBe("requirements");
+  });
+
+  it("refuses to resume a run after its workflow configuration changed", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const workflowPath = workflowFilePath(root, "test");
+    await writeFile(
+      workflowPath,
+      (await readFile(workflowPath, "utf8")).replace(
+        "default: ./app",
+        "default: ./changed",
+      ),
+      "utf8",
+    );
+
     await expect(advance(root, first.run_id)).rejects.toThrow("has changed since run");
+  });
+
+  it("rejects unknown workflow and node fields", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "unknown-workflow"),
+      [
+        "id: unknown-workflow",
+        "unexpected: true",
+        "nodes:",
+        "  - id: requirements",
+        "    skill: webapp-requirements",
+        "    outputs: {}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    await writeFile(
+      workflowFilePath(root, "unknown-node"),
+      [
+        "id: unknown-node",
+        "nodes:",
+        "  - id: requirements",
+        "    skill: webapp-requirements",
+        "    input: {}",
+        "    outputs: {}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "unknown-workflow",
+      }),
+    ).rejects.toThrow(/Unrecognized key.*unexpected/s);
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "unknown-node",
+      }),
+    ).rejects.toThrow(/Unrecognized key.*input/s);
   });
 
   it("rejects run ids that would escape the runs directory", async () => {

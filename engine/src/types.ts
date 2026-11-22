@@ -25,7 +25,7 @@ export const paramSpecSchema = z
   });
 
 /** Workflow YAML 中的节点定义，描述节点使用的技能、依赖、输入输出和展示名称。 */
-export const nodeDefinitionSchema = z.object({
+export const nodeDefinitionSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
   name: z.string().optional(),
   skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -35,7 +35,7 @@ export const nodeDefinitionSchema = z.object({
 });
 
 /** Workflow YAML 的根结构；params 声明工作流级参数契约。 */
-export const workflowSchema = z.object({
+export const workflowSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: z.string().optional(),
   params: z.record(z.string(), paramSpecSchema).default({}),

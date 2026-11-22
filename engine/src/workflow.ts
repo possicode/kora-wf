@@ -11,7 +11,6 @@ import {
   type Workflow,
   type WorkflowNode,
   type WorkflowSummary,
-  paramSpecSchema,
   runStateSchema,
   workflowSchema,
 } from "./types.js";
@@ -25,9 +24,9 @@ export function workflowDirectory(skillRoot: string): string {
 }
 
 const workflowSummarySchema = z.object({
-  id: z.string().regex(WORKFLOW_NAME),
-  description: z.string().optional(),
-  params: z.record(z.string(), paramSpecSchema).default({}),
+  id: workflowSchema.shape.id,
+  description: workflowSchema.shape.description,
+  params: workflowSchema.shape.params,
 });
 
 function sha256(value: string | Buffer): string {
@@ -85,7 +84,7 @@ export async function loadWorkflow(
 
   validateWorkflowGraph(parsed);
   validateSkills(skillRoot, parsed);
-  return { workflow: parsed, digest: sha256(source) };
+  return { workflow: parsed, digest: sha256(JSON.stringify(parsed)) };
 }
 
 const topologicalCache = new WeakMap<Workflow, WorkflowNode[]>();
