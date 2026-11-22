@@ -304,7 +304,7 @@ describe("workflow engine", () => {
     ).rejects.toThrow("Parameter cannot declare both default and required");
   });
 
-  it("keeps only the latest report in current", async () => {
+  it("keeps current node state in one place", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -332,11 +332,12 @@ describe("workflow engine", () => {
     const runState = JSON.parse(
       await readFile(path.join(runDir, "run.json"), "utf8"),
     ) as {
-      current?: { node: string; status: string; question?: string };
+      current_node_id?: string;
       nodes: Record<
         string,
         {
           status: string;
+          question?: string;
           outputs: Record<string, unknown>;
         }
       >;
@@ -345,10 +346,8 @@ describe("workflow engine", () => {
       status: "completed",
     });
     expect(runState.nodes.requirements?.outputs).toHaveProperty("requirements");
-    expect(runState.current).toEqual({
-      node: "solution",
-      status: "running",
-    });
+    expect(runState.current_node_id).toBe("solution");
+    expect(runState.nodes.solution?.status).toBe("running");
   });
 
   it("records node attempts and timing", async () => {
@@ -470,22 +469,19 @@ describe("workflow engine", () => {
     const failedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
-      current?: { node: string; status: string; error?: string };
+      current_node_id?: string;
       nodes: Record<
         string,
         {
           status: string;
+          question?: string;
           error?: string;
         }
       >;
     };
     expect(failedState.nodes.verify?.status).toBe("failed");
     expect(failedState.nodes.verify?.error).toBe("Requirement REQ-001 does not match");
-    expect(failedState.current).toEqual({
-      node: "verify",
-      status: "failed",
-      error: "Requirement REQ-001 does not match",
-    });
+    expect(failedState.current_node_id).toBeUndefined();
 
     const resumed = await proceed(root, first.run_id);
     expect(resumed.action).toBe("report_failure");
@@ -646,17 +642,13 @@ describe("workflow engine", () => {
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
       status: string;
-      current?: { node: string; status: string; question?: string };
+      current_node_id?: string;
       nodes: Record<string, { status: string; outputs: Record<string, unknown> }>;
     };
     expect(resumedState.status).toBe("waiting");
+    expect(resumedState.current_node_id).toBe("requirements");
     expect(resumedState.nodes.requirements?.status).toBe("waiting");
     expect(resumedState.nodes.requirements?.outputs).toHaveProperty("requirements");
-    expect(resumedState.current).toEqual({
-      node: "requirements",
-      status: "waiting",
-      question: "需求是否已经差不多？",
-    });
 
     const outputDir = path.join(
       root,
@@ -730,9 +722,9 @@ describe("workflow engine", () => {
 
     const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
     const state = JSON.parse(await readFile(runPath, "utf8")) as {
-      current?: { node: string };
+      current_node_id?: string;
     };
-    if (state.current) state.current.node = "missing";
+    state.current_node_id = "missing";
     await writeFile(runPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 
     await expect(proceed(root, first.run_id)).rejects.toThrow("Run state has no node");
@@ -819,15 +811,12 @@ describe("workflow engine", () => {
         "utf8",
       ),
     ) as {
-      current?: { node: string; status: string; question?: string };
-      nodes: Record<string, { status: string }>;
+      current_node_id?: string;
+      nodes: Record<string, { status: string; question?: string }>;
     };
     expect(pausedState.nodes.requirements?.status).toBe("waiting");
-    expect(pausedState.current).toEqual({
-      node: "requirements",
-      status: "waiting",
-      question: "需求是否已经差不多？",
-    });
+    expect(pausedState.nodes.requirements?.question).toBe("需求是否已经差不多？");
+    expect(pausedState.current_node_id).toBe("requirements");
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",

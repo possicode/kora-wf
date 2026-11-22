@@ -101,7 +101,10 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
   }
 
   // 节点在等待用户输入时没有新状态可推进，原样重放问题（revision 不变）。
-  if (state.current?.status === "waiting") {
+  if (
+    state.current_node_id &&
+    nodeState(state, state.current_node_id).status === "waiting"
+  ) {
     return replayWaiting(workflow, state, runDir);
   }
 
@@ -122,13 +125,15 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
 }
 
 /**
- * 选出 continue 要执行的节点：优先沿用 run.json 中未完成的 current 节点（保证中断后可续跑），
+ * 选出 continue 要执行的节点：优先沿用 run.json 中未完成的当前节点（保证中断后可续跑），
  * 否则按拓扑顺序取第一个依赖已满足的未完成节点。
  */
 function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | undefined {
-  if (state.current) {
-    const node = workflow.nodes.find((candidate) => candidate.id === state.current?.node);
-    if (!node) throw new Error(`Run state has no node: ${state.current.node}`);
+  if (state.current_node_id) {
+    const node = workflow.nodes.find(
+      (candidate) => candidate.id === state.current_node_id,
+    );
+    if (!node) throw new Error(`Run state has no node: ${state.current_node_id}`);
     if (isUnfinished(state, node.id)) return node;
   }
 
@@ -158,7 +163,7 @@ async function settleTerminal(
     (node) => nodeState(state, node.id).status === "failed",
   );
   state.status = hasFailed ? "failed" : "completed";
-  delete state.current;
+  delete state.current_node_id;
   await saveRunState(runDir, state);
   return finalResult(state);
 }
@@ -174,20 +179,13 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
     return finalResult(state);
   }
 
-  const nodeId = state.current?.node;
+  const nodeId = state.current_node_id;
   if (!nodeId) throw new Error(`Run "${state.run_id}" has no node in progress`);
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
 
   const report = parseReport(options, nodeId);
   guardAgainstStaleReport(state, nodeId, options);
-
-  state.current =
-    report.status === "waiting"
-      ? { node: nodeId, status: report.status, question: report.question }
-      : report.status === "failed"
-        ? { node: nodeId, status: report.status, error: report.error }
-        : { node: nodeId, status: report.status };
 
   const completed = await completeNode({
     node,
@@ -320,7 +318,7 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   const node = firstPendingNode(workflow, state);
   if (!node) {
     state.status = "completed";
-    delete state.current;
+    delete state.current_node_id;
     await saveRunState(runDir, state);
     return finalResult(state);
   }
@@ -381,11 +379,12 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   );
 
   state.status = "running";
-  state.current = { node: node.id, status: "running" };
+  state.current_node_id = node.id;
   current.status = "running";
   current.attempt += 1;
   current.started_at = new Date().toISOString();
   delete current.finished_at;
+  delete current.question;
   delete current.error;
   state.revision += 1;
   await saveRunState(runDir, state);
@@ -419,6 +418,8 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (report.status === "waiting") {
     current.status = "waiting";
+    current.question = report.question;
+    delete current.error;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
@@ -440,12 +441,13 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   if (failure) {
     current.status = "failed";
     current.finished_at = new Date().toISOString();
+    delete current.question;
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
     state.status = "failed";
-    state.current = { node: node.id, status: "failed", error: failure };
+    delete state.current_node_id;
     await saveRunState(runDir, state);
     return {
       action: "report_failure",
@@ -458,7 +460,9 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   current.status = "completed";
   current.finished_at = new Date().toISOString();
-  delete state.current;
+  delete current.question;
+  delete current.error;
+  delete state.current_node_id;
   await saveRunState(runDir, state);
   return undefined;
 }
@@ -475,7 +479,7 @@ function waitingResult(
     run_id: state.run_id,
     node_id: node.id,
     skill: node.skill,
-    question: state.current?.question ?? "",
+    question: nodeState(state, node.id).question ?? "",
     revision: state.revision,
     context_path: path.join(nodeDir, "context.yaml"),
     output_directory: path.join(nodeDir, "output"),
@@ -488,7 +492,7 @@ function replayWaiting(
   state: RunState,
   runDir: string,
 ): EngineResult {
-  const nodeId = state.current?.node;
+  const nodeId = state.current_node_id;
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Run state has no node: ${nodeId}`);
 

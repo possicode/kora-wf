@@ -92,27 +92,20 @@ export const nodeContextSchema = z.object({
   outputs: z.record(z.string(), outputSpecSchema),
 });
 
-/** run.json 中最近一次节点汇报；同一时间最多记录一个当前节点。 */
-export const currentWorkSchema = z.object({
-  node: z.string(),
-  status: z.enum(["running", ...nodeReportStatuses]),
-  question: z.string().optional(),
-  error: z.string().optional(),
-});
-
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
 export const artifactStateSchema = z.object({
   path: z.string().refine((value) => path.isAbsolute(value), "Artifact path must be absolute"),
   type: z.enum(["file", "directory"]),
 });
 
-/** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物和错误。 */
+/** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物、等待问题和错误。 */
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses),
   attempt: z.number().int().nonnegative().default(0),
   started_at: z.iso.datetime().optional(),
   finished_at: z.iso.datetime().optional(),
   outputs: z.record(z.string(), artifactStateSchema),
+  question: z.string().optional(),
   error: z.string().optional(),
 });
 
@@ -124,7 +117,7 @@ export const runStateSchema = z.object({
   params: z.record(z.string(), z.unknown()),
   status: z.enum(["running", "waiting", "completed", "failed"]),
   revision: z.number().int().nonnegative(),
-  current: currentWorkSchema.optional(),
+  current_node_id: z.string().optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
 });
 
