@@ -1,7 +1,12 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import type { RunState, Workflow } from "./types.js";
+import {
+  type NodeRunState,
+  type RunState,
+  type Workflow,
+  runStateSchema,
+} from "./types.js";
 
 export function newRunId(workflowId: string): string {
   const timestamp = new Date()
@@ -43,6 +48,18 @@ export async function saveRunState(runDir: string, state: RunState): Promise<voi
   const temporary = `${runFile}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, "utf8");
   await rename(temporary, runFile);
+}
+
+export async function loadRunState(runDir: string): Promise<RunState> {
+  return runStateSchema.parse(
+    JSON.parse(await readFile(path.join(runDir, "run.json"), "utf8")),
+  );
+}
+
+export function nodeState(state: RunState, nodeId: string): NodeRunState {
+  const value = state.nodes[nodeId];
+  if (!value) throw new Error(`Run state has no node: ${nodeId}`);
+  return value;
 }
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
