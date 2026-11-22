@@ -8,3 +8,4 @@ coverage/
 installer/assets/
 installer/*.tgz
 .DS_Store
+/.codegraph/
