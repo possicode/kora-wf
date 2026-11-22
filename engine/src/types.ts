@@ -61,12 +61,20 @@ export const engineActions = [
   "report_failure",
 ] as const;
 
-/** Agent 对当前节点的执行汇报，包含结论和等待用户回答时的问题。 */
-export const nodeReportSchema = z.object({
-  status: z.enum(nodeReportStatuses),
-  summary: z.string().default(""),
-  questions: z.array(z.string()).default([]),
-});
+/** Agent 提交的节点结果；每种状态只携带该状态需要的字段。 */
+export const nodeReportSchema = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("completed"),
+  }),
+  z.object({
+    status: z.literal("waiting"),
+    question: z.string().min(1),
+  }),
+  z.object({
+    status: z.literal("failed"),
+    error: z.string().min(1),
+  }),
+]);
 
 /** 写入 context.yaml 的节点执行上下文，是 Engine 与节点技能之间的输入协议。 */
 export const nodeContextSchema = z.object({
@@ -88,8 +96,8 @@ export const nodeContextSchema = z.object({
 export const currentWorkSchema = z.object({
   node: z.string(),
   status: z.enum(["running", ...nodeReportStatuses]),
-  summary: z.string(),
-  questions: z.array(z.string()),
+  question: z.string().optional(),
+  error: z.string().optional(),
 });
 
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
@@ -98,13 +106,12 @@ export const artifactStateSchema = z.object({
   type: z.enum(["file", "directory"]),
 });
 
-/** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物和结论。 */
+/** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物和错误。 */
 export const nodeRunStateSchema = z.object({
   status: z.enum(nodeStatuses),
   attempt: z.number().int().nonnegative().default(0),
   started_at: z.iso.datetime().optional(),
   finished_at: z.iso.datetime().optional(),
-  summary: z.string().default(""),
   outputs: z.record(z.string(), artifactStateSchema),
   error: z.string().optional(),
 });
@@ -167,12 +174,10 @@ export type EngineResult =
       run_id: string;
       node_id: string;
       skill: string;
-      summary: string;
-      questions: string[];
+      question: string;
       revision: number;
       context_path: string;
       output_directory: string;
-      outputs: Record<string, ArtifactState>;
     }
   | {
       action: "report_success";

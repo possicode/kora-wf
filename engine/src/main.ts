@@ -51,8 +51,8 @@ export async function main(
     .description("提交当前节点结果并推进 run，返回下一个待执行节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .option("--status <status>", `节点结果：${nodeReportStatuses.join(" | ")}`)
-    .option("--summary <text>", "给用户看的简短结论", "")
-    .option("--question <text>", "status 为 waiting 时的问题，可重复", collect, [])
+    .option("--error <text>", "status 为 failed 时的失败原因")
+    .option("--question <text>", "status 为 waiting 时的问题")
     .option("--node <id>", "当前节点 id，必须与最近一次返回的一致")
     .option("--revision <n>", "当前轮次，来自最近一次 execute_node 或 request_input")
     .action(
@@ -60,8 +60,8 @@ export async function main(
         runId: string,
         advanceOptions: {
           status?: string;
-          summary: string;
-          question: string[];
+          error?: string;
+          question?: string;
           node?: string;
           revision?: string;
         },
@@ -75,8 +75,8 @@ export async function main(
             skillRoot,
             runId,
             status: advanceOptions.status,
-            summary: advanceOptions.summary,
-            questions: advanceOptions.question,
+            error: advanceOptions.error,
+            question: advanceOptions.question,
             node: advanceOptions.node,
             revision: parseRevision(advanceOptions.revision),
           }),

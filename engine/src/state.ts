@@ -30,7 +30,6 @@ export function createRunState(
         {
           status: "pending" as const,
           attempt: 0,
-          summary: "",
           outputs: {},
         },
       ]),

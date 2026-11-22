@@ -30,7 +30,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 # 提交当前节点结果并推进
 node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
   --node <node-id> --revision <revision> --status <completed|waiting|failed> \
-  [--summary "..."] [--question "..."]
+  [--question "..."] [--error "..."]
 ```
 
 ### 分流
@@ -48,8 +48,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 当前节点做完，或需要用户回答时，调用 `advance` 提交结果，只提交三种 `status`：
 
 - `completed`：工作完成且产物已落盘
-- `waiting`：必须等待用户回答，`--question` 至少一条
-- `failed`：工作无法完成，`--summary` 说明原因
+- `waiting`：必须等待用户回答，`--question` 提供一段用户可读的问题
+- `failed`：工作无法完成，`--error` 说明原因
 
 `--node` 和 `--revision` 必须原样使用最近一次 `execute_node` 或 `request_input` 返回的值。
 
@@ -70,9 +70,9 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ### `request_input`
 
-展示 `summary` 和全部 `questions`，结束本轮回复等用户回答；`outputs` 是已有产物，可据此接着做。
-不要代替用户回答，也不要提前声称节点已完成。拿到回答后直接执行同一节点，并用同一个 `revision`
-提交 `advance`；不要为此再调一次 `continue`。
+展示 `question`，结束本轮回复等用户回答。已有产物在 `output_directory` 中，需要时直接读取。
+不要代替用户回答，也不要提前声称节点已完成。拿到回答后直接执行同一节点，并用同一个
+`revision` 提交 `advance`；不要为此再调一次 `continue`。
 
 ### `report_success`
 

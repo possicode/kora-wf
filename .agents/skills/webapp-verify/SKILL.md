@@ -35,4 +35,4 @@ description: 根据已确认需求和验收标准验证已构建的 WebApp，给
 ## 节点结果判定
 
 - `completed`：仅当所有必需验收标准均为 `PASS`。
-- `failed`：任一必需标准为 `FAIL` 或 `UNVERIFIED`；`summary` 必须列出主要不符合项。
+- `failed`：任一必需标准为 `FAIL` 或 `UNVERIFIED`；`error` 必须列出主要不符合项。

@@ -12,7 +12,6 @@ import {
   type Workflow,
   type WorkflowNode,
   nodeContextSchema,
-  nodeReportSchema,
   nodeReportStatuses,
 } from "./types.js";
 import {
@@ -52,8 +51,8 @@ export interface RunOptions {
 
 export interface AdvanceOptions extends RunOptions {
   status: string;
-  summary: string;
-  questions: string[];
+  error?: string | undefined;
+  question?: string | undefined;
   node?: string | undefined;
   revision?: number | undefined;
 }
@@ -101,7 +100,7 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
     return finalResult(state);
   }
 
-  // 节点在等待用户输入时没有新状态可推进，原样重放同一批问题（revision 不变）。
+  // 节点在等待用户输入时没有新状态可推进，原样重放问题（revision 不变）。
   if (state.current?.status === "waiting") {
     return replayWaiting(workflow, state, runDir);
   }
@@ -183,7 +182,12 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   const report = parseReport(options, nodeId);
   guardAgainstStaleReport(state, nodeId, options);
 
-  state.current = { node: nodeId, ...report };
+  state.current =
+    report.status === "waiting"
+      ? { node: nodeId, status: report.status, question: report.question }
+      : report.status === "failed"
+        ? { node: nodeId, status: report.status, error: report.error }
+        : { node: nodeId, status: report.status };
 
   const completed = await completeNode({
     node,
@@ -196,7 +200,7 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
-/** 校验上报内容：状态必须是枚举值；waiting 必须带问题，failed 必须带失败说明。 */
+/** 校验上报内容：waiting 必须带问题，failed 必须带失败说明。 */
 function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
   if (!(nodeReportStatuses as readonly string[]).includes(options.status)) {
     throw new Error(
@@ -204,19 +208,23 @@ function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
     );
   }
 
-  const report = nodeReportSchema.parse({
-    status: options.status,
-    summary: options.summary,
-    questions: options.questions,
-  });
-  if (report.status === "waiting" && report.questions.length === 0) {
-    throw new Error(`Node "${nodeId}" cannot report "waiting" without questions`);
-  }
-  if (report.status === "failed" && report.summary.trim() === "") {
-    throw new Error(`Node "${nodeId}" cannot report "failed" without a summary`);
+  if (options.status === "completed") {
+    return { status: "completed" };
   }
 
-  return report;
+  if (options.status === "waiting") {
+    const question = options.question?.trim() ?? "";
+    if (question === "") {
+      throw new Error(`Node "${nodeId}" cannot report "waiting" without a question`);
+    }
+    return { status: "waiting", question };
+  }
+
+  const error = options.error ?? "";
+  if (error.trim() === "") {
+    throw new Error(`Node "${nodeId}" cannot report "failed" without an error`);
+  }
+  return { status: "failed", error };
 }
 
 /**
@@ -373,12 +381,11 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   );
 
   state.status = "running";
-  state.current = { node: node.id, status: "running", summary: "", questions: [] };
+  state.current = { node: node.id, status: "running" };
   current.status = "running";
   current.attempt += 1;
   current.started_at = new Date().toISOString();
   delete current.finished_at;
-  current.summary = "";
   delete current.error;
   state.revision += 1;
   await saveRunState(runDir, state);
@@ -412,7 +419,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   if (report.status === "waiting") {
     current.status = "waiting";
-    current.summary = report.summary;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
@@ -422,7 +428,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     return waitingResult(state, node, runDir);
   }
 
-  let failure = report.status === "failed" ? report.summary || "Node reported failure" : undefined;
+  let failure = report.status === "failed" ? report.error : undefined;
   if (!failure) {
     try {
       current.outputs = await collectArtifacts(outputDir, node.outputs);
@@ -434,12 +440,12 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   if (failure) {
     current.status = "failed";
     current.finished_at = new Date().toISOString();
-    current.summary = report.summary;
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
     state.status = "failed";
+    state.current = { node: node.id, status: "failed", error: failure };
     await saveRunState(runDir, state);
     return {
       action: "report_failure",
@@ -452,7 +458,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
 
   current.status = "completed";
   current.finished_at = new Date().toISOString();
-  current.summary = report.summary;
   delete state.current;
   await saveRunState(runDir, state);
   return undefined;
@@ -470,12 +475,10 @@ function waitingResult(
     run_id: state.run_id,
     node_id: node.id,
     skill: node.skill,
-    summary: state.current?.summary ?? "",
-    questions: state.current?.questions ?? [],
+    question: state.current?.question ?? "",
     revision: state.revision,
     context_path: path.join(nodeDir, "context.yaml"),
     output_directory: path.join(nodeDir, "output"),
-    outputs: aggregateOutputs(state),
   };
 }
 

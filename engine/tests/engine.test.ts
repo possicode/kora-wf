@@ -25,8 +25,8 @@ afterEach(async () => {
 
 interface ReportInput {
   status: string;
-  summary: string;
-  questions?: string[];
+  error?: string;
+  question?: string;
 }
 
 describe("workflow engine", () => {
@@ -61,23 +61,22 @@ describe("workflow engine", () => {
 
     const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
     expect(paused.action).toBe("request_input");
     if (paused.action !== "request_input") throw new Error("Expected input request");
+    expect(paused).not.toHaveProperty("outputs");
     expect(paused.node_id).toBe("requirements");
-    expect(paused.questions).toEqual(["需求是否已经差不多？"]);
+    expect(paused.question).toBe("需求是否已经差不多？");
 
     const resumed = await proceed(root, first.run_id);
     expect(resumed.action).toBe("request_input");
     if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
     expect(resumed.node_id).toBe("requirements");
-    expect(resumed.questions).toEqual(["需求是否已经差不多？"]);
+    expect(resumed.question).toBe("需求是否已经差不多？");
 
     const solutionReady = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     expect(solutionReady.action).toBe("execute_node");
     if (solutionReady.action !== "execute_node") throw new Error("Expected the solution node");
@@ -85,8 +84,7 @@ describe("workflow engine", () => {
 
     const approval = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "waiting",
-      summary: "Need approval",
-      questions: ["是否确认方案通过？"],
+      question: "是否确认方案通过？",
     });
     expect(approval.action).toBe("request_input");
 
@@ -96,24 +94,21 @@ describe("workflow engine", () => {
       throw new Error("Expected replayed input request");
     }
     expect(resumedSolution.node_id).toBe("solution");
-    expect(resumedSolution.questions).toEqual(["是否确认方案通过？"]);
+    expect(resumedSolution.question).toBe("是否确认方案通过？");
     const buildReady = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "completed",
-      summary: "Solution approved",
     });
     expect(buildReady.action).toBe("execute_node");
     if (buildReady.action !== "execute_node") throw new Error("Expected the build node");
     expect(buildReady.node_id).toBe("build");
     const verifyReady = await act(root, first.run_id, "build", buildFiles(), {
       status: "completed",
-      summary: "Build completed",
     });
     expect(verifyReady.action).toBe("execute_node");
     if (verifyReady.action !== "execute_node") throw new Error("Expected the verify node");
     expect(verifyReady.node_id).toBe("verify");
     const final = await act(root, first.run_id, "verify", verifyFiles(), {
       status: "completed",
-      summary: "Verification passed",
     });
     expect(final.action).toBe("report_success");
     if (final.action !== "report_success") throw new Error("Expected workflow success");
@@ -316,31 +311,28 @@ describe("workflow engine", () => {
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need first confirmation",
-      questions: ["第一轮问题"],
+      question: "第一轮问题",
     });
 
     const secondPause = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need second confirmation",
-      questions: ["第二轮问题"],
+      question: "第二轮问题",
     });
     expect(secondPause.action).toBe("request_input");
     if (secondPause.action !== "request_input") {
       throw new Error("Expected second input request");
     }
-    expect(secondPause.questions).toEqual(["第二轮问题"]);
+    expect(secondPause.question).toBe("第二轮问题");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
 
     const runDir = path.join(root, ".workflow", "runs", first.run_id);
     const runState = JSON.parse(
       await readFile(path.join(runDir, "run.json"), "utf8"),
     ) as {
-      current?: { node: string; status: string; summary: string; questions: string[] };
+      current?: { node: string; status: string; question?: string };
       nodes: Record<
         string,
         {
@@ -356,12 +348,10 @@ describe("workflow engine", () => {
     expect(runState.current).toEqual({
       node: "solution",
       status: "running",
-      summary: "",
-      questions: [],
     });
   });
 
-  it("records node attempts, timing, and summaries", async () => {
+  it("records node attempts and timing", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -374,19 +364,16 @@ describe("workflow engine", () => {
           attempt: number;
           started_at?: string;
           finished_at?: string;
-          summary: string;
         }
       >;
     };
     expect(initial.nodes.requirements?.attempt).toBe(1);
     expect(initial.nodes.requirements?.started_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(initial.nodes.requirements?.finished_at).toBeUndefined();
-    expect(initial.nodes.requirements?.summary).toBe("");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
     const waiting = JSON.parse(await readFile(runPath, "utf8")) as {
       nodes: Record<
@@ -394,17 +381,14 @@ describe("workflow engine", () => {
         {
           attempt: number;
           finished_at?: string;
-          summary: string;
         }
       >;
     };
     expect(waiting.nodes.requirements?.attempt).toBe(1);
     expect(waiting.nodes.requirements?.finished_at).toBeUndefined();
-    expect(waiting.nodes.requirements?.summary).toBe("Need confirmation");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     const completed = JSON.parse(await readFile(runPath, "utf8")) as {
       nodes: Record<
@@ -412,7 +396,6 @@ describe("workflow engine", () => {
         {
           attempt: number;
           finished_at?: string;
-          summary: string;
         }
       >;
     };
@@ -420,7 +403,6 @@ describe("workflow engine", () => {
     expect(completed.nodes.requirements?.finished_at).toMatch(
       /^\d{4}-\d{2}-\d{2}T/,
     );
-    expect(completed.nodes.requirements?.summary).toBe("Requirements confirmed");
   });
 
   it("starts a new attempt when an unfinished node is reissued", async () => {
@@ -454,22 +436,19 @@ describe("workflow engine", () => {
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
 
     await act(root, first.run_id, "solution", solutionFiles(), {
       status: "completed",
-      summary: "Solution approved",
     });
 
     await act(root, first.run_id, "build", buildFiles(), {
       status: "completed",
-      summary: "Build completed",
     });
 
     const final = await act(root, first.run_id, "verify", verifyFiles(), {
       status: "failed",
-      summary: "Requirement REQ-001 does not match",
+      error: "Requirement REQ-001 does not match",
     });
 
     expect(final.action).toBe("report_failure");
@@ -491,7 +470,7 @@ describe("workflow engine", () => {
     const failedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
-      current?: { node: string; status: string; summary: string; questions: string[] };
+      current?: { node: string; status: string; error?: string };
       nodes: Record<
         string,
         {
@@ -505,8 +484,7 @@ describe("workflow engine", () => {
     expect(failedState.current).toEqual({
       node: "verify",
       status: "failed",
-      summary: "Requirement REQ-001 does not match",
-      questions: [],
+      error: "Requirement REQ-001 does not match",
     });
 
     const resumed = await proceed(root, first.run_id);
@@ -533,7 +511,7 @@ describe("workflow engine", () => {
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await expect(
-      advance(root, first.run_id, { status: "success", summary: "Legacy result" }),
+      advance(root, first.run_id, { status: "success" }),
     ).rejects.toThrow("Invalid report status");
   });
 
@@ -543,11 +521,11 @@ describe("workflow engine", () => {
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     await expect(
-      advance(root, first.run_id, { status: "waiting", summary: "Need input" }),
-    ).rejects.toThrow("without questions");
+      advance(root, first.run_id, { status: "waiting" }),
+    ).rejects.toThrow("without a question");
     await expect(
-      advance(root, first.run_id, { status: "failed", summary: "" }),
-    ).rejects.toThrow("without a summary");
+      advance(root, first.run_id, { status: "failed" }),
+    ).rejects.toThrow("without an error");
   });
 
   it("requires every declared output when a node completes", async () => {
@@ -560,7 +538,6 @@ describe("workflow engine", () => {
       first.run_id,
       {
         status: "completed",
-        summary: "Requirements completed",
       },
       "requirements",
       await readRevision(root, first.run_id),
@@ -586,7 +563,6 @@ describe("workflow engine", () => {
       },
       {
         status: "completed",
-        summary: "Requirements completed",
       },
     );
 
@@ -610,7 +586,6 @@ describe("workflow engine", () => {
       },
       {
         status: "completed",
-        summary: "Requirements completed",
       },
     );
 
@@ -632,7 +607,6 @@ describe("workflow engine", () => {
     ] as const) {
       await act(root, first.run_id, nodeId, files, {
         status: "completed",
-        summary: `${nodeId} done`,
       });
     }
 
@@ -650,8 +624,7 @@ describe("workflow engine", () => {
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
 
     const resumed = await proceed(root, first.run_id);
@@ -659,8 +632,8 @@ describe("workflow engine", () => {
     if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
     expect(resumed.node_id).toBe("requirements");
     expect(resumed.skill).toBe("webapp-requirements");
-    expect(resumed.summary).toBe("Need confirmation");
-    expect(resumed.questions).toEqual(["需求是否已经差不多？"]);
+    expect(resumed).not.toHaveProperty("summary");
+    expect(resumed.question).toBe("需求是否已经差不多？");
     expect(resumed.revision).toBe(2);
     expect(resumed.context_path).toContain(
       path.join("nodes", "requirements", "context.yaml"),
@@ -673,7 +646,7 @@ describe("workflow engine", () => {
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
       status: string;
-      current?: { node: string; status: string; summary: string; questions: string[] };
+      current?: { node: string; status: string; question?: string };
       nodes: Record<string, { status: string; outputs: Record<string, unknown> }>;
     };
     expect(resumedState.status).toBe("waiting");
@@ -682,8 +655,7 @@ describe("workflow engine", () => {
     expect(resumedState.current).toEqual({
       node: "requirements",
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
 
     const outputDir = path.join(
@@ -703,7 +675,6 @@ describe("workflow engine", () => {
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     expect(next.action).toBe("execute_node");
     if (next.action !== "execute_node") throw new Error("Expected the solution node");
@@ -718,13 +689,11 @@ describe("workflow engine", () => {
 
     const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
     expect(paused.action).toBe("request_input");
     if (paused.action !== "request_input") throw new Error("Expected input request");
-    expect(paused.outputs["requirements.requirements"]).toBeDefined();
-    expect(paused.outputs["requirements.fragments"]).toBeDefined();
+    expect(paused).not.toHaveProperty("outputs");
 
     const outputDir = path.join(
       root,
@@ -741,8 +710,7 @@ describe("workflow engine", () => {
     const resumed = await proceed(root, first.run_id);
     expect(resumed.action).toBe("request_input");
     if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
-    expect(resumed.outputs["requirements.requirements"]).toBeDefined();
-    expect(resumed.outputs["requirements.fragments"]).toBeDefined();
+    expect(resumed).not.toHaveProperty("outputs");
 
     const pausedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
@@ -757,8 +725,7 @@ describe("workflow engine", () => {
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
 
     const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
@@ -778,20 +745,19 @@ describe("workflow engine", () => {
     expect(first.revision).toBe(1);
 
     await expect(
-      advance(root, first.run_id, { status: "completed", summary: "Wrong node" }, "solution", 1),
+      advance(root, first.run_id, { status: "completed" }, "solution", 1),
     ).rejects.toThrow("Stale report");
 
     await expect(
-      advance(root, first.run_id, { status: "completed", summary: "Wrong revision" }, "requirements", 99),
+      advance(root, first.run_id, { status: "completed" }, "requirements", 99),
     ).rejects.toThrow("Stale report");
 
     await expect(
-      advance(root, first.run_id, { status: "completed", summary: "Missing fence" }),
+      advance(root, first.run_id, { status: "completed" }),
     ).rejects.toThrow("Missing --node");
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     expect(next.action).toBe("execute_node");
   });
@@ -803,8 +769,7 @@ describe("workflow engine", () => {
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "First round",
-      questions: ["第一轮问题"],
+      question: "第一轮问题",
     });
 
     const resumed = await proceed(root, first.run_id);
@@ -814,8 +779,7 @@ describe("workflow engine", () => {
 
     const secondPause = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Second round",
-      questions: ["第二轮问题"],
+      question: "第二轮问题",
     });
     expect(secondPause.action).toBe("request_input");
     if (secondPause.action !== "request_input") throw new Error("Expected second pause");
@@ -825,7 +789,7 @@ describe("workflow engine", () => {
       advance(
         root,
         first.run_id,
-        { status: "completed", summary: "旧答案" },
+        { status: "completed" },
         "requirements",
         resumed.revision,
       ),
@@ -835,7 +799,7 @@ describe("workflow engine", () => {
     expect(latest.action).toBe("request_input");
     if (latest.action !== "request_input") throw new Error("Expected latest input request");
     expect(latest.revision).toBe(3);
-    expect(latest.questions).toEqual(["第二轮问题"]);
+    expect(latest.question).toBe("第二轮问题");
   });
 
   it("resumes a waiting node from a new result without marking it finished", async () => {
@@ -845,8 +809,7 @@ describe("workflow engine", () => {
 
     const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
     expect(paused.action).toBe("request_input");
 
@@ -856,20 +819,18 @@ describe("workflow engine", () => {
         "utf8",
       ),
     ) as {
-      current?: { node: string; status: string; questions: string[] };
+      current?: { node: string; status: string; question?: string };
       nodes: Record<string, { status: string }>;
     };
     expect(pausedState.nodes.requirements?.status).toBe("waiting");
     expect(pausedState.current).toEqual({
       node: "requirements",
       status: "waiting",
-      summary: "Need confirmation",
-      questions: ["需求是否已经差不多？"],
+      question: "需求是否已经差不多？",
     });
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     expect(next.action).toBe("execute_node");
     if (next.action !== "execute_node") throw new Error("Expected the solution node");
@@ -883,7 +844,6 @@ describe("workflow engine", () => {
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
-      summary: "Requirements confirmed",
     });
     expect(next.action).toBe("execute_node");
     if (next.action !== "execute_node") throw new Error("Expected the solution node");
@@ -1025,7 +985,7 @@ function proceed(root: string, runId: string) {
 function advance(
   root: string,
   runId: string,
-  outcome: ReportInput = { status: "completed", summary: "" },
+  outcome: ReportInput = { status: "completed" },
   node?: string,
   revision?: number,
 ) {
@@ -1034,8 +994,8 @@ function advance(
     skillRoot: workflowSkillRoot(root),
     runId,
     status: outcome.status,
-    summary: outcome.summary,
-    questions: outcome.questions ?? [],
+    error: outcome.error,
+    question: outcome.question,
     node,
     revision,
   });
