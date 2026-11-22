@@ -1,6 +1,6 @@
 ---
 name: kora-wf
-description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回的 action 调度：列工作流、start、continue、advance；具体做什么由节点 skill 决定。
+description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回的 action 调度：列工作流、start、continue、rerun、advance；具体做什么由节点 skill 决定。
 ---
 
 # 工作流
@@ -27,6 +27,9 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name> \
 # 继续 run
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 
+# 从指定节点重跑；同时清除该节点及全部下游节点的产物
+node "<kora-wf-skill-dir>/scripts/run.mjs" rerun <run-id> --node <node-id>
+
 # 提交当前节点结果并推进
 node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
   --node <node-id> --revision <revision> --status <completed|waiting|failed> \
@@ -37,9 +40,11 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 看消息里有没有 `run_id:`：
 
+- 有，且用户明确要求从指定节点重跑 → `rerun <run-id> --node <node-id>`
 - 有 → `continue <run-id>`
-- 没有 → 用户要「继续」就索要 run id 并结束本轮回复，不要自己查找；否则 `choose`，把
-  `workflows` 原样交给用户选，再 `start <workflow-name>`
+- 没有，用户明确要求重跑 → 索要 run id；同时缺少节点时一并索要，拿到后结束本轮回复
+- 没有，用户要「继续」→ 索要 run id 并结束本轮回复，不要自己查找
+- 没有，用户要开新 run → `choose`，把 `workflows` 原样交给用户选，再 `start <workflow-name>`
 
 收到 `execute_node` 或 `request_input` 后，记下 `run_id`、`node_id`、`revision`、`context_path`、`output_directory`。
 
@@ -81,6 +86,12 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 ### `report_failure`
 
 报告失败节点（若有 `node_id`）和原因 `error`，不要静默重试或切换工作流。
+
+### 重跑节点
+
+只有用户明确指定要重跑的节点时才调用 `rerun <run-id> --node <node-id>`。用户只要求重跑但未指定节点时，
+先询问从哪个节点开始。重跑会保留上游结果，并清除目标节点及全部传递下游节点的产物和状态；
+不要自行猜测节点，也不要把它用于普通续跑。
 
 ## 命令报错
 

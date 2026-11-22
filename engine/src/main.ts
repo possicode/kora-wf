@@ -1,5 +1,11 @@
 import { Command, CommanderError } from "commander";
-import { advanceRun, chooseWorkflow, continueRun, startRun } from "./engine.js";
+import {
+  advanceRun,
+  chooseWorkflow,
+  continueRun,
+  rerunRun,
+  startRun,
+} from "./engine.js";
 import { nodeReportStatuses } from "./types.js";
 import type { EngineResult } from "./types.js";
 
@@ -90,6 +96,22 @@ export async function main(
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .action(async (runId: string) => {
       exitCode = emit(await continueRun({ workspaceRoot, skillRoot, runId }));
+    });
+
+  program
+    .command("rerun")
+    .description("从指定节点重跑，并清除该节点及全部下游节点的产物")
+    .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
+    .requiredOption("--node <id>", "要重跑的节点 id")
+    .action(async (runId: string, rerunOptions: { node: string }) => {
+      exitCode = emit(
+        await rerunRun({
+          workspaceRoot,
+          skillRoot,
+          runId,
+          node: rerunOptions.node,
+        }),
+      );
     });
 
   try {

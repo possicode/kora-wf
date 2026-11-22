@@ -16,6 +16,7 @@ import {
 } from "./types.js";
 import {
   WORKFLOW_DIRECTORY_LABEL,
+  downstreamNodes,
   listWorkflows,
   loadRunState,
   loadWorkflow,
@@ -29,7 +30,7 @@ import {
  * 引擎职责：节点内容由 agent 执行，引擎只负责节点顺序、run 状态持久化和产物校验。
  *
  * 一次 run 的主循环：
- * 1. `start` / `continue` 返回 `execute_node`，给出节点、revision、context.yaml 和输出目录；
+ * 1. `start` / `continue` / `rerun` 返回 `execute_node`，给出节点、revision、context.yaml 和输出目录；
  * 2. agent 执行完用 `advance` 上报结果；
  * 3. 引擎判定成功/失败/等待，再推进下一节点。
  *
@@ -55,6 +56,10 @@ export interface AdvanceOptions extends RunOptions {
   question?: string | undefined;
   node?: string | undefined;
   revision?: number | undefined;
+}
+
+export interface RerunOptions extends RunOptions {
+  node: string;
 }
 
 /** 列出所有可用工作流，供 agent 让用户挑选后再 start。 */
@@ -121,6 +126,57 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
     runDir,
     workspaceRoot: options.workspaceRoot,
     keepArtifacts: true,
+  });
+}
+
+/**
+ * 从指定节点重跑：保留上游结果，清除目标节点及全部下游节点的状态和产物。
+ * 目标节点可以是任意生命周期状态；attempt 作为累计执行次数保留。
+ */
+export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
+  const { workflow, state, runDir } = await loadRun(options);
+  const node = workflow.nodes.find((candidate) => candidate.id === options.node);
+  if (!node) throw new Error(`Unknown node: ${options.node}`);
+
+  const unmetDependencies = node.needs.filter(
+    (dependency) => nodeState(state, dependency).status !== "completed",
+  );
+  if (unmetDependencies.length > 0) {
+    throw new Error(
+      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmetDependencies.join(", ")}`,
+    );
+  }
+
+  const affected = [node, ...downstreamNodes(workflow, node.id)];
+  const affectedIds = new Set(affected.map((candidate) => candidate.id));
+
+  // 目标节点和下游即将被重新生成，旧产物缺失不阻止重跑；上游仍必须是完整可用的。
+  await assertRecordedArtifacts(state, affectedIds);
+
+  for (const candidate of affected) {
+    const current = nodeState(state, candidate.id);
+    current.status = "pending";
+    current.outputs = {};
+    delete current.started_at;
+    delete current.finished_at;
+    delete current.question;
+    delete current.error;
+    await rm(path.join(runDir, "nodes", candidate.id), {
+      recursive: true,
+      force: true,
+    });
+  }
+
+  state.status = "running";
+  delete state.current_node_id;
+
+  return prepareNode({
+    workflow,
+    node,
+    state,
+    runDir,
+    workspaceRoot: options.workspaceRoot,
+    keepArtifacts: false,
   });
 }
 
@@ -281,8 +337,12 @@ async function loadRun(
  * 核对 run.json 中记录的所有产物是否仍然存在且类型未变。
  * 产物目录被手工删除或替换时直接报错，避免把失效路径继续交给 agent。
  */
-async function assertRecordedArtifacts(state: RunState): Promise<void> {
+async function assertRecordedArtifacts(
+  state: RunState,
+  excludedNodeIds: ReadonlySet<string> = new Set(),
+): Promise<void> {
   for (const [nodeId, node] of Object.entries(state.nodes)) {
+    if (excludedNodeIds.has(nodeId)) continue;
     for (const [name, artifact] of Object.entries(node.outputs)) {
       const stats = await stat(artifact.path).catch(() => undefined);
       if (!stats) {
@@ -354,7 +414,10 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   const nodeDir = path.join(runDir, "nodes", node.id);
   const outputDir = path.join(nodeDir, "output");
   const contextPath = path.join(nodeDir, "context.yaml");
-  if (!keepArtifacts) await rm(nodeDir, { recursive: true, force: true });
+  if (!keepArtifacts) {
+    await rm(nodeDir, { recursive: true, force: true });
+    current.outputs = {};
+  }
   await mkdir(outputDir, { recursive: true });
 
   const inputs = resolveInputs(node.inputs, state);

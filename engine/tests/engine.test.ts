@@ -3,7 +3,13 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { advanceRun, chooseWorkflow, continueRun, startRun } from "../src/engine.js";
+import {
+  advanceRun,
+  chooseWorkflow,
+  continueRun,
+  rerunRun,
+  startRun,
+} from "../src/engine.js";
 import { main } from "../src/main.js";
 import {
   artifactStateSchema,
@@ -499,6 +505,214 @@ describe("workflow engine", () => {
     expect(resumedState.nodes.verify?.status).toBe("failed");
     expect(resumedState.nodes.verify?.outputs).toHaveProperty("verification");
     expect(resumedState.nodes.build?.status).toBe("completed");
+  });
+
+  for (const status of ["running", "waiting", "completed", "failed"] as const) {
+    it(`allows rerunning a ${status} node`, async () => {
+      const root = await createFixture();
+      const first = await start(root);
+      if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+      if (status === "waiting") {
+        await act(root, first.run_id, "requirements", requirementsFiles(), {
+          status: "waiting",
+          question: "需求是否已经差不多？",
+        });
+      } else if (status === "completed") {
+        await act(root, first.run_id, "requirements", requirementsFiles(), {
+          status: "completed",
+        });
+      } else if (status === "failed") {
+        await act(root, first.run_id, "requirements", requirementsFiles(), {
+          status: "failed",
+          error: "Cannot continue",
+        });
+      }
+
+      const rerun = await rerunNode(root, first.run_id, "requirements");
+      expect(rerun.action).toBe("execute_node");
+      if (rerun.action !== "execute_node") throw new Error("Expected the rerun node");
+      expect(rerun.node_id).toBe("requirements");
+
+      const runState = JSON.parse(
+        await readFile(
+          path.join(root, ".workflow", "runs", first.run_id, "run.json"),
+          "utf8",
+        ),
+      ) as {
+        status: string;
+        current_node_id?: string;
+        nodes: Record<
+          string,
+          {
+            status: string;
+            attempt: number;
+            outputs: Record<string, unknown>;
+            question?: string;
+            error?: string;
+            finished_at?: string;
+          }
+        >;
+      };
+      expect(runState.status).toBe("running");
+      expect(runState.current_node_id).toBe("requirements");
+      expect(runState.nodes.requirements).toMatchObject({
+        status: "running",
+        attempt: 2,
+        outputs: {},
+      });
+      expect(runState.nodes.requirements?.question).toBeUndefined();
+      expect(runState.nodes.requirements?.error).toBeUndefined();
+      expect(runState.nodes.requirements?.finished_at).toBeUndefined();
+      expect(runState.nodes.solution?.status).toBe("pending");
+
+      expect(
+        existsSync(
+          path.join(
+            root,
+            ".workflow",
+            "runs",
+            first.run_id,
+            "nodes",
+            "requirements",
+            "output",
+            "requirements.md",
+          ),
+        ),
+      ).toBe(false);
+    });
+  }
+
+  it("clears a node and every transitive downstream artifact when rerunning", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    const initial = await completeWorkflow(root, first.run_id);
+    expect(initial.action).toBe("report_success");
+
+    const runDir = path.join(root, ".workflow", "runs", first.run_id);
+    const nodePath = (...segments: string[]) =>
+      path.join(runDir, "nodes", ...segments);
+    expect(existsSync(nodePath("requirements", "output", "requirements.md"))).toBe(true);
+    expect(existsSync(nodePath("solution", "output", "solution.md"))).toBe(true);
+    expect(existsSync(nodePath("build", "output", "build-report.md"))).toBe(true);
+    expect(existsSync(nodePath("verify", "output", "verification.md"))).toBe(true);
+
+    const rerun = await rerunNode(root, first.run_id, "solution");
+    expect(rerun.action).toBe("execute_node");
+    if (rerun.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(rerun.node_id).toBe("solution");
+
+    const runState = JSON.parse(
+      await readFile(path.join(runDir, "run.json"), "utf8"),
+    ) as {
+      status: string;
+      current_node_id?: string;
+      nodes: Record<
+        string,
+        {
+          status: string;
+          attempt: number;
+          outputs: Record<string, unknown>;
+          finished_at?: string;
+        }
+      >;
+    };
+    expect(runState.status).toBe("running");
+    expect(runState.current_node_id).toBe("solution");
+    expect(runState.nodes.requirements).toMatchObject({
+      status: "completed",
+    });
+    expect(runState.nodes.requirements?.outputs).toHaveProperty("requirements");
+    expect(runState.nodes.solution).toMatchObject({
+      status: "running",
+      attempt: 2,
+      outputs: {},
+    });
+    expect(runState.nodes.solution?.finished_at).toBeUndefined();
+    expect(runState.nodes.build).toMatchObject({
+      status: "pending",
+      attempt: 1,
+      outputs: {},
+    });
+    expect(runState.nodes.build?.finished_at).toBeUndefined();
+    expect(runState.nodes.verify).toMatchObject({
+      status: "pending",
+      attempt: 1,
+      outputs: {},
+    });
+    expect(runState.nodes.verify?.finished_at).toBeUndefined();
+
+    expect(existsSync(nodePath("requirements", "output", "requirements.md"))).toBe(true);
+    expect(existsSync(nodePath("solution", "context.yaml"))).toBe(true);
+    expect(existsSync(nodePath("solution", "output", "solution.md"))).toBe(false);
+    expect(existsSync(nodePath("build", "context.yaml"))).toBe(false);
+    expect(existsSync(nodePath("build", "output", "build-report.md"))).toBe(false);
+    expect(existsSync(nodePath("verify", "context.yaml"))).toBe(false);
+    expect(existsSync(nodePath("verify", "output", "verification.md"))).toBe(false);
+
+    const buildReady = await act(root, first.run_id, "solution", solutionFiles(), {
+      status: "completed",
+    });
+    expect(buildReady.action).toBe("execute_node");
+    if (buildReady.action !== "execute_node") throw new Error("Expected the build node");
+    expect(buildReady.node_id).toBe("build");
+
+    const verifyReady = await act(root, first.run_id, "build", buildFiles(), {
+      status: "completed",
+    });
+    expect(verifyReady.action).toBe("execute_node");
+    if (verifyReady.action !== "execute_node") throw new Error("Expected the verify node");
+    expect(verifyReady.node_id).toBe("verify");
+
+    const final = await act(root, first.run_id, "verify", verifyFiles(), {
+      status: "completed",
+    });
+    expect(final.action).toBe("report_success");
+  });
+
+  it("rejects rerunning unknown nodes or nodes whose dependencies are incomplete", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    await expect(rerunNode(root, first.run_id, "missing")).rejects.toThrow(
+      "Unknown node: missing",
+    );
+    await expect(rerunNode(root, first.run_id, "solution")).rejects.toThrow(
+      'dependencies are not completed: requirements',
+    );
+  });
+
+  it("exposes rerun through the CLI", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    let stdout = "";
+    const stdoutSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => {
+        stdout += String(chunk);
+        return true;
+      });
+
+    try {
+      const exitCode = await main(
+        ["rerun", first.run_id, "--node", "requirements"],
+        {
+          workspaceRoot: root,
+          skillRoot: workflowSkillRoot(root),
+        },
+      );
+      expect(exitCode).toBe(0);
+
+      const rerun = JSON.parse(stdout) as { action: string; node_id: string };
+      expect(rerun.action).toBe("execute_node");
+      expect(rerun.node_id).toBe("requirements");
+    } finally {
+      stdoutSpy.mockRestore();
+    }
   });
 
   it("rejects unknown report status values", async () => {
@@ -1037,6 +1251,15 @@ function proceed(root: string, runId: string) {
   });
 }
 
+function rerunNode(root: string, runId: string, node: string) {
+  return rerunRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    runId,
+    node,
+  });
+}
+
 function advance(
   root: string,
   runId: string,
@@ -1081,6 +1304,21 @@ function buildFiles(): Record<string, string> {
 
 function verifyFiles(): Record<string, string> {
   return { "verification.md": "# Verification\n" };
+}
+
+async function completeWorkflow(root: string, runId: string) {
+  for (const [nodeId, files] of [
+    ["requirements", requirementsFiles()],
+    ["solution", solutionFiles()],
+    ["build", buildFiles()],
+    ["verify", verifyFiles()],
+  ] as const) {
+    const result = await act(root, runId, nodeId, files, {
+      status: "completed",
+    });
+    if (nodeId === "verify") return result;
+  }
+  throw new Error("Workflow fixture has no verification node");
 }
 
 async function createFixture(): Promise<string> {
