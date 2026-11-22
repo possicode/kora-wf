@@ -1,6 +1,9 @@
 import path from "node:path";
 import { z } from "zod";
 
+const NODE_ID = /^[a-z][a-z0-9_-]*$/;
+const ROUTE_ID = /^[a-z][a-z0-9_-]*$/;
+
 /** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
 export const outputSpecSchema = z.object({
   path: z.string().min(1),
@@ -24,12 +27,20 @@ export const paramSpecSchema = z
     }
   });
 
+/** XOR 分支声明：业务 route 名称映射到该分支的入口节点。 */
+const routeMapSchema = z
+  .record(z.string().regex(ROUTE_ID), z.string().regex(NODE_ID))
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "Node routes cannot be empty",
+  });
+
 /** Workflow YAML 中的节点定义，描述节点使用的技能、依赖、输入输出和展示名称。 */
 export const nodeDefinitionSchema = z.strictObject({
-  id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
+  id: z.string().regex(NODE_ID),
   name: z.string().optional(),
   skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
   needs: z.array(z.string()).default([]),
+  routes: routeMapSchema.optional(),
   inputs: z.record(z.string(), z.unknown()).default({}),
   outputs: z.record(z.string(), outputSpecSchema),
 });
@@ -51,6 +62,7 @@ export const nodeStatuses = [
   "waiting",
   "completed",
   "failed",
+  "skipped",
 ] as const;
 /** Engine 返回给 Agent 的全部动作类型。 */
 export const engineActions = [
@@ -65,6 +77,7 @@ export const engineActions = [
 export const nodeReportSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("completed"),
+    route: z.string().min(1).optional(),
   }),
   z.object({
     status: z.literal("waiting"),
@@ -90,6 +103,7 @@ export const nodeContextSchema = z.object({
   output_directory: z.string(),
   inputs: z.record(z.string(), z.unknown()),
   outputs: z.record(z.string(), outputSpecSchema),
+  routes: z.array(z.string()),
 });
 
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
@@ -107,6 +121,7 @@ export const nodeRunStateSchema = z.object({
   outputs: z.record(z.string(), artifactStateSchema),
   question: z.string().optional(),
   error: z.string().optional(),
+  route: z.string().optional(),
 });
 
 /** run.json 的完整运行状态，用于恢复调度、校验产物和拒绝过期汇报。 */
@@ -139,6 +154,11 @@ export type ArtifactState = z.infer<typeof artifactStateSchema>;
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 /** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
+/** 静态分支归属：节点属于哪个分支源节点的哪条 route。 */
+export interface BranchScope {
+  decision: string;
+  route: string;
+}
 
 /** 工作流选择列表中的轻量摘要，包含可供 start 使用和覆盖的参数定义。 */
 export interface WorkflowSummary {

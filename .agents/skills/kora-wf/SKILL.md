@@ -33,7 +33,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" rerun <run-id> --node <node-id>
 # 提交当前节点结果并推进
 node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
   --node <node-id> --revision <revision> --status <completed|waiting|failed> \
-  [--question "..."] [--error "..."]
+  [--route <route-id>] [--question "..."] [--error "..."]
 ```
 
 ### 分流
@@ -52,11 +52,13 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 当前节点做完，或需要用户回答时，调用 `advance` 提交结果，只提交三种 `status`：
 
-- `completed`：工作完成且产物已落盘
+- `completed`：工作完成且产物已落盘；当前节点声明了 `routes` 时，必须从 context.yaml
+  的 `routes` 中选择且只选择一个，并通过 `--route` 提交
 - `waiting`：必须等待用户回答，`--question` 提供一段用户可读的问题
 - `failed`：工作无法完成，`--error` 说明原因
 
 `--node` 和 `--revision` 必须原样使用最近一次 `execute_node` 或 `request_input` 返回的值。
+`--route` 只能用于声明了 routes 的 `completed` 节点；不要用 `failed` 表达可分支的业务结果。
 
 ## 处理返回
 
@@ -70,6 +72,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 ### `execute_node`
 
 1. 读取 `context_path` 指向的 context.yaml，以及其中 `inputs` 列出的全部文件。
+   `inputs` 中来自未选分支的产物可能为 `null`；`routes` 列出当前节点可选的业务分支。
 2. 用 `skill` 对应的 skill 执行且仅执行这一个节点，产物只写入 `output_directory`。
 3. 按「节点结果」提交 `advance`。
 

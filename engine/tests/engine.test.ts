@@ -15,6 +15,7 @@ import {
   artifactStateSchema,
   engineActions,
   nodeReportStatuses,
+  type RunState,
 } from "../src/types.js";
 
 const temporaryRoots: string[] = [];
@@ -33,6 +34,7 @@ interface ReportInput {
   status: string;
   error?: string;
   question?: string;
+  route?: string;
 }
 
 describe("workflow engine", () => {
@@ -138,6 +140,313 @@ describe("workflow engine", () => {
       ),
     ) as { status: string };
     expect(runState.status).toBe("completed");
+  });
+
+  it("executes one route, skips the sibling subgraph, and resolves skipped inputs", async () => {
+    const root = await createBranchFixture();
+    const first = await startBranchWorkflow(root);
+    expect(first.action).toBe("execute_node");
+    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    expect(first.node_id).toBe("start");
+
+    const decisionReady = await act(root, first.run_id, "start", {}, {
+      status: "completed",
+    });
+    expect(decisionReady.action).toBe("execute_node");
+    if (decisionReady.action !== "execute_node") throw new Error("Expected the decision node");
+    expect(decisionReady.node_id).toBe("decide");
+    expect(await readFile(decisionReady.context_path, "utf8")).toContain(
+      "routes:\n  - approved\n  - revise",
+    );
+
+    const leftReady = await act(root, first.run_id, "decide", {}, {
+      status: "completed",
+      route: "approved",
+    });
+    expect(leftReady.action).toBe("execute_node");
+    if (leftReady.action !== "execute_node") throw new Error("Expected the approved branch");
+    expect(leftReady.node_id).toBe("left");
+
+    const branchState = await readRunState(root, first.run_id);
+    expect(branchState.nodes.decide).toMatchObject({
+      status: "completed",
+      route: "approved",
+    });
+    expect(branchState.nodes.right?.status).toBe("skipped");
+    expect(branchState.nodes.right_leaf?.status).toBe("skipped");
+
+    const leftLeafReady = await act(root, first.run_id, "left", {}, {
+      status: "completed",
+    });
+    expect(leftLeafReady.action).toBe("execute_node");
+    if (leftLeafReady.action !== "execute_node") throw new Error("Expected the left leaf");
+    expect(leftLeafReady.node_id).toBe("left_leaf");
+
+    const mergeReady = await act(
+      root,
+      first.run_id,
+      "left_leaf",
+      { "report.md": "# Approved\n" },
+      { status: "completed" },
+    );
+    expect(mergeReady.action).toBe("execute_node");
+    if (mergeReady.action !== "execute_node") throw new Error("Expected the merge node");
+    expect(mergeReady.node_id).toBe("merge");
+
+    const mergeContext = await readFile(mergeReady.context_path, "utf8");
+    expect(mergeContext).toContain("approved_report:");
+    expect(mergeContext).toContain("report.md");
+    expect(mergeContext).toContain("revised_report: null");
+
+    const finalReady = await act(root, first.run_id, "merge", {}, {
+      status: "completed",
+    });
+    expect(finalReady.action).toBe("execute_node");
+    if (finalReady.action !== "execute_node") throw new Error("Expected the final node");
+    expect(finalReady.node_id).toBe("final");
+
+    const final = await act(root, first.run_id, "final", {}, { status: "completed" });
+    expect(final.action).toBe("report_success");
+    if (final.action !== "report_success") throw new Error("Expected success");
+    expect(Object.keys(final.outputs)).toEqual(["left_leaf.report"]);
+  });
+
+  it("validates route selection on branch nodes", async () => {
+    const root = await createBranchFixture();
+    const first = await startBranchWorkflow(root);
+    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    const decisionReady = await act(root, first.run_id, "start", {}, {
+      status: "completed",
+    });
+    if (decisionReady.action !== "execute_node") {
+      throw new Error("Expected the decision node");
+    }
+
+    await expect(
+      act(root, first.run_id, "decide", {}, { status: "completed" }),
+    ).rejects.toThrow("must report a route");
+    await expect(
+      act(root, first.run_id, "decide", {}, {
+        status: "completed",
+        route: "missing",
+      }),
+    ).rejects.toThrow('Unknown route "missing"');
+    await expect(
+      act(root, first.run_id, "decide", {}, {
+        status: "waiting",
+        question: "Choose a route",
+        route: "approved",
+      }),
+    ).rejects.toThrow('cannot report a route with status "waiting"');
+
+    const leftReady = await act(root, first.run_id, "decide", {}, {
+      status: "completed",
+      route: "approved",
+    });
+    expect(leftReady.action).toBe("execute_node");
+    if (leftReady.action !== "execute_node") throw new Error("Expected the left node");
+
+    await expect(
+      act(root, first.run_id, "left", {}, {
+        status: "completed",
+        route: "approved",
+      }),
+    ).rejects.toThrow("does not declare routes");
+  });
+
+  it("selects a route through the CLI", async () => {
+    const root = await createBranchFixture();
+    const first = await startBranchWorkflow(root);
+    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    const decisionReady = await act(root, first.run_id, "start", {}, {
+      status: "completed",
+    });
+    if (decisionReady.action !== "execute_node") {
+      throw new Error("Expected the decision node");
+    }
+
+    let stdout = "";
+    const stdoutSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => {
+        stdout += String(chunk);
+        return true;
+      });
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      const exitCode = await main(
+        [
+          "advance",
+          first.run_id,
+          "--node",
+          "decide",
+          "--revision",
+          String(await readRevision(root, first.run_id)),
+          "--status",
+          "completed",
+          "--route",
+          "approved",
+        ],
+        {
+          workspaceRoot: root,
+          skillRoot: workflowSkillRoot(root),
+        },
+      );
+      expect(exitCode).toBe(0);
+      const result = JSON.parse(stdout) as { action: string; node_id: string };
+      expect(result.action).toBe("execute_node");
+      expect(result.node_id).toBe("left");
+    } finally {
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it("reruns a branch decision and rejects rerunning a skipped branch", async () => {
+    const root = await createBranchFixture();
+    const first = await startBranchWorkflow(root);
+    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    await act(root, first.run_id, "start", {}, { status: "completed" });
+    await act(root, first.run_id, "decide", {}, {
+      status: "completed",
+      route: "approved",
+    });
+
+    await expect(rerunNode(root, first.run_id, "right")).rejects.toThrow(
+      "outside the selected branch",
+    );
+
+    const rerun = await rerunNode(root, first.run_id, "decide");
+    expect(rerun.action).toBe("execute_node");
+    if (rerun.action !== "execute_node") throw new Error("Expected the decision rerun");
+    expect(rerun.node_id).toBe("decide");
+
+    const rerunState = await readRunState(root, first.run_id);
+    expect(rerunState.nodes.decide).toMatchObject({
+      status: "running",
+      attempt: 2,
+    });
+    expect(rerunState.nodes.decide?.route).toBeUndefined();
+    expect(rerunState.nodes.right?.status).toBe("pending");
+    expect(rerunState.nodes.right_leaf?.status).toBe("pending");
+    expect(rerunState.nodes.left?.status).toBe("pending");
+
+    const rightReady = await act(root, first.run_id, "decide", {}, {
+      status: "completed",
+      route: "revise",
+    });
+    expect(rightReady.action).toBe("execute_node");
+    if (rightReady.action !== "execute_node") throw new Error("Expected the revised branch");
+    expect(rightReady.node_id).toBe("right");
+  });
+
+  it("resolves nested branches using only decisions that converge at the node", async () => {
+    const root = await createNestedBranchFixture();
+    const first = await startNestedBranchWorkflow(root);
+    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    const outerReady = await act(root, first.run_id, "start", {}, {
+      status: "completed",
+    });
+    if (outerReady.action !== "execute_node") throw new Error("Expected the outer decision");
+    expect(outerReady.node_id).toBe("outer");
+
+    const innerReady = await act(root, first.run_id, "outer", {}, {
+      status: "completed",
+      route: "approved",
+    });
+    if (innerReady.action !== "execute_node") throw new Error("Expected the inner decision");
+    expect(innerReady.node_id).toBe("inner");
+
+    const fastReady = await act(root, first.run_id, "inner", {}, {
+      status: "completed",
+      route: "fast",
+    });
+    if (fastReady.action !== "execute_node") throw new Error("Expected the fast branch");
+    expect(fastReady.node_id).toBe("fast");
+
+    const fastLeafReady = await act(root, first.run_id, "fast", {}, {
+      status: "completed",
+    });
+    if (fastLeafReady.action !== "execute_node") {
+      throw new Error("Expected the fast leaf");
+    }
+    expect(fastLeafReady.node_id).toBe("fast_leaf");
+
+    const mergeReady = await act(
+      root,
+      first.run_id,
+      "fast_leaf",
+      { "report.md": "# Fast\n" },
+      { status: "completed" },
+    );
+    expect(mergeReady.action).toBe("execute_node");
+    if (mergeReady.action !== "execute_node") throw new Error("Expected the merge node");
+    expect(mergeReady.node_id).toBe("merge");
+
+    const state = await readRunState(root, first.run_id);
+    expect(state.nodes.full?.status).toBe("skipped");
+    expect(state.nodes.full_leaf?.status).toBe("skipped");
+    expect(state.nodes.merge?.status).toBe("running");
+  });
+
+  it("rejects invalid branch topology", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "bad-route"),
+      `id: bad-route
+nodes:
+  - id: decide
+    skill: webapp-solution-review
+    outputs: {}
+    routes:
+      approved: left
+  - id: left
+    skill: webapp-build
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "bad-route",
+      }),
+    ).rejects.toThrow('must depend on "decide"');
+
+    await writeFile(
+      workflowFilePath(root, "outside-route"),
+      `id: outside-route
+nodes:
+  - id: decide
+    skill: webapp-solution-review
+    outputs: {}
+    routes:
+      approved: left
+      revise: right
+  - id: left
+    skill: webapp-build
+    needs: [decide]
+    outputs: {}
+  - id: right
+    skill: webapp-build
+    needs: [decide]
+    outputs: {}
+  - id: outside
+    skill: webapp-verify
+    needs: [decide]
+    outputs: {}
+`,
+      "utf8",
+    );
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "outside-route",
+      }),
+    ).rejects.toThrow('outside every route branch');
   });
 
   it("rejects positional parameters when starting a run", async () => {
@@ -1274,6 +1583,7 @@ function advance(
     status: outcome.status,
     error: outcome.error,
     question: outcome.question,
+    route: outcome.route,
     node,
     revision,
   });
@@ -1284,6 +1594,12 @@ async function readRevision(root: string, runId: string): Promise<number> {
     await readFile(path.join(root, ".workflow", "runs", runId, "run.json"), "utf8"),
   ) as { revision: number };
   return state.revision;
+}
+
+async function readRunState(root: string, runId: string): Promise<RunState> {
+  return JSON.parse(
+    await readFile(path.join(root, ".workflow", "runs", runId, "run.json"), "utf8"),
+  ) as RunState;
 }
 
 function requirementsFiles(): Record<string, string> {
@@ -1396,5 +1712,135 @@ nodes:
     "utf8",
   );
 
+  return root;
+}
+
+function startBranchWorkflow(root: string) {
+  return startRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    workflowName: "branch",
+  });
+}
+
+function startNestedBranchWorkflow(root: string) {
+  return startRun({
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    workflowName: "nested",
+  });
+}
+
+async function createBranchFixture(): Promise<string> {
+  const root = await createFixture();
+  await writeFile(
+    workflowFilePath(root, "branch"),
+    `id: branch
+nodes:
+  - id: start
+    skill: webapp-requirements
+    outputs: {}
+  - id: decide
+    skill: webapp-solution-review
+    needs: [start]
+    routes:
+      approved: left
+      revise: right
+    outputs: {}
+  - id: left
+    skill: webapp-build
+    needs: [decide]
+    outputs: {}
+  - id: left_leaf
+    skill: webapp-verify
+    needs: [left, start]
+    outputs:
+      report:
+        path: report.md
+        type: file
+  - id: right
+    skill: webapp-build
+    needs: [decide]
+    outputs: {}
+  - id: right_leaf
+    skill: webapp-verify
+    needs: [right, start]
+    outputs:
+      report:
+        path: report.md
+        type: file
+  - id: merge
+    skill: webapp-verify
+    needs: [decide, left, left_leaf, right, right_leaf]
+    inputs:
+      approved_report: \${nodes.left_leaf.outputs.report}
+      revised_report: \${nodes.right_leaf.outputs.report}
+    outputs: {}
+  - id: final
+    skill: webapp-requirements
+    needs: [merge]
+    outputs: {}
+`,
+    "utf8",
+  );
+  return root;
+}
+
+async function createNestedBranchFixture(): Promise<string> {
+  const root = await createFixture();
+  await writeFile(
+    workflowFilePath(root, "nested"),
+    `id: nested
+nodes:
+  - id: start
+    skill: webapp-requirements
+    outputs: {}
+  - id: outer
+    skill: webapp-solution-review
+    needs: [start]
+    routes:
+      approved: inner
+      revise: right
+    outputs: {}
+  - id: inner
+    skill: webapp-solution-review
+    needs: [outer]
+    routes:
+      fast: fast
+      full: full
+    outputs: {}
+  - id: fast
+    skill: webapp-build
+    needs: [inner]
+    outputs: {}
+  - id: fast_leaf
+    skill: webapp-verify
+    needs: [fast, outer]
+    outputs:
+      report:
+        path: report.md
+        type: file
+  - id: full
+    skill: webapp-build
+    needs: [inner]
+    outputs: {}
+  - id: full_leaf
+    skill: webapp-verify
+    needs: [full, outer]
+    outputs:
+      report:
+        path: report.md
+        type: file
+  - id: right
+    skill: webapp-build
+    needs: [outer]
+    outputs: {}
+  - id: merge
+    skill: webapp-verify
+    needs: [outer, inner, fast_leaf, full_leaf]
+    outputs: {}
+`,
+    "utf8",
+  );
   return root;
 }

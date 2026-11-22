@@ -15,6 +15,8 @@ import {
   nodeReportStatuses,
 } from "./types.js";
 import {
+  branchConvergenceDecisions,
+  branchScopes,
   WORKFLOW_DIRECTORY_LABEL,
   downstreamNodes,
   listWorkflows,
@@ -56,6 +58,7 @@ export interface AdvanceOptions extends RunOptions {
   question?: string | undefined;
   node?: string | undefined;
   revision?: number | undefined;
+  route?: string | undefined;
 }
 
 export interface RerunOptions extends RunOptions {
@@ -138,14 +141,12 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
   const node = workflow.nodes.find((candidate) => candidate.id === options.node);
   if (!node) throw new Error(`Unknown node: ${options.node}`);
 
-  const unmetDependencies = node.needs.filter(
-    (dependency) => nodeState(state, dependency).status !== "completed",
-  );
-  if (unmetDependencies.length > 0) {
+  if (nodeState(state, node.id).status === "skipped") {
     throw new Error(
-      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmetDependencies.join(", ")}`,
+      `Cannot rerun node "${node.id}" because it is outside the selected branch; rerun the branch decision node instead`,
     );
   }
+  assertNodeCanRerun(workflow, state, node);
 
   const affected = [node, ...downstreamNodes(workflow, node.id)];
   const affectedIds = new Set(affected.map((candidate) => candidate.id));
@@ -161,6 +162,7 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
     delete current.finished_at;
     delete current.question;
     delete current.error;
+    delete current.route;
     await rm(path.join(runDir, "nodes", candidate.id), {
       recursive: true,
       force: true,
@@ -193,20 +195,189 @@ function nodeToExecute(workflow: Workflow, state: RunState): WorkflowNode | unde
     if (isUnfinished(state, node.id)) return node;
   }
 
-  return topologicalNodes(workflow).find(
-    (node) =>
-      isUnfinished(state, node.id) &&
-      (nodeState(state, node.id).status !== "pending" ||
-        node.needs.every(
-          (dependency) => nodeState(state, dependency).status === "completed",
-        )),
-  );
+  return nextExecutableNode(workflow, state);
 }
 
-/** completed / failed 视为已结束，其余（pending、running、waiting）都还需要处理。 */
+/** completed / failed / skipped 视为已结束。 */
 function isUnfinished(state: RunState, nodeId: string): boolean {
   const status = nodeState(state, nodeId).status;
-  return status !== "completed" && status !== "failed";
+  return status !== "completed" && status !== "failed" && status !== "skipped";
+}
+
+type NodeDisposition =
+  | { kind: "execute" }
+  | { kind: "wait" }
+  | { kind: "skip" };
+
+function ownScopeDisposition(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): NodeDisposition {
+  let unresolved = false;
+  for (const scope of branchScopes(workflow).get(node.id) ?? []) {
+    const decision = nodeState(state, scope.decision);
+    const selectedRoute = decision.route;
+    if (!selectedRoute) {
+      if (decision.status === "skipped") {
+        return { kind: "skip" };
+      }
+      unresolved = true;
+      continue;
+    }
+    if (selectedRoute !== scope.route) {
+      return { kind: "skip" };
+    }
+  }
+  return unresolved ? { kind: "wait" } : { kind: "execute" };
+}
+
+function dependencyDisposition(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): NodeDisposition {
+  const nodeScopes = branchScopes(workflow);
+  const convergenceDecisions = branchConvergenceDecisions(workflow, node.id);
+  const plainDependencies: string[] = [];
+  const branchGroups = new Map<string, Map<string, string[]>>();
+
+  for (const dependencyId of node.needs) {
+    const dependencyScopes = nodeScopes.get(dependencyId) ?? [];
+    let grouped = false;
+    for (const scope of dependencyScopes) {
+      if (!convergenceDecisions.has(scope.decision)) continue;
+      grouped = true;
+      const byRoute = branchGroups.get(scope.decision) ?? new Map<string, string[]>();
+      const dependencies = byRoute.get(scope.route) ?? [];
+      dependencies.push(dependencyId);
+      byRoute.set(scope.route, dependencies);
+      branchGroups.set(scope.decision, byRoute);
+    }
+    if (!grouped) plainDependencies.push(dependencyId);
+  }
+
+  for (const dependencyId of plainDependencies) {
+    const dependency = nodeState(state, dependencyId);
+    if (dependency.status === "completed") continue;
+    if (dependency.status === "skipped") {
+      return { kind: "skip" };
+    }
+    return { kind: "wait" };
+  }
+
+  for (const [decisionId, byRoute] of branchGroups) {
+    const decision = nodeState(state, decisionId);
+    if (decision.status === "skipped") {
+      return { kind: "skip" };
+    }
+    const selectedRoute = decision.route;
+    if (!selectedRoute) return { kind: "wait" };
+
+    const selectedDependencies = byRoute.get(selectedRoute) ?? [];
+    if (selectedDependencies.length === 0) {
+      return { kind: "skip" };
+    }
+    for (const dependencyId of selectedDependencies) {
+      const dependency = nodeState(state, dependencyId);
+      if (dependency.status === "completed") continue;
+      if (dependency.status === "skipped") {
+        throw new Error(
+          `Dependency "${dependencyId}" is skipped although "${decisionId}" selected route "${selectedRoute}"`,
+        );
+      }
+      return { kind: "wait" };
+    }
+
+    for (const [route, dependencies] of byRoute) {
+      if (route === selectedRoute) continue;
+      for (const dependencyId of dependencies) {
+        const dependency = nodeState(state, dependencyId);
+        if (dependency.status === "completed") {
+          throw new Error(
+            `Dependency "${dependencyId}" is completed although "${decisionId}" selected route "${selectedRoute}"`,
+          );
+        }
+        if (dependency.status !== "skipped") {
+          return { kind: "wait" };
+        }
+      }
+    }
+  }
+
+  return { kind: "execute" };
+}
+
+function nodeDisposition(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): NodeDisposition {
+  const scopeDisposition = ownScopeDisposition(workflow, state, node);
+  if (scopeDisposition.kind !== "execute") return scopeDisposition;
+  return dependencyDisposition(workflow, state, node);
+}
+
+function markNodeSkipped(state: RunState, nodeId: string): void {
+  const node = nodeState(state, nodeId);
+  node.status = "skipped";
+  node.outputs = {};
+  delete node.started_at;
+  delete node.finished_at;
+  delete node.question;
+  delete node.error;
+  delete node.route;
+}
+
+function sweepSkippedNodes(workflow: Workflow, state: RunState): void {
+  for (const node of topologicalNodes(workflow)) {
+    if (nodeState(state, node.id).status !== "pending") continue;
+    const disposition = nodeDisposition(workflow, state, node);
+    if (disposition.kind === "skip") {
+      markNodeSkipped(state, node.id);
+    }
+  }
+}
+
+/** 只选择可执行节点；分支跳过的状态传播由 sweepSkippedNodes 统一完成。 */
+function nextExecutableNode(
+  workflow: Workflow,
+  state: RunState,
+): WorkflowNode | undefined {
+  for (const node of topologicalNodes(workflow)) {
+    if (nodeState(state, node.id).status !== "pending") continue;
+    const disposition = nodeDisposition(workflow, state, node);
+    if (disposition.kind === "execute") return node;
+  }
+  return undefined;
+}
+
+function assertNodeCanRerun(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): void {
+  const scopeDisposition = ownScopeDisposition(workflow, state, node);
+  if (scopeDisposition.kind === "skip") {
+    throw new Error(
+      `Cannot rerun node "${node.id}" because it is outside the selected branch`,
+    );
+  }
+  const dependencies = dependencyDisposition(workflow, state, node);
+  if (dependencies.kind === "skip") {
+    throw new Error(
+      `Cannot rerun node "${node.id}" because its branch dependencies are not active`,
+    );
+  }
+  if (dependencies.kind === "wait") {
+    const unmetDependencies = node.needs.filter((dependencyId) => {
+      const status = nodeState(state, dependencyId).status;
+      return status !== "completed" && status !== "skipped";
+    });
+    throw new Error(
+      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmetDependencies.join(", ")}`,
+    );
+  }
 }
 
 /** 没有待执行节点时收尾：只要有任一节点失败，整个 run 记为 failed，否则 completed。 */
@@ -240,10 +411,11 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
 
-  const report = parseReport(options, nodeId);
+  const report = parseReport(options, node);
   guardAgainstStaleReport(state, nodeId, options);
 
   const completed = await completeNode({
+    workflow,
     node,
     report,
     state,
@@ -254,8 +426,8 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
 }
 
-/** 校验上报内容：waiting 必须带问题，failed 必须带失败说明。 */
-function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
+/** 校验上报内容，以及分支节点必须选择且只能选择一个已声明 route。 */
+function parseReport(options: AdvanceOptions, node: WorkflowNode): NodeReport {
   if (!(nodeReportStatuses as readonly string[]).includes(options.status)) {
     throw new Error(
       `Invalid report status "${options.status}"; use one of ${nodeReportStatuses.join(", ")}`,
@@ -263,20 +435,44 @@ function parseReport(options: AdvanceOptions, nodeId: string): NodeReport {
   }
 
   if (options.status === "completed") {
+    const route = options.route?.trim();
+    const routes = node.routes ?? {};
+    if (node.routes) {
+      if (!route) {
+        throw new Error(
+          `Node "${node.id}" must report a route; use one of ${Object.keys(routes).join(", ")}`,
+        );
+      }
+      if (!Object.hasOwn(routes, route)) {
+        throw new Error(
+          `Unknown route "${route}" for node "${node.id}"; use one of ${Object.keys(routes).join(", ")}`,
+        );
+      }
+      return { status: "completed", route };
+    }
+    if (route) {
+      throw new Error(`Node "${node.id}" does not declare routes`);
+    }
     return { status: "completed" };
+  }
+
+  if (options.route !== undefined) {
+    throw new Error(
+      `Node "${node.id}" cannot report a route with status "${options.status}"`,
+    );
   }
 
   if (options.status === "waiting") {
     const question = options.question?.trim() ?? "";
     if (question === "") {
-      throw new Error(`Node "${nodeId}" cannot report "waiting" without a question`);
+      throw new Error(`Node "${node.id}" cannot report "waiting" without a question`);
     }
     return { status: "waiting", question };
   }
 
   const error = options.error ?? "";
   if (error.trim() === "") {
-    throw new Error(`Node "${nodeId}" cannot report "failed" without an error`);
+    throw new Error(`Node "${node.id}" cannot report "failed" without an error`);
   }
   return { status: "failed", error };
 }
@@ -375,7 +571,7 @@ interface PrepareNextOptions {
 async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   const { workflow, state, runDir, workspaceRoot } = options;
 
-  const node = firstPendingNode(workflow, state);
+  const node = nextExecutableNode(workflow, state);
   if (!node) {
     state.status = "completed";
     delete state.current_node_id;
@@ -384,15 +580,6 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
   }
 
   return prepareNode({ workflow, node, state, runDir, workspaceRoot });
-}
-
-/** 按拓扑顺序找第一个状态为 pending 且所有依赖都 completed 的节点。 */
-function firstPendingNode(workflow: Workflow, state: RunState): WorkflowNode | undefined {
-  return topologicalNodes(workflow).find((node) => {
-    const current = nodeState(state, node.id);
-    if (current.status !== "pending") return false;
-    return node.needs.every((dependency) => nodeState(state, dependency).status === "completed");
-  });
 }
 
 interface PrepareOptions {
@@ -434,6 +621,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
     output_directory: outputDir,
     inputs,
     outputs: node.outputs,
+    routes: Object.keys(node.routes ?? {}),
   });
   await writeFile(
     contextPath,
@@ -449,6 +637,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
   delete current.finished_at;
   delete current.question;
   delete current.error;
+  delete current.route;
   state.revision += 1;
   await saveRunState(runDir, state);
 
@@ -464,6 +653,7 @@ async function prepareNode(options: PrepareOptions): Promise<EngineResult> {
 }
 
 interface CompleteOptions {
+  workflow: Workflow;
   node: WorkflowNode;
   report: NodeReport;
   state: RunState;
@@ -475,7 +665,7 @@ interface CompleteOptions {
  * 否则标记 completed 并交给上层继续调度。
  */
 async function completeNode(options: CompleteOptions): Promise<EngineResult | undefined> {
-  const { node, report, state, runDir } = options;
+  const { workflow, node, report, state, runDir } = options;
   const current = nodeState(state, node.id);
   const outputDir = path.join(runDir, "nodes", node.id, "output");
 
@@ -483,6 +673,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     current.status = "waiting";
     current.question = report.question;
     delete current.error;
+    delete current.route;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
@@ -505,6 +696,7 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
     current.status = "failed";
     current.finished_at = new Date().toISOString();
     delete current.question;
+    delete current.route;
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
@@ -525,7 +717,14 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
   current.finished_at = new Date().toISOString();
   delete current.question;
   delete current.error;
+  const selectedRoute = report.status === "completed" ? report.route : undefined;
+  if (selectedRoute) {
+    current.route = selectedRoute;
+  } else {
+    delete current.route;
+  }
   delete state.current_node_id;
+  sweepSkippedNodes(workflow, state);
   await saveRunState(runDir, state);
   return undefined;
 }

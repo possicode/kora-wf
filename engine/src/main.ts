@@ -59,6 +59,7 @@ export async function main(
     .option("--status <status>", `节点结果：${nodeReportStatuses.join(" | ")}`)
     .option("--error <text>", "status 为 failed 时的失败原因")
     .option("--question <text>", "status 为 waiting 时的问题")
+    .option("--route <id>", "status 为 completed 且节点声明 routes 时选择的业务分支")
     .option("--node <id>", "当前节点 id，必须与最近一次返回的一致")
     .option("--revision <n>", "当前轮次，来自最近一次 execute_node 或 request_input")
     .action(
@@ -68,6 +69,7 @@ export async function main(
           status?: string;
           error?: string;
           question?: string;
+          route?: string;
           node?: string;
           revision?: string;
         },
@@ -83,6 +85,7 @@ export async function main(
             status: advanceOptions.status,
             error: advanceOptions.error,
             question: advanceOptions.question,
+            route: advanceOptions.route,
             node: advanceOptions.node,
             revision: parseRevision(advanceOptions.revision),
           }),
