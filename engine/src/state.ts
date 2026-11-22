@@ -40,10 +40,10 @@ export function createRunState(
 
 export async function saveRunState(runDir: string, state: RunState): Promise<void> {
   await mkdir(runDir, { recursive: true });
-  const target = path.join(runDir, "run.json");
-  const temporary = `${target}.${process.pid}.tmp`;
+  const runFile = path.join(runDir, "run.json");
+  const temporary = `${runFile}.${process.pid}.tmp`;
   await writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-  await rename(temporary, target);
+  await rename(temporary, runFile);
 }
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;

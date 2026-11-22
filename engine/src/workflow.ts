@@ -6,10 +6,12 @@ import YAML from "yaml";
 import { z } from "zod";
 import {
   type NodeRunState,
+  type ParamSpec,
   type RunState,
   type Workflow,
   type WorkflowNode,
   type WorkflowSummary,
+  paramSpecSchema,
   runStateSchema,
   workflowSchema,
 } from "./types.js";
@@ -25,6 +27,7 @@ export function workflowDirectory(skillRoot: string): string {
 const workflowSummarySchema = z.object({
   id: z.string().regex(WORKFLOW_NAME),
   description: z.string().optional(),
+  params: z.record(z.string(), paramSpecSchema).default({}),
 });
 
 function sha256(value: string | Buffer): string {
@@ -50,6 +53,7 @@ export async function listWorkflows(skillRoot: string): Promise<WorkflowSummary[
       summaries.push({
         id: summary.id,
         ...(summary.description ? { description: summary.description } : {}),
+        params: structuredClone(summary.params),
       });
     } catch {
       // 跳过无法解析的文件，避免单个坏工作流阻断整个清单
@@ -167,8 +171,61 @@ function validateSkills(skillRoot: string, workflow: Workflow): void {
 
 export function resolveWorkflowParams(
   workflow: Workflow,
+  supplied: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  return structuredClone(workflow.params);
+  const params: Record<string, unknown> = {};
+  for (const [key, spec] of Object.entries(workflow.params)) {
+    if (Object.hasOwn(supplied, key)) {
+      params[key] = coerceParameterValue(key, supplied[key], spec);
+      continue;
+    }
+    if (Object.hasOwn(spec, "default")) {
+      params[key] = structuredClone(spec.default);
+      continue;
+    }
+    if (spec.required) {
+      throw new Error(`Missing required parameter: ${key}`);
+    }
+  }
+
+  for (const key of Object.keys(supplied)) {
+    if (!Object.hasOwn(workflow.params, key)) {
+      throw new Error(`Unknown parameter: ${key}`);
+    }
+  }
+  return params;
+}
+
+function coerceParameterValue(
+  key: string,
+  rawValue: unknown,
+  spec: ParamSpec,
+): unknown {
+  const hasDefault = Object.hasOwn(spec, "default");
+  const defaultValue = spec.default;
+  if (typeof rawValue !== "string" || typeof defaultValue === "string") {
+    return rawValue;
+  }
+
+  if (hasDefault && typeof defaultValue === "number") {
+    const value = Number(rawValue);
+    if (!Number.isFinite(value)) {
+      throw new Error(`Parameter "${key}" must be a number`);
+    }
+    return value;
+  }
+
+  if (hasDefault && typeof defaultValue === "boolean") {
+    if (rawValue === "true") return true;
+    if (rawValue === "false") return false;
+    throw new Error(`Parameter "${key}" must be true or false`);
+  }
+
+  try {
+    return YAML.parse(rawValue);
+  } catch {
+    throw new Error(`Parameter "${key}" must be valid YAML`);
+  }
 }
 
 export function resolveInputs(

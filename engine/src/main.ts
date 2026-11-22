@@ -33,13 +33,15 @@ export async function main(
     .command("start")
     .description("开一个新的 run，返回第一个待执行节点")
     .argument("<workflow>", "工作流名称，例如：webapp")
+    .option("--param <key=value>", "覆盖工作流参数默认值，可重复", collect, [])
     .allowExcessArguments(false)
-    .action(async (workflowName: string) => {
+    .action(async (workflowName: string, startOptions: { param: string[] }) => {
       exitCode = emit(
         await startRun({
           workspaceRoot,
           skillRoot,
           workflowName,
+          params: parseParams(startOptions.param),
         }),
       );
     });
@@ -116,6 +118,22 @@ export function printJson(value: unknown): void {
 
 function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
+}
+
+function parseParams(tokens: string[]): Record<string, unknown> {
+  const params = new Map<string, string>();
+  for (const token of tokens) {
+    const separator = token.indexOf("=");
+    if (separator <= 0) {
+      throw new Error(`Invalid parameter "${token}"; use key=value`);
+    }
+    const key = token.slice(0, separator);
+    if (params.has(key)) {
+      throw new Error(`Duplicate parameter: ${key}`);
+    }
+    params.set(key, token.slice(separator + 1));
+  }
+  return Object.fromEntries(params);
 }
 
 function parseRevision(value: string | undefined): number | undefined {

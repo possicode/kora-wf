@@ -117,6 +117,7 @@ describe("workflow engine", () => {
     });
     expect(final.action).toBe("report_success");
     if (final.action !== "report_success") throw new Error("Expected workflow success");
+    expect(final).not.toHaveProperty("project_dir");
     expect(Object.keys(final.outputs)).toEqual([
       "requirements.requirements",
       "requirements.fragments",
@@ -125,7 +126,6 @@ describe("workflow engine", () => {
       "build.build_report",
       "verify.verification",
     ]);
-    expect(final.target).toBe(path.join(root, "app"));
     for (const artifact of Object.values(final.outputs)) {
       expect(path.isAbsolute(artifact.path)).toBe(true);
     }
@@ -145,7 +145,7 @@ describe("workflow engine", () => {
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 
     try {
-      const exitCode = await main(["start", "test", "target=./app"], {
+      const exitCode = await main(["start", "test", "project_dir=./app"], {
         workspaceRoot: root,
         skillRoot: workflowSkillRoot(root),
       });
@@ -163,7 +163,7 @@ describe("workflow engine", () => {
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     const context = await readFile(first.context_path, "utf8");
-    expect(context).toContain("target: ./app");
+    expect(context).toContain("project_dir: ./app");
 
     const runState = JSON.parse(
       await readFile(
@@ -171,7 +171,142 @@ describe("workflow engine", () => {
         "utf8",
       ),
     ) as { params: Record<string, unknown> };
-    expect(runState.params).toEqual({ target: "./app" });
+    expect(runState.params).toEqual({ project_dir: "./app" });
+  });
+
+  it("overrides workflow parameter defaults through start options", async () => {
+    const root = await createFixture();
+    const first = await startRun({
+      workspaceRoot: root,
+      skillRoot: workflowSkillRoot(root),
+      workflowName: "test",
+      params: { project_dir: "./custom-app" },
+    });
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+
+    const context = await readFile(first.context_path, "utf8");
+    expect(context).toContain("project_dir: ./custom-app");
+
+    const runState = JSON.parse(
+      await readFile(
+        path.join(root, ".workflow", "runs", first.run_id, "run.json"),
+        "utf8",
+      ),
+    ) as { params: Record<string, unknown> };
+    expect(runState.params).toEqual({ project_dir: "./custom-app" });
+  });
+
+  it("accepts parameter overrides through the start command", async () => {
+    const root = await createFixture();
+    let stdout = "";
+    const stdoutSpy = vi
+      .spyOn(process.stdout, "write")
+      .mockImplementation((chunk) => {
+        stdout += String(chunk);
+        return true;
+      });
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    try {
+      const exitCode = await main(
+        ["start", "test", "--param", "project_dir=./cli-app"],
+        {
+          workspaceRoot: root,
+          skillRoot: workflowSkillRoot(root),
+        },
+      );
+      expect(exitCode).toBe(0);
+
+      const first = JSON.parse(stdout) as { action: string; context_path: string };
+      expect(first.action).toBe("execute_node");
+      expect(await readFile(first.context_path, "utf8")).toContain(
+        "project_dir: ./cli-app",
+      );
+    } finally {
+      stdoutSpy.mockRestore();
+      stderr.mockRestore();
+    }
+  });
+
+  it("rejects parameter names not declared by the workflow", async () => {
+    const root = await createFixture();
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "test",
+        params: { unknown: "value" },
+      }),
+    ).rejects.toThrow("Unknown parameter: unknown");
+    expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+  });
+
+  it("requires parameters declared without defaults", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "required"),
+      [
+        "id: required",
+        "params:",
+        "  project:",
+        "    required: true",
+        "    description: Project name",
+        "nodes:",
+        "  - id: requirements",
+        "    skill: webapp-requirements",
+        "    inputs:",
+        "      project: ${params.project}",
+        "    outputs: {}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "required",
+      }),
+    ).rejects.toThrow("Missing required parameter: project");
+    expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+
+    const first = await startRun({
+      workspaceRoot: root,
+      skillRoot: workflowSkillRoot(root),
+      workflowName: "required",
+      params: { project: "alpha" },
+    });
+    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    expect(await readFile(first.context_path, "utf8")).toContain("project: alpha");
+  });
+
+  it("rejects parameters that declare both default and required", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "invalid-param"),
+      [
+        "id: invalid-param",
+        "params:",
+        "  project:",
+        "    default: alpha",
+        "    required: true",
+        "nodes:",
+        "  - id: requirements",
+        "    skill: webapp-requirements",
+        "    outputs: {}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "invalid-param",
+      }),
+    ).rejects.toThrow("Parameter cannot declare both default and required");
   });
 
   it("keeps only the latest report in current", async () => {
@@ -339,6 +474,7 @@ describe("workflow engine", () => {
 
     expect(final.action).toBe("report_failure");
     if (final.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(final).not.toHaveProperty("project_dir");
     expect(final.outputs["verify.verification"]).toBeDefined();
     expect(final.outputs["verify.verification"]?.path).toBe(
       path.join(
@@ -352,8 +488,6 @@ describe("workflow engine", () => {
         "verification.md",
       ),
     );
-    expect(final.target).toBe(path.join(root, "app"));
-
     const failedState = JSON.parse(
       await readFile(path.join(root, ".workflow", "runs", first.run_id, "run.json"), "utf8"),
     ) as {
@@ -807,6 +941,13 @@ describe("workflow engine", () => {
     const listed = await chooseWorkflow(workflowSkillRoot(root));
     if (listed.action !== "choose_workflow") throw new Error("Expected a workflow list");
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
+    expect(listed.workflows.find((workflow) => workflow.id === "test")?.params).toEqual({
+      project_dir: {
+        default: "./app",
+        description: "WebApp project directory",
+      },
+    });
+    expect(listed.workflows.find((workflow) => workflow.id === "broken")?.params).toEqual({});
   });
 
   it("uses user-level resources while keeping run state in the workspace", async () => {
@@ -953,12 +1094,14 @@ async function createFixture(): Promise<string> {
     workflowFilePath(root, "test"),
     `id: test
 params:
-  target: ./app
+  project_dir:
+    default: ./app
+    description: WebApp project directory
 nodes:
   - id: requirements
     skill: webapp-requirements
     inputs:
-      target: \${params.target}
+      project_dir: \${params.project_dir}
     outputs:
       requirements:
         path: requirements.md

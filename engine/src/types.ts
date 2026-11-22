@@ -7,6 +7,23 @@ export const outputSpecSchema = z.object({
   type: z.enum(["file", "directory"]).default("file"),
 });
 
+/** 工作流参数声明：default 与 required 二选一，description 仅用于外部发现。 */
+export const paramSpecSchema = z
+  .object({
+    default: z.unknown().optional(),
+    required: z.boolean().optional(),
+    description: z.string().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (Object.hasOwn(value, "default") && value.required === true) {
+      context.addIssue({
+        code: "custom",
+        message: "Parameter cannot declare both default and required",
+      });
+    }
+  });
+
 /** Workflow YAML 中的节点定义，描述节点使用的技能、依赖、输入输出和展示名称。 */
 export const nodeDefinitionSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
@@ -17,11 +34,11 @@ export const nodeDefinitionSchema = z.object({
   outputs: z.record(z.string(), outputSpecSchema),
 });
 
-/** Workflow YAML 的根结构；params 是工作流内置的静态参数值。 */
+/** Workflow YAML 的根结构；params 声明工作流级参数契约。 */
 export const workflowSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: z.string().optional(),
-  params: z.record(z.string(), z.unknown()).default({}),
+  params: z.record(z.string(), paramSpecSchema).default({}),
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 
@@ -110,6 +127,8 @@ export type Workflow = z.infer<typeof workflowSchema>;
 export type WorkflowNode = z.infer<typeof nodeDefinitionSchema>;
 /** 单个节点产物的路径和类型配置。 */
 export type OutputSpec = z.infer<typeof outputSpecSchema>;
+/** 单个工作流参数的声明。 */
+export type ParamSpec = z.infer<typeof paramSpecSchema>;
 /** Agent 向 Engine 提交的节点汇报。 */
 export type NodeReport = z.infer<typeof nodeReportSchema>;
 /** 写入 context.yaml 的节点执行上下文。 */
@@ -121,10 +140,11 @@ export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 /** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
 
-/** 工作流选择列表中的轻量摘要，不包含节点和参数等完整定义。 */
+/** 工作流选择列表中的轻量摘要，包含可供 start 使用和覆盖的参数定义。 */
 export interface WorkflowSummary {
   id: string;
   description?: string;
+  params: Record<string, ParamSpec>;
 }
 
 /** Engine 命令的判别联合返回值，Agent 根据 action 决定下一步操作。 */
@@ -157,7 +177,6 @@ export type EngineResult =
   | {
       action: "report_success";
       run_id: string;
-      target?: string;
       outputs: Record<string, ArtifactState>;
     }
   | {
@@ -165,6 +184,5 @@ export type EngineResult =
       run_id: string;
       node_id?: string;
       error: string;
-      target?: string;
       outputs: Record<string, ArtifactState>;
     };

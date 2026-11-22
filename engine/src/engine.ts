@@ -41,6 +41,7 @@ export interface StartOptions {
   workspaceRoot: string;
   skillRoot: string;
   workflowName: string;
+  params?: Record<string, unknown>;
 }
 
 export interface RunOptions {
@@ -79,7 +80,7 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
     options.skillRoot,
     options.workflowName,
   );
-  const params = resolveWorkflowParams(workflow);
+  const params = resolveWorkflowParams(workflow, options.params);
   const state = createRunState(workflow, digest, params);
   const runDir = runDirectory(options.workspaceRoot, state.run_id);
 
@@ -97,7 +98,7 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
   if (state.status === "completed" || state.status === "failed") {
-    return finalResult(state, options.workspaceRoot);
+    return finalResult(state);
   }
 
   // 节点在等待用户输入时没有新状态可推进，原样重放同一批问题（revision 不变）。
@@ -106,7 +107,7 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
   }
 
   const node = nodeToExecute(workflow, state);
-  if (!node) return settleTerminal(workflow, state, runDir, options.workspaceRoot);
+  if (!node) return settleTerminal(workflow, state, runDir);
 
   // 返回 execute_node 之前先核对历史产物，防止被手工删改后把失效路径交给下游节点。
   await assertRecordedArtifacts(state);
@@ -153,7 +154,6 @@ async function settleTerminal(
   workflow: Workflow,
   state: RunState,
   runDir: string,
-  workspaceRoot: string,
 ): Promise<EngineResult> {
   const hasFailed = workflow.nodes.some(
     (node) => nodeState(state, node.id).status === "failed",
@@ -161,7 +161,7 @@ async function settleTerminal(
   state.status = hasFailed ? "failed" : "completed";
   delete state.current;
   await saveRunState(runDir, state);
-  return finalResult(state, workspaceRoot);
+  return finalResult(state);
 }
 
 /**
@@ -172,7 +172,7 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   const { workflow, state, runDir } = await loadRun(options);
 
   if (state.status === "completed" || state.status === "failed") {
-    return finalResult(state, options.workspaceRoot);
+    return finalResult(state);
   }
 
   const nodeId = state.current?.node;
@@ -190,7 +190,6 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
     report,
     state,
     runDir,
-    workspaceRoot: options.workspaceRoot,
   });
   if (completed) return completed;
 
@@ -315,7 +314,7 @@ async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
     state.status = "completed";
     delete state.current;
     await saveRunState(runDir, state);
-    return finalResult(state, workspaceRoot);
+    return finalResult(state);
   }
 
   return prepareNode({ workflow, node, state, runDir, workspaceRoot });
@@ -400,7 +399,6 @@ interface CompleteOptions {
   report: NodeReport;
   state: RunState;
   runDir: string;
-  workspaceRoot: string;
 }
 
 /**
@@ -408,7 +406,7 @@ interface CompleteOptions {
  * 否则标记 completed 并交给上层继续调度。
  */
 async function completeNode(options: CompleteOptions): Promise<EngineResult | undefined> {
-  const { node, report, state, runDir, workspaceRoot } = options;
+  const { node, report, state, runDir } = options;
   const current = nodeState(state, node.id);
   const outputDir = path.join(runDir, "nodes", node.id, "output");
 
@@ -448,7 +446,6 @@ async function completeNode(options: CompleteOptions): Promise<EngineResult | un
       run_id: state.run_id,
       node_id: node.id,
       error: failure,
-      ...workflowTarget(state, workspaceRoot),
       outputs: aggregateOutputs(state),
     };
   }
@@ -495,19 +492,8 @@ function replayWaiting(
   return waitingResult(state, node, runDir);
 }
 
-/** 解析工作流目标目录；target 由 YAML 提供，相对路径按 workspace root 解析。 */
-function workflowTarget(
-  state: RunState,
-  workspaceRoot: string,
-): { target?: string } {
-  const target = state.params.target;
-  return typeof target === "string"
-    ? { target: path.resolve(workspaceRoot, target) }
-    : {};
-}
-
 /** 把 run 的最终状态转成对外结果：失败时带上出错节点和错误信息，成功时汇总全部产物。 */
-function finalResult(state: RunState, workspaceRoot: string): EngineResult {
+function finalResult(state: RunState): EngineResult {
   if (state.status === "failed") {
     const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
     return {
@@ -515,7 +501,6 @@ function finalResult(state: RunState, workspaceRoot: string): EngineResult {
       run_id: state.run_id,
       ...(failed ? { node_id: failed[0] } : {}),
       error: failed?.[1].error ?? "Workflow failed",
-      ...workflowTarget(state, workspaceRoot),
       outputs: aggregateOutputs(state),
     };
   }
@@ -523,7 +508,6 @@ function finalResult(state: RunState, workspaceRoot: string): EngineResult {
   return {
     action: "report_success",
     run_id: state.run_id,
-    ...workflowTarget(state, workspaceRoot),
     outputs: aggregateOutputs(state),
   };
 }

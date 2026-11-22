@@ -2,14 +2,16 @@ id: webapp
 description: 从碎片需求开始，确认方案并构建和验收一个 0-1 WebApp
 
 params:
-  target: ./app
+  project_dir:
+    default: ./app
+    description: WebApp 项目根目录
 
 nodes:
   - id: requirements
     name: 收集和固化需求
     skill: webapp-requirements
     inputs:
-      target: ${params.target}
+      project_dir: ${params.project_dir}
     outputs:
       requirements:
         path: requirements.md
@@ -28,7 +30,7 @@ nodes:
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       fragments: ${nodes.requirements.outputs.fragments}
-      target: ${params.target}
+      project_dir: ${params.project_dir}
     outputs:
       solution:
         path: solution.md
@@ -41,7 +43,7 @@ nodes:
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
-      target: ${params.target}
+      project_dir: ${params.project_dir}
     outputs:
       build_report:
         path: build-report.md
@@ -55,7 +57,7 @@ nodes:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
       build_report: ${nodes.build.outputs.build_report}
-      target: ${params.target}
+      project_dir: ${params.project_dir}
     outputs:
       verification:
         path: verification.md

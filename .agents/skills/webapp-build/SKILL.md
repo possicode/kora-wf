@@ -14,11 +14,11 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 
 - `requirements`：已确认需求，定义实现和验收范围。
 - `solution`：已确认方案，定义页面、接口、数据和验收标准。
-- `target`：WebApp 目标项目目录；相对路径以当前项目根目录为基准。
+- `project_dir`：WebApp 项目根目录；相对路径以当前项目根目录为基准。
 
 ### 输出
 
-- `build_report`（`build-report.md`，file）：命令、结果、已实现功能和遗留限制。
+- `build_report`（`build-report.md`，file）：目标目录、命令、结果、已实现功能和遗留限制。
 
 ## 固定技术栈
 
@@ -27,7 +27,7 @@ description: 根据已确认的需求和方案，使用固定的 React、Rsbuild
 公共工具链：
 
 - Node.js 22.22.3，pnpm 9.15.9；
-- 需要前端时放在 `<target>/web`，需要后端时放在 `<target>/server`，端范围以方案为准。
+- 需要前端时放在 `<project_dir>/web`，需要后端时放在 `<project_dir>/server`，端范围以方案为准。
 
 前端：
 
@@ -61,14 +61,14 @@ API 响应统一使用 `{ code, message, data }`，后端默认端口 3001，不
 
 ## 构建
 
-按方案确定的端范围实现：需要前端时写入 `<target>/web`，需要后端时写入 `<target>/server`。
+按方案确定的端范围实现：需要前端时写入 `<project_dir>/web`，需要后端时写入 `<project_dir>/server`。
 不得补造方案未包含的端。新项目必须创建完整可运行的应用，不能只生成占位页面。根据验收
 标准实现真实的空数据、加载、错误和响应式状态。目标目录已有内容时，保留无关文件。
 
 不得添加方案之外的功能。不得覆盖与固定技术栈不兼容的非空项目，应直接返回失败。
 
 执行所实现端可用的安装、lint、类型检查、测试和生产构建命令，并修复范围内的错误。写入
-`build-report.md`，记录执行过的命令、结果、已实现路由/功能和遗留限制。
+`build-report.md`，记录目标目录、执行过的命令、结果、已实现路由/功能和遗留限制。
 
 ## 节点结果判定
 

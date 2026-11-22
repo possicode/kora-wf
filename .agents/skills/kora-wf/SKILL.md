@@ -20,8 +20,9 @@ description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回�
 # 列工作流
 node "<kora-wf-skill-dir>/scripts/run.mjs" choose
 
-# 开工，workflow-name 来自用户选择
-node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name>
+# 开工，workflow-name 来自用户选择；参数可重复，未传时使用工作流默认值
+node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name> \
+  [--param key=value]...
 
 # 继续 run
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
@@ -57,6 +58,9 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 ### `choose_workflow`
 
 用 AskUserQuestion 让用户从 `workflows` 中选择，然后 `start`。
+每个工作流会返回 `params` 定义，其中 `default` 是默认值，`required: true` 表示外部必须传入，
+`description` 是参数用途。用户已明确给出对应值时，通过 `--param key=value` 传入；`required`
+参数缺失时必须先询问，其他参数直接使用默认值，不要为了展示默认参数额外提问。
 
 ### `execute_node`
 
