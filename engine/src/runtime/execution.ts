@@ -21,6 +21,7 @@ import {
   nextExecutableNode,
   sweepSkippedNodes,
 } from "./scheduling.js";
+import { commitTransition } from "./transition.js";
 
 interface PrepareNextOptions {
   workspaceRoot: string;
@@ -35,9 +36,7 @@ export async function prepareNext(options: PrepareNextOptions): Promise<EngineRe
 
   const node = nextExecutableNode(workflow, state);
   if (!node) {
-    state.status = "completed";
-    delete state.current_node_id;
-    await saveRunState(runDir, state);
+    await commitTransition(runDir, state, { status: "completed" });
     return finalResult(state);
   }
 
@@ -91,8 +90,6 @@ export async function prepareNode(options: PrepareOptions): Promise<EngineResult
     "utf8",
   );
 
-  state.status = "running";
-  state.current_node_id = node.id;
   current.status = "running";
   current.attempt += 1;
   current.started_at = new Date().toISOString();
@@ -100,8 +97,11 @@ export async function prepareNode(options: PrepareOptions): Promise<EngineResult
   delete current.question;
   delete current.error;
   delete current.branch;
-  state.revision += 1;
-  await saveRunState(runDir, state);
+  await commitTransition(runDir, state, {
+    status: "running",
+    currentNodeId: node.id,
+    bumpRevision: true,
+  });
 
   return {
     action: "execute_node",
@@ -141,9 +141,11 @@ export async function completeNode(
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
-    state.status = "waiting";
-    state.revision += 1;
-    await saveRunState(runDir, state);
+    await commitTransition(runDir, state, {
+      status: "waiting",
+      currentNodeId: node.id,
+      bumpRevision: true,
+    });
     return waitingResult(state, node, runDir);
   }
 
@@ -165,9 +167,7 @@ export async function completeNode(
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
-    state.status = "failed";
-    delete state.current_node_id;
-    await saveRunState(runDir, state);
+    await commitTransition(runDir, state, { status: "failed" });
     return {
       action: "report_failure",
       run_id: state.run_id,
@@ -187,8 +187,9 @@ export async function completeNode(
   } else {
     delete current.branch;
   }
-  delete state.current_node_id;
   sweepSkippedNodes(workflow, state);
+  // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
+  // prepareNext 覆盖 current_node_id 完成，这里不置空。
   await saveRunState(runDir, state);
   return undefined;
 }
@@ -202,9 +203,9 @@ export async function settleTerminal(
   const hasFailed = workflow.nodes.some(
     (node) => nodeState(state, node.id).status === "failed",
   );
-  state.status = hasFailed ? "failed" : "completed";
-  delete state.current_node_id;
-  await saveRunState(runDir, state);
+  await commitTransition(runDir, state, {
+    status: hasFailed ? "failed" : "completed",
+  });
   return finalResult(state);
 }
 

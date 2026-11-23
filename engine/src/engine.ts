@@ -161,9 +161,7 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
     });
   }
 
-  state.status = "running";
-  delete state.current_node_id;
-
+  // 交接由 prepareNode 一次写入（status / current_node_id / revision），此处不预置空值。
   return prepareNode({
     workflow,
     node,
@@ -189,6 +187,15 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   if (!nodeId) throw new Error(`Run "${state.run_id}" has no node in progress`);
   const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
   if (!node) throw new Error(`Unknown node: ${nodeId}`);
+
+  // current_node_id 只在交接瞬间可能短暂指向已完成的节点（节点结果已落盘、下一个还没接上），
+  // 这类回执属于重复上报，交由 continue 继续推进。
+  const nodeStatus = nodeState(state, nodeId).status;
+  if (nodeStatus !== "running" && nodeStatus !== "waiting") {
+    throw new Error(
+      `Run "${state.run_id}" has no node in progress: "${nodeId}" is already ${nodeStatus}`,
+    );
+  }
 
   const report = parseReport(options, node);
   guardAgainstStaleReport(state, nodeId, options);
