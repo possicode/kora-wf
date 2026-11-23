@@ -28,7 +28,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name> \
 # 继续 run
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 
-# 从指定节点重跑；同时清除该节点及全部下游节点的产物
+# 从指定节点重跑；保留上游结果，清除该节点及全部下游节点的产物和状态
 node "<kora-wf-skill-dir>/scripts/run.mjs" rerun <run-id> --node <node-id>
 
 # 提交当前节点结果并推进
@@ -101,12 +101,6 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 ### `report_failure`
 
 报告失败节点（若有 `node_id`）和原因 `error`，不要静默重试或切换工作流。
-
-### 重跑节点
-
-只有用户明确指定要重跑的节点时才调用 `rerun <run-id> --node <node-id>`。用户只要求重跑但未指定节点时，
-先询问从哪个节点开始。重跑会保留上游结果，并清除目标节点及全部传递下游节点的产物和状态；
-不要自行猜测节点，也不要把它用于普通续跑。
 
 ## 命令报错
 
