@@ -154,7 +154,7 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
     delete current.finished_at;
     delete current.question;
     delete current.error;
-    delete current.route;
+    delete current.branch;
     await rm(path.join(runDir, "nodes", candidate.id), {
       recursive: true,
       force: true,

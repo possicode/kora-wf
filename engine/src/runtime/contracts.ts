@@ -17,7 +17,7 @@ export interface AdvanceOptions extends RunOptions {
   question?: string | undefined;
   node?: string | undefined;
   revision?: number | undefined;
-  route?: string | undefined;
+  branch?: string | undefined;
 }
 
 export interface RerunOptions extends RunOptions {

@@ -23,8 +23,9 @@ frontmatter `name` 与 workflow YAML 中该节点的 `skill` 必须完全一致�
 ## 执行要求
 
 必须填写业务规则、检查步骤、禁止事项和完成边界。只处理本节点职责，不执行其他节点的工作。
-如果 workflow YAML 为节点声明了 `routes`，说明每种业务结果何时完成、产物如何表示，以及
-完成时应选择哪个 `context.yaml` route；不要在节点技能中声明 route 的目标节点。
+如果 workflow YAML 为节点声明了 `branch`，说明每种业务结果何时完成、产物如何表示，以及
+完成时应选择 `context.yaml` 的 `branches` 中的哪个分支键；不要在节点技能中声明分支键的目标节点。
+数据依赖无需声明，节点只消费 `context.yaml` 的 `inputs` 已解析好的产物。
 
 ## 交互
 

@@ -2,7 +2,7 @@ import path from "node:path";
 import { z } from "zod";
 
 const NODE_ID = /^[a-z][a-z0-9_-]*$/;
-const ROUTE_ID = /^[a-z][a-z0-9_-]*$/;
+const BRANCH_KEY = /^[a-z][a-z0-9_-]*$/;
 
 /** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
 export const outputSpecSchema = z.object({
@@ -27,23 +27,35 @@ export const paramSpecSchema = z
     }
   });
 
-/** XOR 分支声明：业务 route 名称映射到该分支的入口节点。 */
-const routeMapSchema = z
-  .record(z.string().regex(ROUTE_ID), z.string().regex(NODE_ID))
-  .refine((value) => Object.keys(value).length > 0, {
-    message: "Node routes cannot be empty",
+/** XOR 分支出边：分支键映射到该分支的入口节点，运行时择一执行，至少两条。 */
+const branchMapSchema = z
+  .record(z.string().regex(BRANCH_KEY), z.string().regex(NODE_ID))
+  .refine((value) => Object.keys(value).length >= 2, {
+    message: "Node branch must declare at least two targets",
   });
 
-/** Workflow YAML 中的节点定义，描述节点使用的技能、依赖、输入输出和展示名称。 */
-export const nodeDefinitionSchema = z.strictObject({
-  id: z.string().regex(NODE_ID),
-  name: z.string().optional(),
-  skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
-  needs: z.array(z.string()).default([]),
-  routes: routeMapSchema.optional(),
-  inputs: z.record(z.string(), z.unknown()).default({}),
-  outputs: z.record(z.string(), outputSpecSchema),
-});
+/**
+ * Workflow YAML 中的节点定义。出边用互斥的 next（单继）或 branch（XOR 分叉）声明，
+ * 都不写即终点节点；数据依赖不再声明，由 inputs 的 ${nodes.*} 引用自动推导。
+ */
+export const nodeDefinitionSchema = z
+  .strictObject({
+    id: z.string().regex(NODE_ID),
+    name: z.string().optional(),
+    skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
+    next: z.string().regex(NODE_ID).optional(),
+    branch: branchMapSchema.optional(),
+    inputs: z.record(z.string(), z.unknown()).default({}),
+    outputs: z.record(z.string(), outputSpecSchema),
+  })
+  .superRefine((node, context) => {
+    if (node.next !== undefined && node.branch !== undefined) {
+      context.addIssue({
+        code: "custom",
+        message: `Node "${node.id}" must declare at most one of next / branch`,
+      });
+    }
+  });
 
 /** Workflow YAML 的根结构；params 声明工作流级参数契约。 */
 export const workflowSchema = z.strictObject({
@@ -77,7 +89,7 @@ export const engineActions = [
 export const nodeReportSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("completed"),
-    route: z.string().min(1).optional(),
+    branch: z.string().min(1).optional(),
   }),
   z.object({
     status: z.literal("waiting"),
@@ -103,7 +115,7 @@ export const nodeContextSchema = z.object({
   output_directory: z.string(),
   inputs: z.record(z.string(), z.unknown()),
   outputs: z.record(z.string(), outputSpecSchema),
-  routes: z.array(z.string()),
+  branches: z.array(z.string()),
 });
 
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
@@ -121,7 +133,7 @@ export const nodeRunStateSchema = z.object({
   outputs: z.record(z.string(), artifactStateSchema),
   question: z.string().optional(),
   error: z.string().optional(),
-  route: z.string().optional(),
+  branch: z.string().optional(),
 });
 
 /** run.json 的完整运行状态，用于恢复调度、校验产物和拒绝过期汇报。 */
@@ -154,11 +166,6 @@ export type ArtifactState = z.infer<typeof artifactStateSchema>;
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 /** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
-/** 静态分支归属：节点属于哪个分支源节点的哪条 route。 */
-export interface BranchScope {
-  decision: string;
-  route: string;
-}
 
 /** 工作流选择列表中的轻量摘要，包含可供 start 使用和覆盖的参数定义。 */
 export interface WorkflowSummary {

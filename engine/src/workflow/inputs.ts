@@ -1,5 +1,33 @@
 import type { RunState } from "../types.js";
 
+/** 匹配 inputs 模板中的 ${nodes.<id>.outputs.<name>} 引用，捕获被依赖的节点 id。 */
+const NODE_OUTPUT_REFERENCE = /\$\{\s*nodes\.([a-z][a-z0-9_-]*)\.outputs\.[a-z][a-z0-9_-]*\s*\}/g;
+
+/**
+ * 从 inputs 推导数据依赖：收集所有 ${nodes.<id>.outputs.<name>} 引用到的节点 id。
+ * 数据依赖不再声明，这是加载期支配校验与运行时产物解析的唯一来源。
+ */
+export function dataDependencies(inputs: Record<string, unknown>): Set<string> {
+  const dependencies = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") {
+      for (const match of value.matchAll(NODE_OUTPUT_REFERENCE)) {
+        if (match[1]) dependencies.add(match[1]);
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const item of Object.values(value)) visit(item);
+    }
+  };
+  visit(inputs);
+  return dependencies;
+}
+
 export function resolveInputs(
   inputs: Record<string, unknown>,
   state: RunState,

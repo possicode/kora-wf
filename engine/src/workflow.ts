@@ -9,11 +9,11 @@ export {
   workflowDirectory,
 } from "./workflow/definition.js";
 export {
-  branchConvergenceDecisions,
-  branchScopes,
   downstreamNodes,
+  incomingEdges,
+  successorEdges,
   topologicalNodes,
 } from "./workflow/graph.js";
-export { resolveInputs } from "./workflow/inputs.js";
+export { dataDependencies, resolveInputs } from "./workflow/inputs.js";
 export { resolveWorkflowParams } from "./workflow/params.js";
 export { loadRunState, nodeState } from "./state.js";

@@ -17,6 +17,7 @@ import {
   nodeReportStatuses,
   type RunState,
 } from "../src/types.js";
+import { resolveInputs } from "../src/workflow/inputs.js";
 
 const temporaryRoots: string[] = [];
 
@@ -35,7 +36,7 @@ interface ReportInput {
   status: string;
   error?: string;
   question?: string;
-  route?: string;
+  branch?: string;
 }
 
 describe("workflow engine", () => {
@@ -143,26 +144,26 @@ describe("workflow engine", () => {
     expect(runState.status).toBe("completed");
   });
 
-  it("executes one route, skips the sibling subgraph, and resolves skipped inputs", async () => {
+  it("executes one branch, skips the sibling subgraph, and reaches the join", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
     expect(first.action).toBe("execute_node");
     if (first.action !== "execute_node") throw new Error("Expected the start node");
     expect(first.node_id).toBe("start");
 
-    const decisionReady = await act(root, first.run_id, "start", {}, {
+    const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
     expect(decisionReady.action).toBe("execute_node");
     if (decisionReady.action !== "execute_node") throw new Error("Expected the decision node");
     expect(decisionReady.node_id).toBe("decide");
     expect(await readFile(decisionReady.context_path, "utf8")).toContain(
-      "routes:\n  - approved\n  - revise",
+      "branches:\n  - approved\n  - revise",
     );
 
     const leftReady = await act(root, first.run_id, "decide", {}, {
       status: "completed",
-      route: "approved",
+      branch: "approved",
     });
     expect(leftReady.action).toBe("execute_node");
     if (leftReady.action !== "execute_node") throw new Error("Expected the approved branch");
@@ -171,7 +172,7 @@ describe("workflow engine", () => {
     const branchState = await readRunState(root, first.run_id);
     expect(branchState.nodes.decide).toMatchObject({
       status: "completed",
-      route: "approved",
+      branch: "approved",
     });
     expect(branchState.nodes.right?.status).toBe("skipped");
     expect(branchState.nodes.right_leaf?.status).toBe("skipped");
@@ -194,10 +195,10 @@ describe("workflow engine", () => {
     if (mergeReady.action !== "execute_node") throw new Error("Expected the merge node");
     expect(mergeReady.node_id).toBe("merge");
 
+    // merge 是 XOR-join：只引用支配它的 start 产物（恒定可用），不硬依赖任一分支产物。
     const mergeContext = await readFile(mergeReady.context_path, "utf8");
-    expect(mergeContext).toContain("approved_report:");
-    expect(mergeContext).toContain("report.md");
-    expect(mergeContext).toContain("revised_report: null");
+    expect(mergeContext).toContain("seed:");
+    expect(mergeContext).toContain("seed.md");
 
     const finalReady = await act(root, first.run_id, "merge", {}, {
       status: "completed",
@@ -209,14 +210,41 @@ describe("workflow engine", () => {
     const final = await act(root, first.run_id, "final", {}, { status: "completed" });
     expect(final.action).toBe("report_success");
     if (final.action !== "report_success") throw new Error("Expected success");
-    expect(Object.keys(final.outputs)).toEqual(["left_leaf.report"]);
+    expect(Object.keys(final.outputs)).toEqual(["start.seed", "left_leaf.report"]);
   });
 
-  it("validates route selection on branch nodes", async () => {
+  it("resolves a skipped node reference to null and rejects embedding it in a string", () => {
+    const state = {
+      params: {},
+      nodes: {
+        approved: {
+          status: "completed",
+          outputs: { report: { path: "/abs/report.md", type: "file" } },
+        },
+        revised: { status: "skipped", outputs: {} },
+      },
+    } as unknown as RunState;
+
+    expect(
+      resolveInputs(
+        {
+          approved_report: "${nodes.approved.outputs.report}",
+          revised_report: "${nodes.revised.outputs.report}",
+        },
+        state,
+      ),
+    ).toEqual({ approved_report: "/abs/report.md", revised_report: null });
+
+    expect(() =>
+      resolveInputs({ mixed: "see ${nodes.revised.outputs.report}" }, state),
+    ).toThrow("Cannot embed output from a skipped node");
+  });
+
+  it("validates branch selection on branch nodes", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
     if (first.action !== "execute_node") throw new Error("Expected the start node");
-    const decisionReady = await act(root, first.run_id, "start", {}, {
+    const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
     if (decisionReady.action !== "execute_node") {
@@ -225,24 +253,24 @@ describe("workflow engine", () => {
 
     await expect(
       act(root, first.run_id, "decide", {}, { status: "completed" }),
-    ).rejects.toThrow("must report a route");
+    ).rejects.toThrow("must report a branch");
     await expect(
       act(root, first.run_id, "decide", {}, {
         status: "completed",
-        route: "missing",
+        branch: "missing",
       }),
-    ).rejects.toThrow('Unknown route "missing"');
+    ).rejects.toThrow('Unknown branch "missing"');
     await expect(
       act(root, first.run_id, "decide", {}, {
         status: "waiting",
-        question: "Choose a route",
-        route: "approved",
+        question: "Choose a branch",
+        branch: "approved",
       }),
-    ).rejects.toThrow('cannot report a route with status "waiting"');
+    ).rejects.toThrow('cannot report a branch with status "waiting"');
 
     const leftReady = await act(root, first.run_id, "decide", {}, {
       status: "completed",
-      route: "approved",
+      branch: "approved",
     });
     expect(leftReady.action).toBe("execute_node");
     if (leftReady.action !== "execute_node") throw new Error("Expected the left node");
@@ -250,16 +278,16 @@ describe("workflow engine", () => {
     await expect(
       act(root, first.run_id, "left", {}, {
         status: "completed",
-        route: "approved",
+        branch: "approved",
       }),
-    ).rejects.toThrow("does not declare routes");
+    ).rejects.toThrow("does not declare branches");
   });
 
-  it("selects a route through the CLI", async () => {
+  it("selects a branch through the CLI", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
     if (first.action !== "execute_node") throw new Error("Expected the start node");
-    const decisionReady = await act(root, first.run_id, "start", {}, {
+    const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
     if (decisionReady.action !== "execute_node") {
@@ -285,7 +313,7 @@ describe("workflow engine", () => {
           String(await readRevision(root, first.run_id)),
           "--status",
           "completed",
-          "--route",
+          "--branch",
           "approved",
         ],
         {
@@ -307,10 +335,10 @@ describe("workflow engine", () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
     if (first.action !== "execute_node") throw new Error("Expected the start node");
-    await act(root, first.run_id, "start", {}, { status: "completed" });
+    await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, { status: "completed" });
     await act(root, first.run_id, "decide", {}, {
       status: "completed",
-      route: "approved",
+      branch: "approved",
     });
 
     await expect(rerunNode(root, first.run_id, "right")).rejects.toThrow(
@@ -327,21 +355,21 @@ describe("workflow engine", () => {
       status: "running",
       attempt: 2,
     });
-    expect(rerunState.nodes.decide?.route).toBeUndefined();
+    expect(rerunState.nodes.decide?.branch).toBeUndefined();
     expect(rerunState.nodes.right?.status).toBe("pending");
     expect(rerunState.nodes.right_leaf?.status).toBe("pending");
     expect(rerunState.nodes.left?.status).toBe("pending");
 
     const rightReady = await act(root, first.run_id, "decide", {}, {
       status: "completed",
-      route: "revise",
+      branch: "revise",
     });
     expect(rightReady.action).toBe("execute_node");
     if (rightReady.action !== "execute_node") throw new Error("Expected the revised branch");
     expect(rightReady.node_id).toBe("right");
   });
 
-  it("resolves nested branches using only decisions that converge at the node", async () => {
+  it("resolves nested branches and only activates the fully selected path", async () => {
     const root = await createNestedBranchFixture();
     const first = await startNestedBranchWorkflow(root);
     if (first.action !== "execute_node") throw new Error("Expected the start node");
@@ -353,14 +381,14 @@ describe("workflow engine", () => {
 
     const innerReady = await act(root, first.run_id, "outer", {}, {
       status: "completed",
-      route: "approved",
+      branch: "approved",
     });
     if (innerReady.action !== "execute_node") throw new Error("Expected the inner decision");
     expect(innerReady.node_id).toBe("inner");
 
     const fastReady = await act(root, first.run_id, "inner", {}, {
       status: "completed",
-      route: "fast",
+      branch: "fast",
     });
     if (fastReady.action !== "execute_node") throw new Error("Expected the fast branch");
     expect(fastReady.node_id).toBe("fast");
@@ -390,18 +418,23 @@ describe("workflow engine", () => {
     expect(state.nodes.merge?.status).toBe("running");
   });
 
-  it("rejects invalid branch topology", async () => {
+  it("rejects next / branch declared together", async () => {
     const root = await createFixture();
     await writeFile(
-      workflowFilePath(root, "bad-route"),
-      `id: bad-route
+      workflowFilePath(root, "both-edges"),
+      `id: both-edges
 nodes:
-  - id: decide
-    skill: webapp-solution-review
+  - id: a
+    skill: webapp-requirements
+    next: b
+    branch:
+      x: b
+      y: c
     outputs: {}
-    routes:
-      approved: left
-  - id: left
+  - id: b
+    skill: webapp-build
+    outputs: {}
+  - id: c
     skill: webapp-build
     outputs: {}
 `,
@@ -412,42 +445,105 @@ nodes:
       startRun({
         workspaceRoot: root,
         skillRoot: workflowSkillRoot(root),
-        workflowName: "bad-route",
+        workflowName: "both-edges",
       }),
-    ).rejects.toThrow('must depend on "decide"');
+    ).rejects.toThrow("at most one of next / branch");
+  });
 
+  it("rejects duplicate branch targets", async () => {
+    const root = await createFixture();
     await writeFile(
-      workflowFilePath(root, "outside-route"),
-      `id: outside-route
+      workflowFilePath(root, "dup-branch"),
+      `id: dup-branch
+nodes:
+  - id: a
+    skill: webapp-requirements
+    branch:
+      x: b
+      y: b
+    outputs: {}
+  - id: b
+    skill: webapp-build
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "dup-branch",
+      }),
+    ).rejects.toThrow("branch targets must be unique");
+  });
+
+  it("rejects a control graph with a cycle", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "cyclic"),
+      `id: cyclic
+nodes:
+  - id: a
+    skill: webapp-requirements
+    next: b
+    outputs: {}
+  - id: b
+    skill: webapp-build
+    next: a
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "cyclic",
+      }),
+    ).rejects.toThrow("cycle");
+  });
+
+  it("rejects a data dependency that does not dominate its consumer", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "bad-dominance"),
+      `id: bad-dominance
 nodes:
   - id: decide
     skill: webapp-solution-review
-    outputs: {}
-    routes:
+    branch:
       approved: left
       revise: right
+    outputs: {}
   - id: left
     skill: webapp-build
-    needs: [decide]
-    outputs: {}
+    next: join
+    outputs:
+      report:
+        path: report.md
+        type: file
   - id: right
     skill: webapp-build
-    needs: [decide]
+    next: join
     outputs: {}
-  - id: outside
+  - id: join
     skill: webapp-verify
-    needs: [decide]
+    inputs:
+      report: \${nodes.left.outputs.report}
     outputs: {}
 `,
       "utf8",
     );
+
     await expect(
       startRun({
         workspaceRoot: root,
         skillRoot: workflowSkillRoot(root),
-        workflowName: "outside-route",
+        workflowName: "bad-dominance",
       }),
-    ).rejects.toThrow('outside every route branch');
+    ).rejects.toThrow("which may be skipped or run after join");
   });
 
   it("rejects positional parameters when starting a run", async () => {
@@ -1589,7 +1685,7 @@ function advance(
     status: outcome.status,
     error: outcome.error,
     question: outcome.question,
-    route: outcome.route,
+    branch: outcome.branch,
     node,
     revision,
   });
@@ -1675,6 +1771,7 @@ params:
 nodes:
   - id: requirements
     skill: webapp-requirements
+    next: solution
     inputs:
       project_dir: \${params.project_dir}
     outputs:
@@ -1689,7 +1786,7 @@ nodes:
         type: file
   - id: solution
     skill: webapp-solution-review
-    needs: [requirements]
+    next: build
     inputs:
       requirements: \${nodes.requirements.outputs.requirements}
     outputs:
@@ -1698,7 +1795,7 @@ nodes:
         type: file
   - id: build
     skill: webapp-build
-    needs: [solution]
+    next: verify
     inputs:
       solution: \${nodes.solution.outputs.solution}
     outputs:
@@ -1707,7 +1804,6 @@ nodes:
         type: file
   - id: verify
     skill: webapp-verify
-    needs: [build]
     inputs:
       build_report: \${nodes.build.outputs.build_report}
     outputs:
@@ -1748,46 +1844,47 @@ async function createBranchFixture(): Promise<string> {
 nodes:
   - id: start
     skill: webapp-requirements
-    outputs: {}
+    next: decide
+    outputs:
+      seed:
+        path: seed.md
+        type: file
   - id: decide
     skill: webapp-solution-review
-    needs: [start]
-    routes:
+    branch:
       approved: left
       revise: right
     outputs: {}
   - id: left
     skill: webapp-build
-    needs: [decide]
+    next: left_leaf
     outputs: {}
   - id: left_leaf
     skill: webapp-verify
-    needs: [left, start]
+    next: merge
     outputs:
       report:
         path: report.md
         type: file
   - id: right
     skill: webapp-build
-    needs: [decide]
+    next: right_leaf
     outputs: {}
   - id: right_leaf
     skill: webapp-verify
-    needs: [right, start]
+    next: merge
     outputs:
       report:
         path: report.md
         type: file
   - id: merge
     skill: webapp-verify
-    needs: [decide, left, left_leaf, right, right_leaf]
+    next: final
     inputs:
-      approved_report: \${nodes.left_leaf.outputs.report}
-      revised_report: \${nodes.right_leaf.outputs.report}
+      seed: \${nodes.start.outputs.seed}
     outputs: {}
   - id: final
     skill: webapp-requirements
-    needs: [merge]
     outputs: {}
 `,
     "utf8",
@@ -1803,50 +1900,47 @@ async function createNestedBranchFixture(): Promise<string> {
 nodes:
   - id: start
     skill: webapp-requirements
+    next: outer
     outputs: {}
   - id: outer
     skill: webapp-solution-review
-    needs: [start]
-    routes:
+    branch:
       approved: inner
       revise: right
     outputs: {}
   - id: inner
     skill: webapp-solution-review
-    needs: [outer]
-    routes:
+    branch:
       fast: fast
       full: full
     outputs: {}
   - id: fast
     skill: webapp-build
-    needs: [inner]
+    next: fast_leaf
     outputs: {}
   - id: fast_leaf
     skill: webapp-verify
-    needs: [fast, outer]
+    next: merge
     outputs:
       report:
         path: report.md
         type: file
   - id: full
     skill: webapp-build
-    needs: [inner]
+    next: full_leaf
     outputs: {}
   - id: full_leaf
     skill: webapp-verify
-    needs: [full, outer]
+    next: merge
     outputs:
       report:
         path: report.md
         type: file
   - id: right
     skill: webapp-build
-    needs: [outer]
     outputs: {}
   - id: merge
     skill: webapp-verify
-    needs: [outer, inner, fast_leaf, full_leaf]
     outputs: {}
 `,
     "utf8",

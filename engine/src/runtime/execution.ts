@@ -83,7 +83,7 @@ export async function prepareNode(options: PrepareOptions): Promise<EngineResult
     output_directory: outputDir,
     inputs,
     outputs: node.outputs,
-    routes: Object.keys(node.routes ?? {}),
+    branches: node.branch ? Object.keys(node.branch) : [],
   });
   await writeFile(
     contextPath,
@@ -99,7 +99,7 @@ export async function prepareNode(options: PrepareOptions): Promise<EngineResult
   delete current.finished_at;
   delete current.question;
   delete current.error;
-  delete current.route;
+  delete current.branch;
   state.revision += 1;
   await saveRunState(runDir, state);
 
@@ -137,7 +137,7 @@ export async function completeNode(
     current.status = "waiting";
     current.question = report.question;
     delete current.error;
-    delete current.route;
+    delete current.branch;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
     });
@@ -160,7 +160,7 @@ export async function completeNode(
     current.status = "failed";
     current.finished_at = new Date().toISOString();
     delete current.question;
-    delete current.route;
+    delete current.branch;
     current.error = failure;
     current.outputs = await collectArtifacts(outputDir, node.outputs, {
       allowMissing: true,
@@ -181,11 +181,11 @@ export async function completeNode(
   current.finished_at = new Date().toISOString();
   delete current.question;
   delete current.error;
-  const selectedRoute = report.status === "completed" ? report.route : undefined;
-  if (selectedRoute) {
-    current.route = selectedRoute;
+  const selectedBranch = report.status === "completed" ? report.branch : undefined;
+  if (selectedBranch) {
+    current.branch = selectedBranch;
   } else {
-    delete current.route;
+    delete current.branch;
   }
   delete state.current_node_id;
   sweepSkippedNodes(workflow, state);

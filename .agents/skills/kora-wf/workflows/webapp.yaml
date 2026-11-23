@@ -10,6 +10,7 @@ nodes:
   - id: requirements
     name: 收集和固化需求
     skill: webapp-requirements
+    next: solution
     inputs:
       project_dir: ${params.project_dir}
     outputs:
@@ -26,7 +27,7 @@ nodes:
   - id: solution
     name: 分析合理性与确认方案
     skill: webapp-solution-review
-    needs: [requirements]
+    next: build
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       fragments: ${nodes.requirements.outputs.fragments}
@@ -39,7 +40,7 @@ nodes:
   - id: build
     name: 按固定技术栈落码
     skill: webapp-build
-    needs: [solution]
+    next: verify
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
@@ -52,7 +53,6 @@ nodes:
   - id: verify
     name: 按需求文档验收
     skill: webapp-verify
-    needs: [build]
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}

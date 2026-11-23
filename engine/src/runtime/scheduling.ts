@@ -5,14 +5,14 @@ import {
   type WorkflowNode,
 } from "../types.js";
 import {
-  branchConvergenceDecisions,
-  branchScopes,
+  type IncomingEdge,
+  incomingEdges,
   topologicalNodes,
 } from "../workflow/graph.js";
 
 /**
  * 选出 continue 要执行的节点：优先沿用 run.json 中未完成的当前节点（保证中断后可续跑），
- * 否则按拓扑顺序取第一个依赖已满足的未完成节点。
+ * 否则按拓扑顺序取第一个入边已就绪的未完成节点。
  */
 export function nodeToExecute(
   workflow: Workflow,
@@ -35,145 +35,48 @@ function isUnfinished(state: RunState, nodeId: string): boolean {
   return status !== "completed" && status !== "failed" && status !== "skipped";
 }
 
+type EdgeStatus = "live" | "dead" | "pending";
+
+/**
+ * 边死活是源节点状态的纯函数（不持久化）：
+ * 源 skipped → dead；源 completed 时 next 恒 live、branch 命中所选分支键 live 否则 dead；
+ * 其它（pending/running/waiting/failed）→ pending。
+ */
+function edgeStatus(state: RunState, edge: IncomingEdge): EdgeStatus {
+  const source = nodeState(state, edge.source);
+  if (source.status === "skipped") return "dead";
+  if (source.status === "completed") {
+    if (edge.branchKey === undefined) return "live";
+    return source.branch === edge.branchKey ? "live" : "dead";
+  }
+  return "pending";
+}
+
 type NodeDisposition =
   | { kind: "execute" }
   | { kind: "wait" }
   | { kind: "skip" };
 
-function ownScopeDisposition(
-  workflow: Workflow,
-  state: RunState,
-  node: WorkflowNode,
-): NodeDisposition {
-  let unresolved = false;
-  for (const scope of branchScopes(workflow).get(node.id) ?? []) {
-    const decision = nodeState(state, scope.decision);
-    const selectedRoute = decision.route;
-    if (!selectedRoute) {
-      if (decision.status === "skipped") {
-        return { kind: "skip" };
-      }
-      unresolved = true;
-      continue;
-    }
-    if (selectedRoute !== scope.route) {
-      return { kind: "skip" };
-    }
-  }
-  return unresolved ? { kind: "wait" } : { kind: "execute" };
-}
-
 /**
- * 节点依赖的静态分类：与运行时状态无关，只取决于工作流结构。
- * plainDependencies 是无相关 branch scope 的普通依赖；
- * branchGroups 按 decision -> route -> 依赖列表 组织汇合分支依赖。
+ * 入边就绪规则（同时覆盖分支汇合与并行汇合）：
+ * 无入边 → execute（起始节点）；任一入边 pending → wait；
+ * 否则全部已定，任一 live → execute，全部 dead → skip。
  */
-interface DependencyPlan {
-  plainDependencies: readonly string[];
-  branchGroups: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
-}
-
-const dependencyPlanCache = new WeakMap<Workflow, Map<string, DependencyPlan>>();
-
-function dependencyPlan(workflow: Workflow, node: WorkflowNode): DependencyPlan {
-  let plans = dependencyPlanCache.get(workflow);
-  if (!plans) {
-    plans = new Map<string, DependencyPlan>();
-    dependencyPlanCache.set(workflow, plans);
-  }
-  const cached = plans.get(node.id);
-  if (cached) return cached;
-
-  const nodeScopes = branchScopes(workflow);
-  const convergenceDecisions = branchConvergenceDecisions(workflow, node.id);
-  const plainDependencies: string[] = [];
-  const branchGroups = new Map<string, Map<string, string[]>>();
-
-  for (const dependencyId of node.needs) {
-    let grouped = false;
-    for (const scope of nodeScopes.get(dependencyId) ?? []) {
-      if (!convergenceDecisions.has(scope.decision)) continue;
-      grouped = true;
-      const byRoute = branchGroups.get(scope.decision) ?? new Map<string, string[]>();
-      const dependencies = byRoute.get(scope.route) ?? [];
-      dependencies.push(dependencyId);
-      byRoute.set(scope.route, dependencies);
-      branchGroups.set(scope.decision, byRoute);
-    }
-    if (!grouped) plainDependencies.push(dependencyId);
-  }
-
-  const plan: DependencyPlan = { plainDependencies, branchGroups };
-  plans.set(node.id, plan);
-  return plan;
-}
-
-function dependencyDisposition(
-  workflow: Workflow,
-  state: RunState,
-  node: WorkflowNode,
-): NodeDisposition {
-  const { plainDependencies, branchGroups } = dependencyPlan(workflow, node);
-
-  for (const dependencyId of plainDependencies) {
-    const dependency = nodeState(state, dependencyId);
-    if (dependency.status === "completed") continue;
-    if (dependency.status === "skipped") {
-      return { kind: "skip" };
-    }
-    return { kind: "wait" };
-  }
-
-  for (const [decisionId, byRoute] of branchGroups) {
-    const decision = nodeState(state, decisionId);
-    if (decision.status === "skipped") {
-      return { kind: "skip" };
-    }
-    const selectedRoute = decision.route;
-    if (!selectedRoute) return { kind: "wait" };
-
-    const selectedDependencies = byRoute.get(selectedRoute) ?? [];
-    if (selectedDependencies.length === 0) {
-      return { kind: "skip" };
-    }
-    for (const dependencyId of selectedDependencies) {
-      const dependency = nodeState(state, dependencyId);
-      if (dependency.status === "completed") continue;
-      if (dependency.status === "skipped") {
-        throw new Error(
-          `Dependency "${dependencyId}" is skipped although "${decisionId}" selected route "${selectedRoute}"`,
-        );
-      }
-      return { kind: "wait" };
-    }
-
-    for (const [route, dependencies] of byRoute) {
-      if (route === selectedRoute) continue;
-      for (const dependencyId of dependencies) {
-        const dependency = nodeState(state, dependencyId);
-        if (dependency.status === "completed") {
-          throw new Error(
-            `Dependency "${dependencyId}" is completed although "${decisionId}" selected route "${selectedRoute}"`,
-          );
-        }
-        if (dependency.status !== "skipped") {
-          return { kind: "wait" };
-        }
-      }
-    }
-  }
-
-  return { kind: "execute" };
-}
-
 function nodeDisposition(
   workflow: Workflow,
   state: RunState,
   node: WorkflowNode,
 ): NodeDisposition {
-  const scopeDisposition = ownScopeDisposition(workflow, state, node);
-  if (scopeDisposition.kind !== "execute") return scopeDisposition;
-  return dependencyDisposition(workflow, state, node);
+  const incoming = incomingEdges(workflow, node.id);
+  if (incoming.length === 0) return { kind: "execute" };
+
+  let anyLive = false;
+  for (const edge of incoming) {
+    const status = edgeStatus(state, edge);
+    if (status === "pending") return { kind: "wait" };
+    if (status === "live") anyLive = true;
+  }
+  return anyLive ? { kind: "execute" } : { kind: "skip" };
 }
 
 function markNodeSkipped(state: RunState, nodeId: string): void {
@@ -184,14 +87,17 @@ function markNodeSkipped(state: RunState, nodeId: string): void {
   delete node.finished_at;
   delete node.question;
   delete node.error;
-  delete node.route;
+  delete node.branch;
 }
 
+/**
+ * 按拓扑序将处置为 skip 的 pending 节点标记为 skipped。
+ * 源节点先于目标处理，被跳过节点的出边随即变 dead，下游自然被判 skip，单遍即可完成级联。
+ */
 export function sweepSkippedNodes(workflow: Workflow, state: RunState): void {
   for (const node of topologicalNodes(workflow)) {
     if (nodeState(state, node.id).status !== "pending") continue;
-    const disposition = nodeDisposition(workflow, state, node);
-    if (disposition.kind === "skip") {
+    if (nodeDisposition(workflow, state, node).kind === "skip") {
       markNodeSkipped(state, node.id);
     }
   }
@@ -204,8 +110,7 @@ export function nextExecutableNode(
 ): WorkflowNode | undefined {
   for (const node of topologicalNodes(workflow)) {
     if (nodeState(state, node.id).status !== "pending") continue;
-    const disposition = nodeDisposition(workflow, state, node);
-    if (disposition.kind === "execute") return node;
+    if (nodeDisposition(workflow, state, node).kind === "execute") return node;
   }
   return undefined;
 }
@@ -215,25 +120,25 @@ export function assertNodeCanRerun(
   state: RunState,
   node: WorkflowNode,
 ): void {
-  const scopeDisposition = ownScopeDisposition(workflow, state, node);
-  if (scopeDisposition.kind === "skip") {
+  const disposition = nodeDisposition(workflow, state, node);
+  if (disposition.kind === "skip") {
     throw new Error(
       `Cannot rerun node "${node.id}" because it is outside the selected branch`,
     );
   }
-  const dependencies = dependencyDisposition(workflow, state, node);
-  if (dependencies.kind === "skip") {
+  if (disposition.kind === "wait") {
+    const unmet = [
+      ...new Set(
+        incomingEdges(workflow, node.id)
+          .map((edge) => edge.source)
+          .filter((source) => {
+            const status = nodeState(state, source).status;
+            return status !== "completed" && status !== "skipped";
+          }),
+      ),
+    ];
     throw new Error(
-      `Cannot rerun node "${node.id}" because its branch dependencies are not active`,
-    );
-  }
-  if (dependencies.kind === "wait") {
-    const unmetDependencies = node.needs.filter((dependencyId) => {
-      const status = nodeState(state, dependencyId).status;
-      return status !== "completed" && status !== "skipped";
-    });
-    throw new Error(
-      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmetDependencies.join(", ")}`,
+      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmet.join(", ")}`,
     );
   }
 }

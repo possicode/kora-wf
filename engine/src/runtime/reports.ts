@@ -6,7 +6,7 @@ import {
 } from "../types.js";
 import type { AdvanceOptions } from "./contracts.js";
 
-/** 校验上报内容，以及分支节点必须选择且只能选择一个已声明 route。 */
+/** 校验上报内容，以及分支节点必须选择且只能选择一个已声明分支键。 */
 export function parseReport(
   options: AdvanceOptions,
   node: WorkflowNode,
@@ -18,30 +18,30 @@ export function parseReport(
   }
 
   if (options.status === "completed") {
-    const route = options.route?.trim();
-    const routes = node.routes ?? {};
-    if (node.routes) {
-      if (!route) {
+    const branch = options.branch?.trim();
+    if (node.branch) {
+      const keys = Object.keys(node.branch);
+      if (!branch) {
         throw new Error(
-          `Node "${node.id}" must report a route; use one of ${Object.keys(routes).join(", ")}`,
+          `Node "${node.id}" must report a branch; use one of ${keys.join(", ")}`,
         );
       }
-      if (!Object.hasOwn(routes, route)) {
+      if (!Object.hasOwn(node.branch, branch)) {
         throw new Error(
-          `Unknown route "${route}" for node "${node.id}"; use one of ${Object.keys(routes).join(", ")}`,
+          `Unknown branch "${branch}" for node "${node.id}"; use one of ${keys.join(", ")}`,
         );
       }
-      return { status: "completed", route };
+      return { status: "completed", branch };
     }
-    if (route) {
-      throw new Error(`Node "${node.id}" does not declare routes`);
+    if (branch) {
+      throw new Error(`Node "${node.id}" does not declare branches`);
     }
     return { status: "completed" };
   }
 
-  if (options.route !== undefined) {
+  if (options.branch !== undefined) {
     throw new Error(
-      `Node "${node.id}" cannot report a route with status "${options.status}"`,
+      `Node "${node.id}" cannot report a branch with status "${options.status}"`,
     );
   }
 

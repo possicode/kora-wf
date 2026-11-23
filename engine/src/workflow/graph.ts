@@ -1,105 +1,162 @@
-import type {
-  BranchScope,
-  Workflow,
-  WorkflowNode,
-} from "../types.js";
+import type { Workflow, WorkflowNode } from "../types.js";
+import { dataDependencies } from "./inputs.js";
+
+/** 控制图的一条有向边：从 source/node 指向 target；branchKey 仅分支出边携带。 */
+export interface ControlEdge {
+  target: string;
+  branchKey?: string;
+}
+
+/** 控制图的一条入边：来自 source；branchKey 仅分支出边携带。 */
+export interface IncomingEdge {
+  source: string;
+  branchKey?: string;
+}
+
+/**
+ * 节点出边：next → 单条边；branch → 每个分支键一条边（携带 branchKey）；都不写 → 终点（无出边）。
+ * 未来的 fork 在此追加「全部为并列出边」即可，调度规则不变。
+ */
+export function successorEdges(node: WorkflowNode): ControlEdge[] {
+  if (node.next !== undefined) return [{ target: node.next }];
+  if (node.branch) {
+    return Object.entries(node.branch).map(([branchKey, target]) => ({
+      target,
+      branchKey,
+    }));
+  }
+  return [];
+}
+
+const incomingCache = new WeakMap<Workflow, Map<string, IncomingEdge[]>>();
+
+/** 节点入边：反转全部出边得到；无入边者为起始节点。 */
+export function incomingEdges(workflow: Workflow, nodeId: string): IncomingEdge[] {
+  let incomingByTarget = incomingCache.get(workflow);
+  if (!incomingByTarget) {
+    incomingByTarget = new Map(workflow.nodes.map((node) => [node.id, []]));
+    for (const source of workflow.nodes) {
+      for (const edge of successorEdges(source)) {
+        incomingByTarget.get(edge.target)?.push(
+          edge.branchKey === undefined
+            ? { source: source.id }
+            : { source: source.id, branchKey: edge.branchKey },
+        );
+      }
+    }
+    incomingCache.set(workflow, incomingByTarget);
+  }
+  return incomingByTarget.get(nodeId) ?? [];
+}
 
 const topologicalCache = new WeakMap<Workflow, WorkflowNode[]>();
 
+/**
+ * Kahn 拓扑排序：每轮按工作流声明顺序取第一个入度为 0 且未发射的节点，保证顺序稳定可复现。
+ * 发射不完全说明仍有节点入度不为 0，即存在环。
+ */
 export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
   const cached = topologicalCache.get(workflow);
   if (cached) return cached;
 
-  const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const ordered: WorkflowNode[] = [];
-
-  const visit = (nodeId: string): void => {
-    if (visited.has(nodeId)) return;
-    if (visiting.has(nodeId)) {
-      throw new Error(`Workflow contains a dependency cycle at node "${nodeId}"`);
+  const inDegree = new Map<string, number>(workflow.nodes.map((node) => [node.id, 0]));
+  for (const node of workflow.nodes) {
+    for (const edge of successorEdges(node)) {
+      inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
     }
+  }
 
-    const node = nodes.get(nodeId);
-    if (!node) throw new Error(`Unknown node: ${nodeId}`);
-
-    visiting.add(nodeId);
-    for (const dependency of node.needs) visit(dependency);
-    visiting.delete(nodeId);
-    visited.add(nodeId);
+  const ordered: WorkflowNode[] = [];
+  const emitted = new Set<string>();
+  while (ordered.length < workflow.nodes.length) {
+    const node = workflow.nodes.find(
+      (candidate) => !emitted.has(candidate.id) && inDegree.get(candidate.id) === 0,
+    );
+    if (!node) throw new Error("Workflow control graph contains a cycle");
+    emitted.add(node.id);
     ordered.push(node);
-  };
+    for (const edge of successorEdges(node)) {
+      inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) - 1);
+    }
+  }
 
-  for (const node of workflow.nodes) visit(node.id);
   topologicalCache.set(workflow, ordered);
   return ordered;
 }
 
+/** 沿正向控制边从 nodeId 可达的下游节点（不含自身），按拓扑序返回，供重跑重置使用。 */
 export function downstreamNodes(workflow: Workflow, nodeId: string): WorkflowNode[] {
-  const dependents = dependentNodes(workflow);
-
   const affected = new Set<string>();
-  const stack = [...(dependents.get(nodeId) ?? [])];
+  const stack = successorEdges(nodeById(workflow, nodeId)).map((edge) => edge.target);
   while (stack.length > 0) {
     const id = stack.pop() as string;
     if (affected.has(id)) continue;
     affected.add(id);
-    stack.push(...(dependents.get(id) ?? []));
+    stack.push(...successorEdges(nodeById(workflow, id)).map((edge) => edge.target));
   }
-
   return topologicalNodes(workflow).filter((node) => affected.has(node.id));
 }
 
-const dependentsCache = new WeakMap<Workflow, Map<string, string[]>>();
-
-function dependentNodes(workflow: Workflow): Map<string, string[]> {
-  const cached = dependentsCache.get(workflow);
-  if (cached) return cached;
-
-  const dependents = new Map<string, string[]>();
-  for (const node of workflow.nodes) {
-    for (const dependency of node.needs) {
-      const list = dependents.get(dependency) ?? [];
-      list.push(node.id);
-      dependents.set(dependency, list);
-    }
-  }
-  dependentsCache.set(workflow, dependents);
-  return dependents;
+function nodeById(workflow: Workflow, nodeId: string): WorkflowNode {
+  const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) throw new Error(`Unknown node: ${nodeId}`);
+  return node;
 }
 
-const reachableCache = new WeakMap<
-  Map<string, string[]>,
-  Map<string, Set<string>>
->();
+/** START 虚拟源的哨兵；真实节点 id 必以小写字母开头，空串不会与之冲突。 */
+const START = "";
 
 /**
- * 计算从 nodeId 出发沿 dependents 可达的节点集合。
- * 结果按 dependents 实例记忆化，跨 validateWorkflowGraph 与 analyzeBranches 共享；
- * 返回的集合被视为只读，调用方不得修改。
+ * 在「START 连接所有起始节点」的控制图上计算支配集（dominators）。
+ * dom(n) = {n} ∪ (⋂ dom(p) for p in preds(n))，按拓扑序迭代到不动点。
  */
-function reachableNodes(nodeId: string, dependents: Map<string, string[]>): Set<string> {
-  let perTarget = reachableCache.get(dependents);
-  if (!perTarget) {
-    perTarget = new Map<string, Set<string>>();
-    reachableCache.set(dependents, perTarget);
+function dominators(workflow: Workflow): Map<string, Set<string>> {
+  const nodeIds = workflow.nodes.map((node) => node.id);
+  const predecessors = new Map<string, string[]>([[START, []]]);
+  for (const id of nodeIds) predecessors.set(id, []);
+  for (const node of workflow.nodes) {
+    if (incomingEdges(workflow, node.id).length === 0) predecessors.get(node.id)?.push(START);
+    for (const edge of successorEdges(node)) predecessors.get(edge.target)?.push(node.id);
   }
-  const cached = perTarget.get(nodeId);
-  if (cached) return cached;
 
-  const reachable = new Set<string>();
-  const stack = [nodeId];
-  while (stack.length > 0) {
-    const current = stack.pop() as string;
-    if (reachable.has(current)) continue;
-    reachable.add(current);
-    stack.push(...(dependents.get(current) ?? []));
+  const universe = new Set([START, ...nodeIds]);
+  const dominatorsByNode = new Map<string, Set<string>>([[START, new Set([START])]]);
+  for (const id of nodeIds) dominatorsByNode.set(id, new Set(universe));
+
+  const order = topologicalNodes(workflow).map((node) => node.id);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const id of order) {
+      let intersection: Set<string> | undefined;
+      for (const predecessor of predecessors.get(id) ?? []) {
+        const predecessorDominators = dominatorsByNode.get(predecessor) ?? new Set<string>();
+        intersection = intersection
+          ? new Set([...intersection].filter((value) => predecessorDominators.has(value)))
+          : new Set(predecessorDominators);
+      }
+      const next = intersection ?? new Set<string>();
+      next.add(id);
+      if (!sameSet(dominatorsByNode.get(id) as Set<string>, next)) {
+        dominatorsByNode.set(id, next);
+        changed = true;
+      }
+    }
   }
-  perTarget.set(nodeId, reachable);
-  return reachable;
+  return dominatorsByNode;
 }
 
+function sameSet(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const value of a) if (!b.has(value)) return false;
+  return true;
+}
+
+/**
+ * 加载期校验：出边目标存在且 branch 目标唯一、控制图无环、
+ * 每个数据依赖都支配其消费节点（节点执行时引用的上游产物一定已生成）。
+ * next / branch 互斥与 branch ≥ 2、键合法由 schema 保证。
+ */
 export function validateWorkflowGraph(workflow: Workflow): void {
   const nodesById = new Map<string, WorkflowNode>();
   for (const node of workflow.nodes) {
@@ -108,139 +165,33 @@ export function validateWorkflowGraph(workflow: Workflow): void {
   }
 
   for (const node of workflow.nodes) {
-    for (const dependency of node.needs) {
-      if (!nodesById.has(dependency)) {
-        throw new Error(`Node "${node.id}" depends on unknown node "${dependency}"`);
+    if (node.branch) {
+      const targets = Object.values(node.branch);
+      if (new Set(targets).size !== targets.length) {
+        throw new Error(`Node "${node.id}" branch targets must be unique`);
       }
     }
-  }
-
-  const dependents = dependentNodes(workflow);
-  for (const source of workflow.nodes) {
-    if (!source.routes) continue;
-
-    const routeTargets = Object.values(source.routes);
-    const uniqueTargets = new Set(routeTargets);
-    if (uniqueTargets.size !== routeTargets.length) {
-      throw new Error(`Node "${source.id}" routes must point to unique targets`);
-    }
-
-    const reachByTarget = new Map(
-      routeTargets.map((target) => [
-        target,
-        reachableNodes(target, dependents),
-      ]),
-    );
-
-    for (const [route, targetId] of Object.entries(source.routes)) {
-      const target = nodesById.get(targetId);
-      if (!target) {
-        throw new Error(
-          `Route "${route}" of node "${source.id}" points to unknown node "${targetId}"`,
-        );
-      }
-      if (!target.needs.includes(source.id)) {
-        throw new Error(
-          `Route target "${targetId}" of node "${source.id}" must depend on "${source.id}"`,
-        );
-      }
-
-      for (const otherTarget of routeTargets) {
-        if (otherTarget === targetId) continue;
-        if (reachByTarget.get(otherTarget)?.has(targetId)) {
-          throw new Error(
-            `Route target "${targetId}" of node "${source.id}" overlaps branch target "${otherTarget}"`,
-          );
-        }
-      }
-    }
-
-    const directDependents = dependents.get(source.id) ?? [];
-    for (const dependentId of directDependents) {
-      const reachableFromRoutes = routeTargets.filter((target) =>
-        reachByTarget.get(target)?.has(dependentId),
-      ).length;
-      if (reachableFromRoutes === 0) {
-        throw new Error(
-          `Node "${source.id}" has dependent "${dependentId}" outside every route branch`,
-        );
+    for (const edge of successorEdges(node)) {
+      if (!nodesById.has(edge.target)) {
+        throw new Error(`Node "${node.id}" points to unknown node "${edge.target}"`);
       }
     }
   }
 
   topologicalNodes(workflow);
-}
 
-interface BranchAnalysis {
-  scopes: ReadonlyMap<string, readonly BranchScope[]>;
-  convergenceDecisions: ReadonlyMap<string, ReadonlySet<string>>;
-}
-
-const branchAnalysisCache = new WeakMap<Workflow, BranchAnalysis>();
-
-/**
- * 对每个分支源分别计算 route 目标的后代集合。
- * 只从一个同级 route 可达的节点继承该 route 的 scope；
- * 从多个同级 route 可达的节点属于汇合节点，不继承独占 scope。
- */
-export function branchScopes(
-  workflow: Workflow,
-): ReadonlyMap<string, readonly BranchScope[]> {
-  return analyzeBranches(workflow).scopes;
-}
-
-/**
- * 当前节点由多个同级 route 目标共同到达时，返回这些分支源节点。
- * 只有这些 decision 才需要在节点依赖中按 route 分组判断。
- */
-export function branchConvergenceDecisions(
-  workflow: Workflow,
-  nodeId: string,
-): ReadonlySet<string> {
-  return analyzeBranches(workflow).convergenceDecisions.get(nodeId) ?? new Set();
-}
-
-function analyzeBranches(workflow: Workflow): BranchAnalysis {
-  const cached = branchAnalysisCache.get(workflow);
-  if (cached) return cached;
-
-  const result = new Map<string, BranchScope[]>(
-    workflow.nodes.map((node) => [node.id, []]),
-  );
-  const convergenceDecisions = new Map<string, Set<string>>(
-    workflow.nodes.map((node) => [node.id, new Set<string>()]),
-  );
-  const dependents = dependentNodes(workflow);
-
-  for (const source of workflow.nodes) {
-    if (!source.routes) continue;
-    const routes = Object.entries(source.routes);
-
-    // 对每个可达节点统计：被多少条同级 route 的目标可达，以及其中一条 route。
-    // 只被一条 route 可达 => 继承该 route 的独占 scope；
-    // 被多条 route 可达 => 该 decision 的汇合节点。
-    const reach = new Map<string, { count: number; route: string }>();
-    for (const [route, target] of routes) {
-      for (const nodeId of reachableNodes(target, dependents)) {
-        const entry = reach.get(nodeId);
-        if (entry) {
-          entry.count += 1;
-        } else {
-          reach.set(nodeId, { count: 1, route });
-        }
+  const dominatorsByNode = dominators(workflow);
+  for (const node of workflow.nodes) {
+    const nodeDominators = dominatorsByNode.get(node.id) ?? new Set<string>();
+    for (const dependency of dataDependencies(node.inputs)) {
+      if (!nodesById.has(dependency)) {
+        throw new Error(`Node "${node.id}" input references unknown node "${dependency}"`);
       }
-    }
-
-    for (const [nodeId, entry] of reach) {
-      if (entry.count === 1) {
-        result.get(nodeId)?.push({ decision: source.id, route: entry.route });
-      } else {
-        convergenceDecisions.get(nodeId)?.add(source.id);
+      if (dependency !== node.id && !nodeDominators.has(dependency)) {
+        throw new Error(
+          `Node "${node.id}" input references output of "${dependency}", which may be skipped or run after ${node.id}`,
+        );
       }
     }
   }
-
-  const analysis = { scopes: result, convergenceDecisions };
-  branchAnalysisCache.set(workflow, analysis);
-  return analysis;
 }
