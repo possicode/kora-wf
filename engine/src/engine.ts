@@ -35,7 +35,7 @@ import {
 } from "./runtime/run.js";
 import {
   assertNodeCanRerun,
-  nodeToExecute,
+  nodeToContinue,
 } from "./runtime/scheduling.js";
 
 export type {
@@ -108,7 +108,7 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
     return replayWaiting(workflow, state, runDir);
   }
 
-  const node = nodeToExecute(workflow, state);
+  const node = nodeToContinue(workflow, state);
   if (!node) return settleTerminal(workflow, state, runDir);
 
   // 返回 execute_node 之前先核对历史产物，防止被手工删改后把失效路径交给下游节点。
@@ -173,8 +173,8 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
 }
 
 /**
- * 提交当前节点的执行结果：先校验上报合法且未过期，再按 completed/waiting/failed 落盘，
- * 节点完成则推进到下一个节点。
+ * 提交当前节点的执行结果：先校验上报合法且未过期，再按 completed/waiting/failed 落盘。
+ * completed 时直接沿当前节点选中的出边推进，不再重新扫描整张控制图。
  */
 export async function advanceRun(options: AdvanceOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
@@ -209,5 +209,11 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   });
   if (completed) return completed;
 
-  return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
+  return prepareNext({
+    workflow,
+    state,
+    runDir,
+    workspaceRoot: options.workspaceRoot,
+    completedNode: node,
+  });
 }

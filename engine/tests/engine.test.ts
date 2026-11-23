@@ -213,6 +213,106 @@ describe("workflow engine", () => {
     expect(Object.keys(final.outputs)).toEqual(["start.seed", "left_leaf.report"]);
   });
 
+  it("rejects workflows with more than one entry node", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "multiple-entries"),
+      `id: multiple-entries
+nodes:
+  - id: first
+    skill: webapp-requirements
+    next: first_tail
+    outputs: {}
+  - id: second
+    skill: webapp-requirements
+    outputs: {}
+  - id: first_tail
+    skill: webapp-requirements
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    await expect(
+      startRun({
+        workspaceRoot: root,
+        skillRoot: workflowSkillRoot(root),
+        workflowName: "multiple-entries",
+      }),
+    ).rejects.toThrow(
+      'Workflow control graph must have exactly one entry node; found "first", "second"',
+    );
+  });
+
+  it("skips multiple unchosen paths that rejoin before propagating downstream", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "multi-skip"),
+      `id: multi-skip
+nodes:
+  - id: select
+    skill: webapp-solution-review
+    branch:
+      chosen: selected
+      other_a: skipped_a
+      other_b: skipped_b
+    outputs: {}
+  - id: selected
+    skill: webapp-build
+    next: merge
+    outputs: {}
+  - id: skipped_a
+    skill: webapp-build
+    next: dead_merge
+    outputs: {}
+  - id: skipped_b
+    skill: webapp-build
+    next: dead_merge
+    outputs: {}
+  - id: dead_merge
+    skill: webapp-verify
+    next: dead_leaf
+    outputs: {}
+  - id: dead_leaf
+    skill: webapp-verify
+    next: merge
+    outputs: {}
+  - id: merge
+    skill: webapp-verify
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    const first = await startRun({
+      workspaceRoot: root,
+      skillRoot: workflowSkillRoot(root),
+      workflowName: "multi-skip",
+    });
+    if (first.action !== "execute_node") throw new Error("Expected the decision");
+    expect(first.node_id).toBe("select");
+
+    const selected = await act(root, first.run_id, "select", {}, {
+      status: "completed",
+      branch: "chosen",
+    });
+    if (selected.action !== "execute_node") throw new Error("Expected the chosen branch");
+    expect(selected.node_id).toBe("selected");
+
+    const state = await readRunState(root, first.run_id);
+    expect(state.nodes.skipped_a?.status).toBe("skipped");
+    expect(state.nodes.skipped_b?.status).toBe("skipped");
+    expect(state.nodes.dead_merge?.status).toBe("skipped");
+    expect(state.nodes.dead_leaf?.status).toBe("skipped");
+    expect(state.nodes.merge?.status).toBe("pending");
+
+    const merge = await act(root, first.run_id, "selected", {}, {
+      status: "completed",
+    });
+    if (merge.action !== "execute_node") throw new Error("Expected the join");
+    expect(merge.node_id).toBe("merge");
+  });
+
   it("resolves a skipped node reference to null and rejects embedding it in a string", () => {
     const state = {
       params: {},

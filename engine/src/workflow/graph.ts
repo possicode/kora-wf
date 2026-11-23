@@ -15,7 +15,7 @@ export interface IncomingEdge {
 
 /**
  * 节点出边：next → 单条边；branch → 每个分支键一条边（携带 branchKey）；都不写 → 终点（无出边）。
- * 未来的 fork 在此追加「全部为并列出边」即可，调度规则不变。
+ * 未来的 fork 在此追加「全部为并列出边」；调度器还需扩展为保存多个直接后继。
  */
 export function successorEdges(node: WorkflowNode): ControlEdge[] {
   if (node.next !== undefined) return [{ target: node.next }];
@@ -179,6 +179,19 @@ export function validateWorkflowGraph(workflow: Workflow): void {
   }
 
   topologicalNodes(workflow);
+
+  const entries = workflow.nodes.filter(
+    (node) => incomingEdges(workflow, node.id).length === 0,
+  );
+  if (entries.length !== 1) {
+    const found =
+      entries.length === 0
+        ? "none"
+        : entries.map((node) => `"${node.id}"`).join(", ");
+    throw new Error(
+      `Workflow control graph must have exactly one entry node; found ${found}`,
+    );
+  }
 
   const dominatorsByNode = dominators(workflow);
   for (const node of workflow.nodes) {

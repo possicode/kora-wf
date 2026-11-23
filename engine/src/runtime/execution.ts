@@ -18,8 +18,10 @@ import {
   waitingResult,
 } from "./results.js";
 import {
-  nextExecutableNode,
-  sweepSkippedNodes,
+  assertWorkflowSettled,
+  entryNode,
+  nextNodeAfter,
+  skipUnselectedBranches,
 } from "./scheduling.js";
 import { commitTransition } from "./transition.js";
 
@@ -28,14 +30,18 @@ interface PrepareNextOptions {
   workflow: Workflow;
   state: RunState;
   runDir: string;
+  /** 刚完成并需要解析后继的节点；start 没有完成节点，因此缺省。 */
+  completedNode?: WorkflowNode;
 }
 
-/** 找一个可以立刻执行的节点；没有则说明整个工作流已走完，收尾为终态。 */
+/** start 准备唯一入口；advance 从刚完成的节点准备直接后继。 */
 export async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
-  const { workflow, state, runDir, workspaceRoot } = options;
-
-  const node = nextExecutableNode(workflow, state);
+  const { workflow, state, runDir, workspaceRoot, completedNode } = options;
+  const node = completedNode
+    ? nextNodeAfter(workflow, state, completedNode)
+    : entryNode(workflow);
   if (!node) {
+    assertWorkflowSettled(workflow, state);
     await commitTransition(runDir, state, { status: "completed" });
     return finalResult(state);
   }
@@ -187,7 +193,7 @@ export async function completeNode(
   } else {
     delete current.branch;
   }
-  sweepSkippedNodes(workflow, state);
+  skipUnselectedBranches(workflow, state, node);
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
   // prepareNext 覆盖 current_node_id 完成，这里不置空。
   await saveRunState(runDir, state);
@@ -200,6 +206,7 @@ export async function settleTerminal(
   state: RunState,
   runDir: string,
 ): Promise<EngineResult> {
+  assertWorkflowSettled(workflow, state);
   const hasFailed = workflow.nodes.some(
     (node) => nodeState(state, node.id).status === "failed",
   );

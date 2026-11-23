@@ -41,9 +41,9 @@ V1 用 `needs`（反向数据依赖）同时承担两件事：数据依赖与执
 
 - 并行扇出 `fork`（AND-split）与并行汇合（AND-join）。
 
-关键点：V2 采用「控制图 + 边死活」模型，调度核心对「分叉类型」不敏感（§4），
-且**多入边汇合在本期的「分支汇合」中已经被用到**。因此 `fork` 是一处 localized
-扩展，后期新增不改调度规则，只需扩出边构造与 schema（见 §17）。本期先把通用模型落稳。
+关键点：V2 采用「控制图 + 边死活」模型，当前调度器沿一个活动节点直接解析唯一后继。
+多入边汇合在「分支汇合」中已经用到。未来增加 `fork` 可以复用边死活与汇合规则，
+但还需要扩展执行前沿以保存多个直接后继（见 §17）。
 
 ### 1.4 执行语义说明
 
@@ -130,7 +130,7 @@ inputs:
   - 终点 → `[]`
   - （扩展）`fork` → `fork`，全部为并列 live 出边；本期不实现
 - 入边 `incoming(nodeId)`：反转出边得到，形如 `(source, branchKey?)`。
-- 起始节点：无入边的节点（可以有多个）。
+- 入口节点：无入边的节点。每个工作流必须且只能有一个入口节点。
 
 ### 3.2 边死活是节点状态的纯函数
 
@@ -170,25 +170,39 @@ inc 为空                 → execute   // 起始节点
 - **分支汇合（XOR-join）**：被选中那条前驱 live、其余 dead，只等 live 的那条。（本期）
 - **并行汇合（AND-join）**：全部入边都是 live，等齐全部前驱。（随 `fork` 落地）
 
-> 多入边 + 该就绪规则在本期就被「分支汇合」用到（两条分支 `next` 到同一节点），
-> 因此调度核心本期即为通用形态；`fork` 落地时这条规则一字不改。
+> 多入边 + 该就绪规则在本期就被「分支汇合」用到（两条分支 `next` 到同一节点）。
+> `fork` 落地时可以复用这条规则，但需要扩展调度器的多后继状态。
 
 ### 4.1 跳过级联
 
-`sweepSkippedNodes` 按拓扑序遍历 `pending` 节点，处置为 `skip` 的标记为 `skipped`。
-拓扑序保证源节点先于目标处理，被跳过节点的出边随即变 dead，下游在后续位置自然被判为
-skip，一次单遍即可完成级联，无需多轮传播。
+`skipUnselectedBranches` 只从当前分支节点**未选中**的分支入口开始传播，不扫描整张图。
+队列中的节点只有在全部入边都为 dead 时才标记为 `skipped`；节点被标记后，其出边变 dead，
+再把后继加入队列。
+
+如果多条未选分支先汇合再继续向下，汇合节点可能被多个前驱重复加入队列。最后一次使其
+全部入边变 dead 的传播会重新判定并跳过该节点，因此不需要全局遍历或额外轮次。
 
 ### 4.2 选择下一个执行节点
 
-`nextExecutableNode` 按拓扑序返回第一个处置为 `execute` 的 `pending` 节点。
-本期无 `fork`，同一时刻就绪节点至多一个。（扩展）`fork` 落地后会让多个节点同时
-`execute`，取第一个执行、`advance` 后重新扫描依次执行其余。
+`start` 从唯一入口节点开始。此后每次 `advance` 都从刚完成的当前节点直接解析后继：
+
+```text
+next   → next 指向的节点
+branch → branch[本次上报的分支键]
+终点   → 没有直接后继
+```
+
+选中的后继仍要通过 §4 的入边规则确认能够执行。合法单入口工作流中它此时必定为
+`execute`；如果仍为 `wait` 或 `skip`，说明控制流或持久化状态不一致，直接报错。
+
+`continue` 也使用同一模型：`running` / `waiting` / `pending` 节点原样继续；当前节点已经
+`completed` 但交接尚未落盘时，直接解析它的后继。
 
 ### 4.3 拓扑序
 
-控制图用 Kahn 算法做拓扑排序，入度为 0 的节点按工作流声明顺序出队，保证顺序稳定、
-可复现。排序失败（仍有节点入度不为 0）即存在环，加载期报错。
+控制图仍用 Kahn 算法做拓扑排序，用于加载期成环检测和重跑下游计算。调度不再按拓扑序
+扫描节点，因此拓扑序不决定同一路径上的下一个节点；路径顺序由 `next` / `branch` 直接
+决定。排序失败（仍有节点入度不为 0）即存在环，加载期报错。
 
 ## 5. 节点执行协议
 
@@ -368,8 +382,9 @@ advance ... --status completed --branch rework   # 验收未过但验证本身�
 3. 所有出边目标节点存在。
 4. 分支键合法（`^[a-z][a-z0-9_-]*$`），节点内唯一。
 5. 控制图无环（Kahn 拓扑排序成功）。
-6. 每个数据依赖都支配其消费节点（§7）。
-7. inputs 模板仅使用 `params.*` 与 `nodes.<id>.outputs.<name>` 两类表达式。
+6. 控制图必须且只能有一个无入边入口节点。
+7. 每个数据依赖都支配其消费节点（§7）。
+8. inputs 模板仅使用 `params.*` 与 `nodes.<id>.outputs.<name>` 两类表达式。
 
 运行时若上报的分支键非法或前驱状态不满足，返回明确错误，绝不猜测目标。
 
@@ -444,7 +459,7 @@ release       completed            (入边: test→release live, fix→release d
 | --- | --- |
 | `engine/src/types.ts` | `nodeDefinitionSchema`：删 `needs` / `routes`，加互斥的 `next` / `branch`（`fork` 见 §17）；`nodeContextSchema`：删 `routes`，加 `branches`；`nodeRunStateSchema`：`route` → `branch` |
 | `engine/src/workflow/graph.ts` | 重写：successors（本期仅 `next` / `branch`）/ incoming、Kahn 拓扑、支配校验、`downstreamNodes` 走正向边；删除 `branchScopes` / `branchConvergenceDecisions` / `analyzeBranches` 及可达性缓存 |
-| `engine/src/runtime/scheduling.ts` | 重写 `nodeDisposition` 为边死活规则；保留 `nextExecutableNode` / `sweepSkippedNodes` 外层结构；删 `dependencyPlan` / `ownScopeDisposition` / `dependencyDisposition`；简化 `assertNodeCanRerun` |
+| `engine/src/runtime/scheduling.ts` | 使用单当前节点模型：`nextNodeAfter` 直接解析 `next` / `branch[key]`；`skipUnselectedBranches` 从未选分支入口局部传播 skip；`nodeToContinue` 处理断点续跑；删除全图 `nextExecutableNode` 扫描 |
 | `engine/src/workflow/inputs.ts` | 新增 `dataDependencies(inputs)` 提取器；`resolveInputs` 不变 |
 | `engine/src/runtime/execution.ts` | `prepareNode` 的 context 由 `branch` 推导 `branches`；`completeNode` 记录 `branch` |
 | `engine/src/runtime/reports.ts` | 校验分支键改为按 `node.branch`；`route` 相关改 `branch` |
@@ -456,7 +471,7 @@ release       completed            (入边: test→release live, fix→release d
 
 ## 15. 非目标
 
-- 本期不实现 `fork` 并行（设计已预留，见 §17）。
+- 本期不实现 `fork` 并行；未来扩展所需的执行前沿改造见 §17。
 - 真并发执行（多节点同时在跑）不在 V2 规划内。
 - 条件表达式或自动读取业务产物来选择分支（仍由节点运行时决定并上报）。
 - 节点失败后自动切换分支。
@@ -481,15 +496,17 @@ release       completed            (入边: test→release live, fix→release d
 
 ## 17. fork 扩展位（后期新增）
 
-`fork` 本期不实现，但 V2 的控制图模型已为它留好位置。落地时的改动是局部的：
+`fork` 本期不实现。控制图、边死活和汇合判定可以复用，但当前调度器采用单当前节点模型，
+引入 `fork` 时需要增加“当前完成节点产生多个直接后继”的执行前沿状态：
 
 1. schema（`types.ts`）增加互斥字段 `fork: 节点 id 数组（≥ 2，唯一）`。
 2. `successors(node)` 增加分支：`fork → fork`，作为并列的 live 出边（§3.1）。
 3. 加载校验增加 `fork` 长度与目标唯一性检查（§12.2）。
-4. 去掉 §4.2「就绪节点至多一个」的前提；主循环逐个执行就绪集合，无其它改动。
+4. 调度从单后继扩展为多个后继，并持久化尚未执行的就绪分支，或在恢复时从节点状态重建
+   该执行前沿。
 
-**调度规则（§4）、边死活（§3.2）、支配校验（§7）、状态模型（§6）全部不变**——
-因为多入边汇合与「等齐 live 前驱」在分支汇合里已经是通用实现。
+**边死活（§3.2）、汇合规则（§4）、支配校验（§7）、节点状态（§6）可以复用**；
+变化集中在调度器如何保存和恢复多个活跃后继。
 
 示例：
 

@@ -7,40 +7,24 @@ import {
 import {
   type IncomingEdge,
   incomingEdges,
-  topologicalNodes,
+  successorEdges,
 } from "../workflow/graph.js";
 
-/**
- * 选出 continue 要执行的节点：优先沿用 run.json 中未完成的当前节点（保证中断后可续跑），
- * 否则按拓扑顺序取第一个入边已就绪的未完成节点。
- */
-export function nodeToExecute(
-  workflow: Workflow,
-  state: RunState,
-): WorkflowNode | undefined {
-  if (state.current_node_id) {
-    const node = workflow.nodes.find(
-      (candidate) => candidate.id === state.current_node_id,
-    );
-    if (!node) throw new Error(`Run state has no node: ${state.current_node_id}`);
-    if (isUnfinished(state, node.id)) return node;
-  }
-
-  return nextExecutableNode(workflow, state);
-}
-
-/** completed / failed / skipped 视为已结束。 */
-function isUnfinished(state: RunState, nodeId: string): boolean {
-  const status = nodeState(state, nodeId).status;
-  return status !== "completed" && status !== "failed" && status !== "skipped";
-}
-
 type EdgeStatus = "live" | "dead" | "pending";
+type NodeDisposition =
+  | { kind: "execute" }
+  | { kind: "wait" }
+  | { kind: "skip" };
+
+function nodeById(workflow: Workflow, nodeId: string): WorkflowNode {
+  const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) throw new Error(`Unknown node: ${nodeId}`);
+  return node;
+}
 
 /**
- * 边死活是源节点状态的纯函数（不持久化）：
- * 源 skipped → dead；源 completed 时 next 恒 live、branch 命中所选分支键 live 否则 dead；
- * 其它（pending/running/waiting/failed）→ pending。
+ * 边的死活只由源节点状态决定。分支选择没有被持久化成额外的边表，
+ * 因而不存在 run.json 中节点状态与边状态不一致的问题。
  */
 function edgeStatus(state: RunState, edge: IncomingEdge): EdgeStatus {
   const source = nodeState(state, edge.source);
@@ -52,15 +36,11 @@ function edgeStatus(state: RunState, edge: IncomingEdge): EdgeStatus {
   return "pending";
 }
 
-type NodeDisposition =
-  | { kind: "execute" }
-  | { kind: "wait" }
-  | { kind: "skip" };
-
 /**
- * 入边就绪规则（同时覆盖分支汇合与并行汇合）：
- * 无入边 → execute（起始节点）；任一入边 pending → wait；
- * 否则全部已定，任一 live → execute，全部 dead → skip。
+ * 节点是否已经具备执行条件：
+ * - 无入边：入口节点；
+ * - 任一入边 pending：等待；
+ * - 入边均已定：有 live 就执行，全部 dead 才跳过。
  */
 function nodeDisposition(
   workflow: Workflow,
@@ -79,6 +59,101 @@ function nodeDisposition(
   return anyLive ? { kind: "execute" } : { kind: "skip" };
 }
 
+/**
+ * 当前节点完成后唯一选中的后继：
+ * next → 固定目标；branch → 本次上报分支键对应的目标；终点 → 无后继。
+ */
+function selectedSuccessor(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): WorkflowNode | undefined {
+  if (node.next !== undefined) return nodeById(workflow, node.next);
+  if (!node.branch) return undefined;
+
+  const selected = nodeState(state, node.id).branch;
+  if (!selected) {
+    throw new Error(`Completed branch node "${node.id}" has no selected branch`);
+  }
+  const target = node.branch[selected];
+  if (!target) {
+    throw new Error(`Unknown selected branch "${selected}" for node "${node.id}"`);
+  }
+  return nodeById(workflow, target);
+}
+
+/** 工作流唯一入口节点；图加载时已校验恰好一个。 */
+export function entryNode(workflow: Workflow): WorkflowNode {
+  const entry = workflow.nodes.find(
+    (node) => incomingEdges(workflow, node.id).length === 0,
+  );
+  if (!entry) throw new Error("Workflow control graph has no entry node");
+  return entry;
+}
+
+/**
+ * 从刚完成的节点直接推进。
+ *
+ * 单入口、单当前节点的工作流里，选中的后继必须直接进入 execute。出现 wait / skip
+ * 说明跳过传播、控制流或持久化状态已经损坏，属于不变量错误，不是另一种合法路径。
+ */
+export function nextNodeAfter(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): WorkflowNode | undefined {
+  if (nodeState(state, node.id).status !== "completed") {
+    throw new Error(`Cannot resolve a successor for node "${node.id}" before it is completed`);
+  }
+
+  const candidate = selectedSuccessor(workflow, state, node);
+  if (!candidate) return undefined;
+
+  const candidateState = nodeState(state, candidate.id);
+  if (candidateState.status !== "pending") {
+    throw new Error(
+      `Successor "${candidate.id}" of node "${node.id}" is already ${candidateState.status}`,
+    );
+  }
+
+  const disposition = nodeDisposition(workflow, state, candidate);
+  if (disposition.kind === "execute") return candidate;
+
+  if (disposition.kind === "wait") {
+    throw new Error(
+      `Workflow state is inconsistent after node "${node.id}": successor "${candidate.id}" is still waiting`,
+    );
+  }
+
+  throw new Error(
+    `Workflow state is inconsistent after node "${node.id}": successor "${candidate.id}" is skipped`,
+  );
+}
+
+/**
+ * continue 的目标：
+ * - running / waiting / pending：继续或重放同一个节点；
+ * - completed：从这个已完成节点直接解析后继；
+ * - 没有当前节点：从第一个入口开始。
+ */
+export function nodeToContinue(
+  workflow: Workflow,
+  state: RunState,
+): WorkflowNode | undefined {
+  if (!state.current_node_id) return entryNode(workflow);
+
+  const node = nodeById(workflow, state.current_node_id);
+  const status = nodeState(state, node.id).status;
+  if (status === "completed") return nextNodeAfter(workflow, state, node);
+  if (status === "pending" || status === "running" || status === "waiting") {
+    return node;
+  }
+  if (status === "skipped") {
+    throw new Error(`Current node "${node.id}" cannot be skipped`);
+  }
+  return undefined;
+}
+
 function markNodeSkipped(state: RunState, nodeId: string): void {
   const node = nodeState(state, nodeId);
   node.status = "skipped";
@@ -91,28 +166,52 @@ function markNodeSkipped(state: RunState, nodeId: string): void {
 }
 
 /**
- * 按拓扑序将处置为 skip 的 pending 节点标记为 skipped。
- * 源节点先于目标处理，被跳过节点的出边随即变 dead，下游自然被判 skip，单遍即可完成级联。
+ * 分支完成后，只从未选中的分支入口开始做 skip 级联。
+ *
+ * 一个节点只有在其全部入边都已确定为 dead 时才跳过；因此两条未选分支汇合时，
+ * 较晚变成 dead 的那条路径会再次触发该汇合节点的判定。局部队列不需要扫描整张图。
  */
-export function sweepSkippedNodes(workflow: Workflow, state: RunState): void {
-  for (const node of topologicalNodes(workflow)) {
+export function skipUnselectedBranches(
+  workflow: Workflow,
+  state: RunState,
+  branchNode: WorkflowNode,
+): void {
+  if (!branchNode.branch) return;
+
+  const selected = nodeState(state, branchNode.id).branch;
+  if (!selected) {
+    throw new Error(`Completed branch node "${branchNode.id}" has no selected branch`);
+  }
+
+  const skipQueue: WorkflowNode[] = successorEdges(branchNode)
+    .filter((edge) => edge.branchKey !== selected)
+    .map((edge) => nodeById(workflow, edge.target));
+
+  for (let index = 0; index < skipQueue.length; index += 1) {
+    const node = skipQueue[index];
+    if (!node) continue;
     if (nodeState(state, node.id).status !== "pending") continue;
-    if (nodeDisposition(workflow, state, node).kind === "skip") {
-      markNodeSkipped(state, node.id);
+    if (nodeDisposition(workflow, state, node).kind !== "skip") continue;
+
+    markNodeSkipped(state, node.id);
+    for (const edge of successorEdges(node)) {
+      skipQueue.push(nodeById(workflow, edge.target));
     }
   }
 }
 
-/** 只选择可执行节点；分支跳过的状态传播由 sweepSkippedNodes 统一完成。 */
-export function nextExecutableNode(
-  workflow: Workflow,
-  state: RunState,
-): WorkflowNode | undefined {
-  for (const node of topologicalNodes(workflow)) {
-    if (nodeState(state, node.id).status !== "pending") continue;
-    if (nodeDisposition(workflow, state, node).kind === "execute") return node;
+/** 无节点可继续时，确认没有遗留的 pending / running / waiting 节点。 */
+export function assertWorkflowSettled(workflow: Workflow, state: RunState): void {
+  const unfinished = workflow.nodes
+    .filter((node) => {
+      const status = nodeState(state, node.id).status;
+      return status === "pending" || status === "running" || status === "waiting";
+    })
+    .map((node) => `${node.id} (${nodeState(state, node.id).status})`);
+
+  if (unfinished.length > 0) {
+    throw new Error(`Workflow cannot finish with unfinished nodes: ${unfinished.join(", ")}`);
   }
-  return undefined;
 }
 
 export function assertNodeCanRerun(
