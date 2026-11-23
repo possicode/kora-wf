@@ -20,7 +20,7 @@ export interface LoadedRun {
 
 /** 读取 run 状态并重新加载对应工作流；工作流内容哈希变了就报错，避免用新定义跑旧的 run。 */
 export async function loadRun(options: RunOptions): Promise<LoadedRun> {
-  const runDir = runDirectory(options.workspaceRoot, options.runId);
+  const runDir = runDirectory(options.runId);
   if (!existsSync(path.join(runDir, "run.json"))) {
     throw new Error(`Run not found: ${options.runId}`);
   }

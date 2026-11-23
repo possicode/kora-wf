@@ -27,6 +27,7 @@ const workflowSkillRoot = (root: string): string =>
   path.join(root, ".agents", "skills", "kora-wf");
 
 afterEach(async () => {
+  delete process.env.KORA_WF_DATA_DIR;
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
 });
 
@@ -1488,10 +1489,13 @@ nodes:
     expect(listed.workflows.find((workflow) => workflow.id === "broken")?.params).toEqual({});
   });
 
-  it("uses user-level resources while keeping run state in the workspace", async () => {
+  it("stores run state under the data directory, separate from workspace and resources", async () => {
     const resourceRoot = await createFixture();
     const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "workflow-workspace-"));
     temporaryRoots.push(workspaceRoot);
+    const dataDir = await mkdtemp(path.join(os.tmpdir(), "workflow-data-"));
+    temporaryRoots.push(dataDir);
+    process.env.KORA_WF_DATA_DIR = dataDir;
     const skillRoot = workflowSkillRoot(resourceRoot);
 
     const listed = await chooseWorkflow(skillRoot);
@@ -1508,18 +1512,20 @@ nodes:
     expect(first.action).toBe("execute_node");
     if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
 
+    // run 产物落在用户级数据目录，而非工作区或资源目录。
     expect(first.output_directory).toContain(
-      path.join(workspaceRoot, ".workflow", "runs", first.run_id),
+      path.join(dataDir, "runs", first.run_id),
     );
     const context = await readFile(first.context_path, "utf8");
     expect(context).toContain("workspace_root:");
     expect(context).not.toContain("project_root:");
     expect(
       await readFile(
-        path.join(workspaceRoot, ".workflow", "runs", first.run_id, "run.json"),
+        path.join(dataDir, "runs", first.run_id, "run.json"),
         "utf8",
       ),
     ).toContain('"workflow_id": "test"');
+    expect(existsSync(path.join(workspaceRoot, ".workflow"))).toBe(false);
     expect(existsSync(path.join(resourceRoot, ".workflow"))).toBe(false);
   });
 
@@ -1711,6 +1717,9 @@ nodes:
 `,
     "utf8",
   );
+
+  // run 状态与产物统一存放在用户级数据目录；测试里指向该临时 root 下的 .workflow 以保持隔离。
+  process.env.KORA_WF_DATA_DIR = path.join(root, ".workflow");
 
   return root;
 }

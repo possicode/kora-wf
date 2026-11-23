@@ -53,7 +53,7 @@ export type {
  * 2. agent 执行完用 `advance` 上报结果；
  * 3. 引擎判定成功/失败/等待，再推进下一节点。
  *
- * 全部状态写在 `.workflow/runs/<run_id>/run.json`，revision 用于拒绝过期上报。
+ * 全部状态写在 `~/.kora-wf/workflow/runs/<run_id>/run.json`，revision 用于拒绝过期上报。
  * 本文件只保留公开命令的编排，执行细节位于 `runtime/`。
  */
 
@@ -81,7 +81,7 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
   );
   const params = resolveWorkflowParams(workflow, options.params);
   const state = createRunState(workflow, digest, params);
-  const runDir = runDirectory(options.workspaceRoot, state.run_id);
+  const runDir = runDirectory(state.run_id);
 
   await mkdir(runDir, { recursive: true });
   await saveRunState(runDir, state);

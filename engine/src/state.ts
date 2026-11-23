@@ -1,4 +1,5 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import {
@@ -64,9 +65,19 @@ export function nodeState(state: RunState, nodeId: string): NodeRunState {
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
-export function runDirectory(workspaceRoot: string, runId: string): string {
+/**
+ * 所有 run 的状态与产物统一存放在用户目录下的 `~/.kora-wf/workflow`，
+ * 与具体工作区解耦。可用环境变量 `KORA_WF_DATA_DIR` 覆盖（主要供测试隔离使用）。
+ */
+export function runsDataDirectory(): string {
+  const override = process.env.KORA_WF_DATA_DIR;
+  if (override && override.length > 0) return override;
+  return path.join(os.homedir(), ".kora-wf", "workflow");
+}
+
+export function runDirectory(runId: string): string {
   if (!RUN_ID.test(runId)) {
     throw new Error(`Invalid run id: ${runId}`);
   }
-  return path.join(workspaceRoot, ".workflow", "runs", runId);
+  return path.join(runsDataDirectory(), "runs", runId);
 }
