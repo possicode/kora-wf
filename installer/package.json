@@ -28,9 +28,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "assets:build-engine": "npm --prefix ../engine run build",
     "assets:prepare": "node scripts/prepare-assets.mjs",
     "assets:clean": "node scripts/clean-assets.mjs",
-    "prepack": "npm run build && npm run assets:prepare",
+    "prepack": "npm run build && npm run assets:build-engine && npm run assets:prepare",
     "postpack": "npm run assets:clean",
     "test": "node --import tsx --test test/*.test.ts",
     "prepublishOnly": "npm run typecheck && npm test"
