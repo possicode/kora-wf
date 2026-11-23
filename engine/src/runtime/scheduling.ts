@@ -63,20 +63,35 @@ function ownScopeDisposition(
   return unresolved ? { kind: "wait" } : { kind: "execute" };
 }
 
-function dependencyDisposition(
-  workflow: Workflow,
-  state: RunState,
-  node: WorkflowNode,
-): NodeDisposition {
+/**
+ * 节点依赖的静态分类：与运行时状态无关，只取决于工作流结构。
+ * plainDependencies 是无相关 branch scope 的普通依赖；
+ * branchGroups 按 decision -> route -> 依赖列表 组织汇合分支依赖。
+ */
+interface DependencyPlan {
+  plainDependencies: readonly string[];
+  branchGroups: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+}
+
+const dependencyPlanCache = new WeakMap<Workflow, Map<string, DependencyPlan>>();
+
+function dependencyPlan(workflow: Workflow, node: WorkflowNode): DependencyPlan {
+  let plans = dependencyPlanCache.get(workflow);
+  if (!plans) {
+    plans = new Map<string, DependencyPlan>();
+    dependencyPlanCache.set(workflow, plans);
+  }
+  const cached = plans.get(node.id);
+  if (cached) return cached;
+
   const nodeScopes = branchScopes(workflow);
   const convergenceDecisions = branchConvergenceDecisions(workflow, node.id);
   const plainDependencies: string[] = [];
   const branchGroups = new Map<string, Map<string, string[]>>();
 
   for (const dependencyId of node.needs) {
-    const dependencyScopes = nodeScopes.get(dependencyId) ?? [];
     let grouped = false;
-    for (const scope of dependencyScopes) {
+    for (const scope of nodeScopes.get(dependencyId) ?? []) {
       if (!convergenceDecisions.has(scope.decision)) continue;
       grouped = true;
       const byRoute = branchGroups.get(scope.decision) ?? new Map<string, string[]>();
@@ -87,6 +102,18 @@ function dependencyDisposition(
     }
     if (!grouped) plainDependencies.push(dependencyId);
   }
+
+  const plan: DependencyPlan = { plainDependencies, branchGroups };
+  plans.set(node.id, plan);
+  return plan;
+}
+
+function dependencyDisposition(
+  workflow: Workflow,
+  state: RunState,
+  node: WorkflowNode,
+): NodeDisposition {
+  const { plainDependencies, branchGroups } = dependencyPlan(workflow, node);
 
   for (const dependencyId of plainDependencies) {
     const dependency = nodeState(state, dependencyId);

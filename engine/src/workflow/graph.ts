@@ -51,7 +51,12 @@ export function downstreamNodes(workflow: Workflow, nodeId: string): WorkflowNod
   return topologicalNodes(workflow).filter((node) => affected.has(node.id));
 }
 
+const dependentsCache = new WeakMap<Workflow, Map<string, string[]>>();
+
 function dependentNodes(workflow: Workflow): Map<string, string[]> {
+  const cached = dependentsCache.get(workflow);
+  if (cached) return cached;
+
   const dependents = new Map<string, string[]>();
   for (const node of workflow.nodes) {
     for (const dependency of node.needs) {
@@ -60,10 +65,29 @@ function dependentNodes(workflow: Workflow): Map<string, string[]> {
       dependents.set(dependency, list);
     }
   }
+  dependentsCache.set(workflow, dependents);
   return dependents;
 }
 
+const reachableCache = new WeakMap<
+  Map<string, string[]>,
+  Map<string, Set<string>>
+>();
+
+/**
+ * 计算从 nodeId 出发沿 dependents 可达的节点集合。
+ * 结果按 dependents 实例记忆化，跨 validateWorkflowGraph 与 analyzeBranches 共享；
+ * 返回的集合被视为只读，调用方不得修改。
+ */
 function reachableNodes(nodeId: string, dependents: Map<string, string[]>): Set<string> {
+  let perTarget = reachableCache.get(dependents);
+  if (!perTarget) {
+    perTarget = new Map<string, Set<string>>();
+    reachableCache.set(dependents, perTarget);
+  }
+  const cached = perTarget.get(nodeId);
+  if (cached) return cached;
+
   const reachable = new Set<string>();
   const stack = [nodeId];
   while (stack.length > 0) {
@@ -72,19 +96,20 @@ function reachableNodes(nodeId: string, dependents: Map<string, string[]>): Set<
     reachable.add(current);
     stack.push(...(dependents.get(current) ?? []));
   }
+  perTarget.set(nodeId, reachable);
   return reachable;
 }
 
 export function validateWorkflowGraph(workflow: Workflow): void {
-  const ids = new Set<string>();
+  const nodesById = new Map<string, WorkflowNode>();
   for (const node of workflow.nodes) {
-    if (ids.has(node.id)) throw new Error(`Duplicate node id: ${node.id}`);
-    ids.add(node.id);
+    if (nodesById.has(node.id)) throw new Error(`Duplicate node id: ${node.id}`);
+    nodesById.set(node.id, node);
   }
 
   for (const node of workflow.nodes) {
     for (const dependency of node.needs) {
-      if (!ids.has(dependency)) {
+      if (!nodesById.has(dependency)) {
         throw new Error(`Node "${node.id}" depends on unknown node "${dependency}"`);
       }
     }
@@ -108,7 +133,7 @@ export function validateWorkflowGraph(workflow: Workflow): void {
     );
 
     for (const [route, targetId] of Object.entries(source.routes)) {
-      const target = workflow.nodes.find((node) => node.id === targetId);
+      const target = nodesById.get(targetId);
       if (!target) {
         throw new Error(
           `Route "${route}" of node "${source.id}" points to unknown node "${targetId}"`,
@@ -190,40 +215,27 @@ function analyzeBranches(workflow: Workflow): BranchAnalysis {
   for (const source of workflow.nodes) {
     if (!source.routes) continue;
     const routes = Object.entries(source.routes);
-    const reachByTarget = new Map(
-      routes.map(([, target]) => [
-        target,
-        reachableNodes(target, dependents),
-      ]),
-    );
 
+    // 对每个可达节点统计：被多少条同级 route 的目标可达，以及其中一条 route。
+    // 只被一条 route 可达 => 继承该 route 的独占 scope；
+    // 被多条 route 可达 => 该 decision 的汇合节点。
+    const reach = new Map<string, { count: number; route: string }>();
     for (const [route, target] of routes) {
-      const otherReachable = new Set<string>();
-      for (const [otherRoute, otherTarget] of routes) {
-        if (otherRoute === route) continue;
-        for (const nodeId of reachByTarget.get(otherTarget) ?? []) {
-          otherReachable.add(nodeId);
+      for (const nodeId of reachableNodes(target, dependents)) {
+        const entry = reach.get(nodeId);
+        if (entry) {
+          entry.count += 1;
+        } else {
+          reach.set(nodeId, { count: 1, route });
         }
-      }
-
-      for (const nodeId of reachByTarget.get(target) ?? []) {
-        if (otherReachable.has(nodeId)) continue;
-        result.get(nodeId)?.push({
-          decision: source.id,
-          route,
-        });
       }
     }
 
-    for (const node of workflow.nodes) {
-      let reachableRouteCount = 0;
-      for (const [, target] of routes) {
-        if (reachByTarget.get(target)?.has(node.id)) {
-          reachableRouteCount += 1;
-        }
-      }
-      if (reachableRouteCount > 1) {
-        convergenceDecisions.get(node.id)?.add(source.id);
+    for (const [nodeId, entry] of reach) {
+      if (entry.count === 1) {
+        result.get(nodeId)?.push({ decision: source.id, route: entry.route });
+      } else {
+        convergenceDecisions.get(nodeId)?.add(source.id);
       }
     }
   }
