@@ -8,9 +8,10 @@ description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回�
 ## 何时使用
 
 - 用户输入 `/kora-wf`
+- 用户给出 `workflow: <workflow-name>`，要开新 run 并直接指定工作流
 - 用户要求继续某个 run，并给出 `run_id: <run-id>`
 
-对用户只展示这两种入口，不要暴露 engine 命令。
+对用户只展示这三种入口，不要暴露 engine 命令。
 
 ## 调用引擎
 
@@ -38,13 +39,24 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ### 分流
 
-看消息里有没有 `run_id:`：
+按下面的顺序判断，命中第一条即停。先看 `run_id:`，再看 `workflow:`：
 
-- 有，且用户明确要求从指定节点重跑 → `rerun <run-id> --node <node-id>`
-- 有 → `continue <run-id>`
-- 没有，用户明确要求重跑 → 索要 run id；同时缺少节点时一并索要，拿到后结束本轮回复
-- 没有，用户要「继续」→ 索要 run id 并结束本轮回复，不要自己查找
-- 没有，用户要开新 run → `choose`，把 `workflows` 原样交给用户选，再 `start <workflow-name>`
+**A. 消息里有 `run_id:`**
+
+- 用户要求重跑且指定了节点 → `rerun <run-id> --node <node-id>`
+- 用户要求重跑但没给节点 → 先询问从哪个节点开始，拿到后再 `rerun`，不要自己猜节点
+- 否则 → `continue <run-id>`
+
+**B. 没有 `run_id:`，但有 `workflow: <workflow-name>`**
+
+- 直接 `start <workflow-name>`，不 `choose` 也不询问；用户已明确给出的参数用 `--param` 传
+- 仅当命令报错时回退 `choose`：报 `Invalid workflow name` → 把 `workflows` 原样交给用户选；
+  提示缺 `required` 参数 → 用返回的 `params` 询问后重试
+
+**C. 既没有 `run_id:` 也没有 `workflow:`**
+
+- 用户要开新 run → `choose`，把 `workflows` 原样交给用户选，再 `start <workflow-name>`
+- 用户要「继续」或重跑 → 索要 run id（重跑同时缺节点时一并索要），结束本轮回复，不要自己查找
 
 收到 `execute_node` 或 `request_input` 后，记下 `run_id`、`node_id`、`revision`、`context_path`、`output_directory`。
 
