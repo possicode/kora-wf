@@ -1,6 +1,11 @@
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { createRunState, nodeState, runDirectory, saveRunState } from "./state.js";
+import {
+  createRunState,
+  nodeState,
+  runDirectory,
+  saveRunState,
+} from "./state.js";
 import type { EngineResult } from "./types.js";
 import {
   WORKFLOW_DIRECTORY_LABEL,
@@ -17,24 +22,16 @@ import type {
 } from "./runtime/contracts.js";
 import {
   completeNode,
-  prepareNext,
   prepareNode,
   settleTerminal,
 } from "./runtime/execution.js";
-import {
-  parseReport,
-  guardAgainstStaleReport,
-} from "./runtime/reports.js";
-import {
-  finalResult,
-  replayWaiting,
-} from "./runtime/results.js";
-import {
-  assertRecordedArtifacts,
-  loadRun,
-} from "./runtime/run.js";
+import { parseReport, guardAgainstStaleReport } from "./runtime/reports.js";
+import { finalResult, replayWaiting } from "./runtime/results.js";
+import { assertRecordedArtifacts, loadRun } from "./runtime/run.js";
 import {
   assertNodeCanRerun,
+  entryNode,
+  nextNodeAfter,
   nodeToContinue,
 } from "./runtime/scheduling.js";
 
@@ -86,7 +83,15 @@ export async function startRun(options: StartOptions): Promise<EngineResult> {
   await mkdir(runDir, { recursive: true });
   await saveRunState(runDir, state);
 
-  return prepareNext({ workflow, state, runDir, workspaceRoot: options.workspaceRoot });
+  // start 一定从唯一入口节点开始，不存在"无节点可执行"的收尾情况。
+  const node = entryNode(workflow);
+  return prepareNode({
+    workflow,
+    node,
+    state,
+    runDir,
+    workspaceRoot: options.workspaceRoot,
+  });
 }
 
 /**
@@ -130,7 +135,9 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
  */
 export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
-  const node = workflow.nodes.find((candidate) => candidate.id === options.node);
+  const node = workflow.nodes.find(
+    (candidate) => candidate.id === options.node,
+  );
   if (!node) throw new Error(`Unknown node: ${options.node}`);
 
   if (nodeState(state, node.id).status === "skipped") {
@@ -176,7 +183,9 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
  * 提交当前节点的执行结果：先校验上报合法且未过期，再按 completed/waiting/failed 落盘。
  * completed 时直接沿当前节点选中的出边推进，不再重新扫描整张控制图。
  */
-export async function advanceRun(options: AdvanceOptions): Promise<EngineResult> {
+export async function advanceRun(
+  options: AdvanceOptions,
+): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
 
   if (state.status === "completed" || state.status === "failed") {
@@ -209,11 +218,15 @@ export async function advanceRun(options: AdvanceOptions): Promise<EngineResult>
   });
   if (completed) return completed;
 
-  return prepareNext({
+  // 节点已完成：沿选中的出边找直接后继，没有后继就收尾整条 run。
+  const nextNode = nextNodeAfter(workflow, state, node);
+  if (!nextNode) return settleTerminal(workflow, state, runDir);
+
+  return prepareNode({
     workflow,
+    node: nextNode,
     state,
     runDir,
     workspaceRoot: options.workspaceRoot,
-    completedNode: node,
   });
 }

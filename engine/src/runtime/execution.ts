@@ -19,35 +19,9 @@ import {
 } from "./results.js";
 import {
   assertWorkflowSettled,
-  entryNode,
-  nextNodeAfter,
   skipUnselectedBranches,
 } from "./scheduling.js";
 import { commitTransition } from "./transition.js";
-
-interface PrepareNextOptions {
-  workspaceRoot: string;
-  workflow: Workflow;
-  state: RunState;
-  runDir: string;
-  /** 刚完成并需要解析后继的节点；start 没有完成节点，因此缺省。 */
-  completedNode?: WorkflowNode;
-}
-
-/** start 准备唯一入口；advance 从刚完成的节点准备直接后继。 */
-export async function prepareNext(options: PrepareNextOptions): Promise<EngineResult> {
-  const { workflow, state, runDir, workspaceRoot, completedNode } = options;
-  const node = completedNode
-    ? nextNodeAfter(workflow, state, completedNode)
-    : entryNode(workflow);
-  if (!node) {
-    assertWorkflowSettled(workflow, state);
-    await commitTransition(runDir, state, { status: "completed" });
-    return finalResult(state);
-  }
-
-  return prepareNode({ workflow, node, state, runDir, workspaceRoot });
-}
 
 interface PrepareOptions {
   workspaceRoot: string;
@@ -195,7 +169,7 @@ export async function completeNode(
   }
   skipUnselectedBranches(workflow, state, node);
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
-  // prepareNext 覆盖 current_node_id 完成，这里不置空。
+  // prepareNode 覆盖 current_node_id 完成，这里不置空。
   await saveRunState(runDir, state);
   return undefined;
 }
