@@ -7,5 +7,6 @@ installer/dist/
 coverage/
 installer/assets/
 installer/*.tgz
+.agents/skills/kora-wf/scripts/run.mjs
 .DS_Store
 /.codegraph/

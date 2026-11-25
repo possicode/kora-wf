@@ -28,6 +28,13 @@ run_id: <run-id>
 Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行 `choose`、`start`、
 `advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名或 run id。
 
+`.agents/skills/kora-wf/scripts/run.mjs` 是 `engine/` 的构建产物，不提交到仓库。在本仓库中
+处理 `/kora-wf` 前，若该文件不存在，或 `engine/src/` 有改动尚未重新构建，先执行：
+
+```bash
+npm --prefix engine ci && npm --prefix engine run build
+```
+
 # 节点技能规范
 
 创建或更新 workflow 节点技能时必须执行以下规则：
