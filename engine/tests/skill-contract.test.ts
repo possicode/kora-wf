@@ -4,7 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { nodeReportStatuses, workflowSchema } from "../src/types.js";
+import { nodeReportStatuses } from "../src/protocol.js";
+import { workflowSchema } from "../src/workflow/schema.js";
 
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

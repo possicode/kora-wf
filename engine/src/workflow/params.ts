@@ -1,5 +1,5 @@
 import YAML from "yaml";
-import type { ParamSpec, Workflow } from "../types.js";
+import type { ParamSpec, Workflow } from "./schema.js";
 
 export function resolveWorkflowParams(
   workflow: Workflow,

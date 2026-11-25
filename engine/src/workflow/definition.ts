@@ -8,7 +8,7 @@ import {
   type Workflow,
   type WorkflowSummary,
   workflowSchema,
-} from "../types.js";
+} from "./schema.js";
 import { validateWorkflowGraph } from "./graph.js";
 
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;

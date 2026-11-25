@@ -1,5 +1,12 @@
-import type { Workflow, WorkflowNode } from "../types.js";
 import { dataDependencies } from "./inputs.js";
+import type { Workflow, WorkflowNode } from "./schema.js";
+
+/** 按 id 取节点；不存在即抛错。全引擎只有这一份实现。 */
+export function nodeById(workflow: Workflow, nodeId: string): WorkflowNode {
+  const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) throw new Error(`Unknown node: ${nodeId}`);
+  return node;
+}
 
 /** 控制图的一条有向边：从 source/node 指向 target；branchKey 仅分支出边携带。 */
 export interface ControlEdge {
@@ -95,12 +102,6 @@ export function downstreamNodes(workflow: Workflow, nodeId: string): WorkflowNod
     stack.push(...successorEdges(nodeById(workflow, id)).map((edge) => edge.target));
   }
   return topologicalNodes(workflow).filter((node) => affected.has(node.id));
-}
-
-function nodeById(workflow: Workflow, nodeId: string): WorkflowNode {
-  const node = workflow.nodes.find((candidate) => candidate.id === nodeId);
-  if (!node) throw new Error(`Unknown node: ${nodeId}`);
-  return node;
 }
 
 /** START 虚拟源的哨兵；真实节点 id 必以小写字母开头，空串不会与之冲突。 */

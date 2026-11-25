@@ -1,4 +1,11 @@
-import type { RunState } from "../types.js";
+/**
+ * 解析模板所需的取值来源。只声明用到的字段，避免 workflow/ 反向依赖 state/；
+ * run.json 的 RunState 结构上满足它，可直接传入。
+ */
+export interface InputSources {
+  params: Record<string, unknown>;
+  nodes: Record<string, { status: string; outputs: Record<string, { path: string }> }>;
+}
 
 /** 匹配 inputs 模板中的 ${nodes.<id>.outputs.<name>} 引用，捕获被依赖的节点 id。 */
 const NODE_OUTPUT_REFERENCE = /\$\{\s*nodes\.([a-z][a-z0-9_-]*)\.outputs\.[a-z][a-z0-9_-]*\s*\}/g;
@@ -30,28 +37,28 @@ export function dataDependencies(inputs: Record<string, unknown>): Set<string> {
 
 export function resolveInputs(
   inputs: Record<string, unknown>,
-  state: RunState,
+  sources: InputSources,
 ): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(inputs).map(([key, value]) => [
       key,
-      resolveTemplate(value, state),
+      resolveTemplate(value, sources),
     ]),
   );
 }
 
 function resolveTemplate(
   value: unknown,
-  state: RunState,
+  sources: InputSources,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplate(item, state));
+    return value.map((item) => resolveTemplate(item, sources));
   }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        resolveTemplate(item, state),
+        resolveTemplate(item, sources),
       ]),
     );
   }
@@ -59,11 +66,11 @@ function resolveTemplate(
 
   const exact = value.match(/^\$\{(.+)\}$/);
   if (exact?.[1]) {
-    return getTemplateValue(exact[1], state);
+    return getTemplateValue(exact[1], sources);
   }
 
   return value.replace(/\$\{([^}]+)\}/g, (_match, expression: string) => {
-    const resolved = getTemplateValue(expression, state);
+    const resolved = getTemplateValue(expression, sources);
     if (resolved === null && expression.startsWith("nodes.")) {
       throw new Error(
         `Cannot embed output from a skipped node in a string: ${expression}`,
@@ -75,11 +82,11 @@ function resolveTemplate(
 
 function getTemplateValue(
   expression: string,
-  state: RunState,
+  sources: InputSources,
 ): unknown {
   const segments = expression.split(".");
   if (segments[0] === "params" && segments[1]) {
-    return getNested(state.params, segments.slice(1), expression);
+    return getNested(sources.params, segments.slice(1), expression);
   }
   if (
     segments[0] === "nodes" &&
@@ -89,7 +96,7 @@ function getTemplateValue(
   ) {
     const nodeId = segments[1];
     const outputName = segments[3];
-    const node = state.nodes[nodeId];
+    const node = sources.nodes[nodeId];
     const output = node?.outputs[outputName];
     if (!output) {
       if (node?.status === "skipped") return null;

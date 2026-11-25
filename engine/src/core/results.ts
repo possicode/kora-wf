@@ -1,0 +1,81 @@
+import type {
+  ExecuteNode,
+  NodeHandoff,
+  ReportFailure,
+  RequestInput,
+  RunFinished,
+} from "../protocol.js";
+import { nodePaths } from "../state/layout.js";
+import { type ArtifactState, type RunState, nodeState } from "../state/schema.js";
+import type { Run } from "../state/store.js";
+import type { WorkflowNode } from "../workflow/schema.js";
+
+/**
+ * 把 run 状态翻译成对外返回值。这里只读状态，不做任何迁移。
+ */
+
+/** 请 agent 执行节点；revision 取自刚刚完成的交接。 */
+export function executeResult(run: Run, node: WorkflowNode): ExecuteNode {
+  return { action: "execute_node", ...handoff(run, node) };
+}
+
+/** 请 agent 追问用户；同一 revision 可以被 continue 重放任意次。 */
+export function waitingResult(run: Run, node: WorkflowNode): RequestInput {
+  const question = nodeState(run.state, node.id).question ?? "";
+  return { action: "request_input", ...handoff(run, node), question };
+}
+
+/** 节点刚刚失败：带上出错节点、错误信息和已有产物。 */
+export function failureResult(run: Run, node: WorkflowNode, error: string): ReportFailure {
+  return {
+    action: "report_failure",
+    run_id: run.state.run_id,
+    node_id: node.id,
+    error,
+    outputs: aggregateOutputs(run.state),
+  };
+}
+
+/** 已到终态的 run：失败时找出出错节点，成功时汇总全部产物。 */
+export function finalResult(state: RunState): RunFinished {
+  if (state.status === "failed") {
+    const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
+    return {
+      action: "report_failure",
+      run_id: state.run_id,
+      ...(failed ? { node_id: failed[0] } : {}),
+      error: failed?.[1].error ?? "Workflow failed",
+      outputs: aggregateOutputs(state),
+    };
+  }
+
+  return {
+    action: "report_success",
+    run_id: state.run_id,
+    outputs: aggregateOutputs(state),
+  };
+}
+
+function handoff(run: Run, node: WorkflowNode): NodeHandoff {
+  const paths = nodePaths(run.dir, node.id);
+  return {
+    run_id: run.state.run_id,
+    node_id: node.id,
+    skill: node.skill,
+    revision: run.state.revision,
+    context_path: paths.contextPath,
+    output_directory: paths.outputDir,
+  };
+}
+
+/** 汇总所有节点产物，键名为 "<节点id>.<产物名>"，值包含绝对路径。 */
+function aggregateOutputs(state: RunState): Record<string, ArtifactState> {
+  return Object.fromEntries(
+    Object.entries(state.nodes).flatMap(([nodeId, node]) =>
+      Object.entries(node.outputs).map(([name, artifact]) => [
+        `${nodeId}.${name}`,
+        artifact,
+      ]),
+    ),
+  );
+}

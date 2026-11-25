@@ -9,14 +9,15 @@ import {
   continueRun,
   retryRun,
   startRun,
-} from "../src/engine.js";
+} from "../src/core/index.js";
 import { main } from "../src/main.js";
 import {
-  artifactStateSchema,
+  type EngineEnv,
   engineActions,
   nodeReportStatuses,
-  type RunState,
-} from "../src/types.js";
+  parseNodeReport,
+} from "../src/protocol.js";
+import { artifactStateSchema, type RunState } from "../src/state/schema.js";
 import { resolveInputs } from "../src/workflow/inputs.js";
 
 const temporaryRoots: string[] = [];
@@ -234,11 +235,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "multiple-entries",
-      }),
+      startRun(envFor(root), { workflow: "multiple-entries" }),
     ).rejects.toThrow(
       'Workflow control graph must have exactly one entry node; found "first", "second"',
     );
@@ -284,11 +281,7 @@ nodes:
       "utf8",
     );
 
-    const first = await startRun({
-      workspaceRoot: root,
-      skillRoot: workflowSkillRoot(root),
-      workflowName: "multi-skip",
-    });
+    const first = await startRun(envFor(root), { workflow: "multi-skip" });
     if (first.action !== "execute_node") throw new Error("Expected the decision");
     expect(first.node_id).toBe("select");
 
@@ -542,11 +535,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "both-edges",
-      }),
+      startRun(envFor(root), { workflow: "both-edges" }),
     ).rejects.toThrow("at most one of next / branch");
   });
 
@@ -570,11 +559,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "dup-branch",
-      }),
+      startRun(envFor(root), { workflow: "dup-branch" }),
     ).rejects.toThrow("branch targets must be unique");
   });
 
@@ -597,11 +582,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "cyclic",
-      }),
+      startRun(envFor(root), { workflow: "cyclic" }),
     ).rejects.toThrow("cycle");
   });
 
@@ -638,11 +619,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "bad-dominance",
-      }),
+      startRun(envFor(root), { workflow: "bad-dominance" }),
     ).rejects.toThrow("which may be skipped or run after join");
   });
 
@@ -683,12 +660,7 @@ nodes:
 
   it("overrides workflow parameter defaults through start options", async () => {
     const root = await createFixture();
-    const first = await startRun({
-      workspaceRoot: root,
-      skillRoot: workflowSkillRoot(root),
-      workflowName: "test",
-      params: { project_dir: "./custom-app" },
-    });
+    const first = await startRun(envFor(root), { workflow: "test", params: { project_dir: "./custom-app" } });
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
     const context = await readFile(first.context_path, "utf8");
@@ -738,12 +710,7 @@ nodes:
   it("rejects parameter names not declared by the workflow", async () => {
     const root = await createFixture();
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "test",
-        params: { unknown: "value" },
-      }),
+      startRun(envFor(root), { workflow: "test", params: { unknown: "value" } }),
     ).rejects.toThrow("Unknown parameter: unknown");
     expect(existsSync(path.join(root, ".workflow"))).toBe(false);
   });
@@ -770,20 +737,11 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "required",
-      }),
+      startRun(envFor(root), { workflow: "required" }),
     ).rejects.toThrow("Missing required parameter: project");
     expect(existsSync(path.join(root, ".workflow"))).toBe(false);
 
-    const first = await startRun({
-      workspaceRoot: root,
-      skillRoot: workflowSkillRoot(root),
-      workflowName: "required",
-      params: { project: "alpha" },
-    });
+    const first = await startRun(envFor(root), { workflow: "required", params: { project: "alpha" } });
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
     expect(await readFile(first.context_path, "utf8")).toContain("project: alpha");
   });
@@ -808,11 +766,7 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "invalid-param",
-      }),
+      startRun(envFor(root), { workflow: "invalid-param" }),
     ).rejects.toThrow("Parameter cannot declare both default and required");
   });
 
@@ -1637,18 +1591,10 @@ nodes:
     );
 
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "unknown-workflow",
-      }),
+      startRun(envFor(root), { workflow: "unknown-workflow" }),
     ).rejects.toThrow(/Unrecognized key.*unexpected/s);
     await expect(
-      startRun({
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-        workflowName: "unknown-node",
-      }),
+      startRun(envFor(root), { workflow: "unknown-node" }),
     ).rejects.toThrow(/Unrecognized key.*input/s);
   });
 
@@ -1673,7 +1619,7 @@ nodes:
       "utf8",
     );
 
-    const listed = await chooseWorkflow(workflowSkillRoot(root));
+    const listed = await chooseWorkflow(envFor(root));
     if (listed.action !== "choose_workflow") throw new Error("Expected a workflow list");
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
     expect(listed.workflows.find((workflow) => workflow.id === "test")?.params).toEqual({
@@ -1694,17 +1640,13 @@ nodes:
     process.env.KORA_WF_DATA_DIR = dataDir;
     const skillRoot = workflowSkillRoot(resourceRoot);
 
-    const listed = await chooseWorkflow(skillRoot);
+    const listed = await chooseWorkflow({ skillRoot });
     if (listed.action !== "choose_workflow") {
       throw new Error("Expected a workflow list");
     }
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["test"]);
 
-    const first = await startRun({
-      workspaceRoot,
-      skillRoot,
-      workflowName: "test",
-    });
+    const first = await startRun({ workspaceRoot, skillRoot }, { workflow: "test" });
     expect(first.action).toBe("execute_node");
     if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
 
@@ -1746,48 +1688,35 @@ async function act(
   return advance(root, runId, outcome, nodeId, await readRevision(root, runId));
 }
 
+function envFor(root: string): EngineEnv {
+  return { workspaceRoot: root, skillRoot: workflowSkillRoot(root) };
+}
+
 function start(root: string) {
-  return startRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    workflowName: "test",
-  });
+  return startRun(envFor(root), { workflow: "test" });
 }
 
 function proceed(root: string, runId: string) {
-  return continueRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    runId,
-  });
+  return continueRun(envFor(root), { runId });
 }
 
 function retryNode(root: string, runId: string, node: string) {
-  return retryRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    runId,
-    node,
-  });
+  return retryRun(envFor(root), { runId, node });
 }
 
-function advance(
+/** 与 CLI 一致：原始上报字段先经 parseNodeReport 解析，再交给引擎。 */
+async function advance(
   root: string,
   runId: string,
   outcome: ReportInput = { status: "completed" },
   node?: string,
   revision?: number,
 ) {
-  return advanceRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
+  return advanceRun(envFor(root), {
     runId,
-    status: outcome.status,
-    error: outcome.error,
-    question: outcome.question,
-    branch: outcome.branch,
-    node,
-    revision,
+    ...(node !== undefined ? { node } : {}),
+    ...(revision !== undefined ? { revision } : {}),
+    report: parseNodeReport(outcome),
   });
 }
 
@@ -1921,19 +1850,11 @@ nodes:
 }
 
 function startBranchWorkflow(root: string) {
-  return startRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    workflowName: "branch",
-  });
+  return startRun(envFor(root), { workflow: "branch" });
 }
 
 function startNestedBranchWorkflow(root: string) {
-  return startRun({
-    workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    workflowName: "nested",
-  });
+  return startRun(envFor(root), { workflow: "nested" });
 }
 
 async function createBranchFixture(): Promise<string> {
