@@ -9,7 +9,7 @@ import type {
   StartInput,
 } from "../protocol.js";
 import { assertRecordedArtifacts } from "../state/artifacts.js";
-import { discardNodeWorkdir } from "../state/workdir.js";
+import { discardNodeDirectory } from "../state/directory.js";
 import { isRunFinished, nodeState } from "../state/schema.js";
 import { createRun, loadRun } from "../state/store.js";
 import { resetNode } from "../state/transitions.js";
@@ -120,7 +120,7 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<Execu
   // 目标节点也要先重置：派发时解析输入不能读到它自己即将被删除的旧产物。
   for (const candidate of regenerated) {
     resetNode(run.state, candidate.id);
-    await discardNodeWorkdir(run.dir, candidate.id);
+    await discardNodeDirectory(run.dir, candidate.id);
   }
   return dispatchNode(env, run, node, { outputs: "reset" });
 }

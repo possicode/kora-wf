@@ -7,7 +7,7 @@ import type {
 } from "../protocol.js";
 import { collectOutputs, collectPartialOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
-import { prepareNodeWorkdir } from "../state/workdir.js";
+import { prepareNodeDirectory } from "../state/directory.js";
 import { type NodeRunState, nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import {
@@ -52,7 +52,7 @@ export async function dispatchNode(
 ): Promise<ExecuteNode> {
   const keepOutputs = options.outputs === "keep";
   const context = nodeContext(env, run, node);
-  await prepareNodeWorkdir(run.dir, node.id, context, { reset: !keepOutputs });
+  await prepareNodeDirectory(run.dir, node.id, context, { reset: !keepOutputs });
 
   markNodeRunning(run.state, node.id, { keepOutputs });
   await commitRunTransition(run, {
