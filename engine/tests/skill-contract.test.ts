@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { nodeReportStatuses } from "../src/protocol.js";
+import { validateWorkflowGraph } from "../src/workflow/graph.js";
 import { workflowSchema } from "../src/workflow/schema.js";
 
 const repositoryRoot = path.resolve(
@@ -22,6 +23,24 @@ const templatePath = path.join(
 const allowedStatuses = new Set<string>(nodeReportStatuses);
 
 describe("workflow node skill contract", () => {
+  it("routes the webapp through backend before frontend when backend is needed", async () => {
+    const workflow = workflowSchema.parse(
+      YAML.parse(
+        await readFile(path.join(workflowsRoot, "webapp.yaml"), "utf8"),
+      ),
+    );
+    validateWorkflowGraph(workflow);
+
+    const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
+    expect(nodes.get("solution")?.branch).toEqual({
+      frontend: "frontend",
+      backend: "backend",
+    });
+    expect(nodes.get("backend")?.next).toBe("frontend");
+    expect(nodes.get("frontend")?.next).toBe("verify");
+    expect(nodes.has("build")).toBe(false);
+  });
+
   it("requires every workflow node skill to declare its I/O and result rules", async () => {
     const workflowFiles = (await readdir(workflowsRoot))
       .filter((fileName) => fileName.endsWith(".yaml"))

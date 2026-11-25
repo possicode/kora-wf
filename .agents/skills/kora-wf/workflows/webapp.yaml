@@ -27,7 +27,9 @@ nodes:
   - id: solution
     name: 分析合理性与确认方案
     skill: webapp-solution-review
-    next: build
+    branch:
+      frontend: frontend
+      backend: backend
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       fragments: ${nodes.requirements.outputs.fragments}
@@ -37,17 +39,30 @@ nodes:
         path: solution.md
         type: file
 
-  - id: build
-    name: 按固定技术栈落码
-    skill: webapp-build
+  - id: backend
+    name: 后端代码实现
+    skill: webapp-backend-implementation
+    next: frontend
+    inputs:
+      requirements: ${nodes.requirements.outputs.requirements}
+      solution: ${nodes.solution.outputs.solution}
+      project_dir: ${params.project_dir}
+    outputs:
+      backend_report:
+        path: backend-report.md
+        type: file
+
+  - id: frontend
+    name: 前端代码实现
+    skill: webapp-frontend-implementation
     next: verify
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
       project_dir: ${params.project_dir}
     outputs:
-      build_report:
-        path: build-report.md
+      frontend_report:
+        path: frontend-report.md
         type: file
 
   - id: verify
@@ -56,7 +71,7 @@ nodes:
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
-      build_report: ${nodes.build.outputs.build_report}
+      frontend_report: ${nodes.frontend.outputs.frontend_report}
       project_dir: ${params.project_dir}
     outputs:
       verification:
