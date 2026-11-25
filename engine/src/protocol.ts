@@ -7,10 +7,10 @@ import type { ArtifactState } from "./state/schema.js";
  * | 命令      | 输入            | 输出                                     |
  * | --------- | --------------- | ---------------------------------------- |
  * | choose    | —               | ChooseWorkflow                           |
- * | start     | StartInput      | ExecuteNode                              |
+ * | start     | StartInput      | DispatchResult                           |
  * | continue  | ContinueInput   | RunProgress                              |
  * | advance   | AdvanceInput    | RunProgress                              |
- * | retry     | RetryInput      | ExecuteNode                              |
+ * | retry     | RetryInput      | DispatchResult                           |
  *
  * 节点技能看到的输入是 context.yaml（NodeContext），交回的是 NodeReport。
  */
@@ -181,6 +181,9 @@ export type RunFinished = ReportSuccess | ReportFailure;
 
 /** continue / advance 之后 run 可能处于的下一步。 */
 export type RunProgress = ExecuteNode | RequestInput | RunFinished;
+
+/** 派发节点的结果：正常交接给 agent，或派发前失败（如输入引用无法解析）。 */
+export type DispatchResult = ExecuteNode | ReportFailure;
 
 /** 任一命令的返回值，agent 根据 action 决定下一步操作。 */
 export type EngineResult = ChooseWorkflow | RunProgress;

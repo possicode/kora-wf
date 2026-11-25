@@ -1,8 +1,9 @@
 import type {
+  DispatchResult,
   EngineEnv,
-  ExecuteNode,
   NodeContext,
   NodeReport,
+  ReportFailure,
   RunFinished,
 } from "../protocol.js";
 import { inspectOutputs } from "../state/artifacts.js";
@@ -20,7 +21,7 @@ import {
 } from "../state/transitions.js";
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
-import { executeResult, finalResult } from "./results.js";
+import { executeResult, failureResult, finalResult } from "./results.js";
 import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
 
 type ArtifactOutputs = NodeRunState["outputs"];
@@ -43,15 +44,22 @@ export interface DispatchOptions {
 
 /**
  * 把节点交给 agent：组装 context、准备节点目录、节点进入 running、revision +1 并落盘。
+ * 输入解析失败时节点直接记为 failed 并返回 report_failure，不抛异常。
  */
 export async function dispatchNode(
   env: EngineEnv,
   run: Run,
   node: WorkflowNode,
   options: DispatchOptions,
-): Promise<ExecuteNode> {
+): Promise<DispatchResult> {
   const keepOutputs = options.outputs === "keep";
-  const context = nodeContext(env, run, node);
+
+  const resolution = resolveInputs(node.inputs, run.state);
+  if (resolution.issues.length > 0) {
+    return failDispatch(run, node, resolution.issues.join("; "));
+  }
+
+  const context = nodeContext(env, run, node, resolution.inputs);
   await prepareNodeDirectory(run.dir, node.id, context, { reset: !keepOutputs });
 
   markNodeRunning(run.state, node.id, { keepOutputs });
@@ -138,8 +146,24 @@ async function verifyOutputs(
   return { outputs };
 }
 
+/** 派发前失败（如输入引用无法解析）：节点与 run 都记为 failed，不进入 running。 */
+async function failDispatch(
+  run: Run,
+  node: WorkflowNode,
+  error: string,
+): Promise<ReportFailure> {
+  markNodeFailed(run.state, node.id, error, {});
+  await commitRunTransition(run, { status: "failed" });
+  return failureResult(run, node, error);
+}
+
 /** 组装写入 context.yaml 的内容；输出目录位置由 state/layout 决定。 */
-function nodeContext(env: EngineEnv, run: Run, node: WorkflowNode): NodeContext {
+function nodeContext(
+  env: EngineEnv,
+  run: Run,
+  node: WorkflowNode,
+  inputs: Record<string, unknown>,
+): NodeContext {
   const { workflow, state, dir } = run;
   return {
     run_id: state.run_id,
@@ -154,7 +178,7 @@ function nodeContext(env: EngineEnv, run: Run, node: WorkflowNode): NodeContext 
     },
     workspace_root: env.workspaceRoot,
     output_directory: nodePaths(dir, node.id).outputDir,
-    inputs: resolveInputs(node.inputs, state),
+    inputs,
     outputs: node.outputs,
     branches: node.branch ? Object.keys(node.branch) : [],
   };

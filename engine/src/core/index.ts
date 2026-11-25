@@ -2,8 +2,8 @@ import type {
   AdvanceInput,
   ChooseWorkflow,
   ContinueInput,
+  DispatchResult,
   EngineEnv,
-  ExecuteNode,
   RetryInput,
   RunProgress,
   StartInput,
@@ -44,7 +44,7 @@ export async function chooseWorkflow(env: Pick<EngineEnv, "skillRoot">): Promise
 }
 
 /** 新开一个 run：加载工作流、解析参数、写入初始状态，然后派发唯一的入口节点。 */
-export async function startRun(env: EngineEnv, input: StartInput): Promise<ExecuteNode> {
+export async function startRun(env: EngineEnv, input: StartInput): Promise<DispatchResult> {
   const { workflow, digest } = await loadWorkflow(env.skillRoot, input.workflow);
   const params = resolveWorkflowParams(workflow, input.params);
   const run = await createRun(workflow, digest, params);
@@ -107,7 +107,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
  * 从指定节点重试：保留上游结果，清除目标节点及全部下游节点的状态和产物，再派发目标节点。
  * 目标节点可以是任意生命周期状态；attempt 作为累计执行次数保留。
  */
-export async function retryRun(env: EngineEnv, input: RetryInput): Promise<ExecuteNode> {
+export async function retryRun(env: EngineEnv, input: RetryInput): Promise<DispatchResult> {
   const run = await loadRun(env.skillRoot, input.runId);
   const node = nodeById(run.workflow, input.node);
   assertNodeCanRetry(run.workflow, run.state, node);

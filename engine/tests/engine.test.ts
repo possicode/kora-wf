@@ -306,7 +306,7 @@ nodes:
     expect(merge.node_id).toBe("merge");
   });
 
-  it("resolves a skipped node reference to null and rejects embedding it in a string", () => {
+  it("resolves a skipped node reference to null and reports embedding it in a string", () => {
     const state = {
       params: {},
       nodes: {
@@ -318,19 +318,27 @@ nodes:
       },
     } as unknown as RunState;
 
-    expect(
-      resolveInputs(
-        {
-          approved_report: "${nodes.approved.outputs.report}",
-          revised_report: "${nodes.revised.outputs.report}",
-        },
-        state,
-      ),
-    ).toEqual({ approved_report: "/abs/report.md", revised_report: null });
+    const resolved = resolveInputs(
+      {
+        approved_report: "${nodes.approved.outputs.report}",
+        revised_report: "${nodes.revised.outputs.report}",
+      },
+      state,
+    );
+    expect(resolved.issues).toEqual([]);
+    expect(resolved.inputs).toEqual({
+      approved_report: "/abs/report.md",
+      revised_report: null,
+    });
 
-    expect(() =>
-      resolveInputs({ mixed: "see ${nodes.revised.outputs.report}" }, state),
-    ).toThrow("Cannot embed output from a skipped node");
+    const embedded = resolveInputs(
+      { mixed: "see ${nodes.revised.outputs.report}" },
+      state,
+    );
+    expect(embedded.issues).toHaveLength(1);
+    expect(embedded.issues[0]).toContain(
+      "Cannot embed output from a skipped node",
+    );
   });
 
   it("validates branch selection on branch nodes", async () => {
@@ -1314,6 +1322,39 @@ nodes:
     await expect(
       advance(root, first.run_id, { status: "failed" }),
     ).rejects.toThrow("without an error");
+  });
+
+  it("fails the run instead of throwing when a node input cannot be resolved", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "probe"),
+      `id: probe
+params:
+  project_dir:
+    default: ./app
+nodes:
+  - id: first
+    skill: webapp-requirements
+    inputs:
+      broken: \${params.project_dir.missing}
+    outputs:
+      report:
+        path: report.md
+        type: file
+`,
+      "utf8",
+    );
+
+    const result = await startRun(envFor(root), { workflow: "probe" });
+    expect(result.action).toBe("report_failure");
+    if (result.action !== "report_failure") throw new Error("Expected dispatch failure");
+    expect(result.node_id).toBe("first");
+    expect(result.error).toContain("Unknown workflow input expression");
+
+    const state = await readRunState(root, result.run_id);
+    expect(state.status).toBe("failed");
+    expect(state.nodes.first?.status).toBe("failed");
+    expect(state.revision).toBe(0);
   });
 
   it("requires every declared output when a node completes", async () => {

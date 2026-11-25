@@ -69,30 +69,41 @@ export function templateReferences(inputs: Record<string, unknown>): TemplateRef
   return references;
 }
 
+/** 输入解析结果：已解析的值，以及无法解析的引用问题，不抛异常。 */
+export interface InputResolution {
+  /** 已解析的输入；存在 issues 时该对象不完整，调用方不应继续使用。 */
+  inputs: Record<string, unknown>;
+  /** 面向 agent 的问题描述；为空表示全部引用都解析成功。 */
+  issues: string[];
+}
+
 export function resolveInputs(
   inputs: Record<string, unknown>,
   sources: InputSources,
-): Record<string, unknown> {
-  return Object.fromEntries(
+): InputResolution {
+  const issues: string[] = [];
+  const resolved = Object.fromEntries(
     Object.entries(inputs).map(([key, value]) => [
       key,
-      resolveTemplate(value, sources),
+      resolveTemplate(value, sources, issues),
     ]),
   );
+  return { inputs: resolved, issues };
 }
 
 function resolveTemplate(
   value: unknown,
   sources: InputSources,
+  issues: string[],
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplate(item, sources));
+    return value.map((item) => resolveTemplate(item, sources, issues));
   }
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        resolveTemplate(item, sources),
+        resolveTemplate(item, sources, issues),
       ]),
     );
   }
@@ -100,42 +111,74 @@ function resolveTemplate(
 
   const exact = EXACT_TEMPLATE.exec(value);
   if (exact) {
-    return referenceValue(parseTemplateExpression(exact[1] ?? ""), sources);
+    const resolved = resolveExpression(exact[1] ?? "", sources, issues);
+    // 整串引用允许解析为 null，表示该产物来自被跳过的分支。
+    return resolved.kind === "value" ? resolved.value : null;
   }
 
   return value.replace(TEMPLATE, (_match, expression: string) => {
-    const reference = parseTemplateExpression(expression);
-    const resolved = referenceValue(reference, sources);
-    if (resolved === null && reference.kind === "output") {
-      throw new Error(
-        `Cannot embed output from a skipped node in a string: ${reference.expression}`,
+    const resolved = resolveExpression(expression, sources, issues);
+    if (resolved.kind === "skipped") {
+      issues.push(
+        `Cannot embed output from a skipped node in a string: ${expression.trim()}`,
       );
+      return "";
     }
-    return typeof resolved === "string" ? resolved : JSON.stringify(resolved);
+    if (resolved.kind === "error") return "";
+    return typeof resolved.value === "string"
+      ? resolved.value
+      : JSON.stringify(resolved.value);
   });
 }
 
-function referenceValue(reference: TemplateReference, sources: InputSources): unknown {
+type ResolvedExpression =
+  | { kind: "value"; value: unknown }
+  | { kind: "skipped" }
+  | { kind: "error" };
+
+/** 解析单个 `${...}` 表达式；无法解析时把原因写进 issues 并返回 error。 */
+function resolveExpression(
+  raw: string,
+  sources: InputSources,
+  issues: string[],
+): ResolvedExpression {
+  let reference: TemplateReference;
+  try {
+    reference = parseTemplateExpression(raw);
+  } catch (error) {
+    issues.push(errorMessage(error));
+    return { kind: "error" };
+  }
+
   if (reference.kind === "param") {
-    return getNested(sources.params, [reference.name, ...reference.path], reference.expression);
+    const value = getNested(sources.params, [reference.name, ...reference.path]);
+    if (value === undefined) {
+      issues.push(`Unknown workflow input expression: ${reference.expression}`);
+      return { kind: "error" };
+    }
+    return { kind: "value", value };
   }
 
   const node = sources.nodes[reference.node];
   const output = node?.outputs[reference.output];
-  if (!output) {
-    if (node?.status === "skipped") return null;
-    throw new Error(`Input references missing output: ${reference.expression}`);
-  }
-  return output.path;
+  if (output) return { kind: "value", value: output.path };
+  if (node?.status === "skipped") return { kind: "skipped" };
+
+  issues.push(`Input references missing output: ${reference.expression}`);
+  return { kind: "error" };
 }
 
-function getNested(value: unknown, segments: string[], expression: string): unknown {
+function getNested(value: unknown, segments: string[]): unknown {
   let current = value;
   for (const segment of segments) {
     if (!current || typeof current !== "object" || !Object.hasOwn(current, segment)) {
-      throw new Error(`Unknown workflow input expression: ${expression}`);
+      return undefined;
     }
     current = (current as Record<string, unknown>)[segment];
   }
   return current;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
