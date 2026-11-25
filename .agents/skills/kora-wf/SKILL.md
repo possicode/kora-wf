@@ -37,6 +37,9 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
   [--branch <branch-key>] [--question "..."] [--error "..."]
 ```
 
+`--param` 的值会按 YAML 解析，但最终必须是 JSON 兼容值：字符串、数字、布尔值、`null`、
+数组或不含非 JSON 值的对象。
+
 ### 分流
 
 按下面的顺序判断，命中第一条即停。先看 `run_id:`，再看 `workflow:`：
@@ -51,7 +54,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 - 直接 `start <workflow-name>`，不 `choose` 也不询问；用户已明确给出的参数用 `--param` 传
 - 仅当命令报错时回退 `choose`：报 `Workflow not found` → 把 `workflows` 原样交给用户选；
-  提示缺 `required` 参数 → 用返回的 `params` 询问后重试
+  提示缺 `required` 参数 → 先 `choose` 找到对应工作流，再用其 `params` 询问后重试
 
 **C. 既没有 `run_id:` 也没有 `workflow:`**
 
@@ -65,11 +68,13 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 当前节点做完，或需要用户回答时，调用 `advance` 提交结果，只提交三种 `status`：
 
 - `completed`：工作完成且产物已落盘；当前节点声明了 `branch` 时，必须从 context.yaml
-  的 `branches` 中选择且只选择一个，并通过 `--branch` 提交
+  的 `branches` 中选择且只选择一个，并通过 `--branch` 提交。context.yaml 的 `outputs`
+  中每个声明产物都必须存在、类型正确且非空；目录还必须递归包含至少一个非空文件
 - `waiting`：必须等待用户回答，`--question` 提供一段用户可读的问题
 - `failed`：工作无法完成，`--error` 说明原因
 
-`--node` 和 `--revision` 必须原样使用最近一次 `execute_node` 或 `request_input` 返回的值。
+run 仍在进行时，`--node` 和 `--revision` 必须原样使用最近一次 `execute_node` 或
+`request_input` 返回的值。run 已结束时不要调用 `advance`；`continue` 会直接返回终态。
 `--branch` 只能用于声明了 `branch` 的 `completed` 节点；不要用 `failed` 表达可分支的业务结果。
 
 ## 处理返回
@@ -84,9 +89,12 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ### `execute_node`
 
-1. 读取 `context_path` 指向的 context.yaml，以及其中 `inputs` 列出的全部文件。
-   `inputs` 中来自未选分支的产物可能为 `null`；`branches` 列出当前节点可选的分支键。
-2. 用 `skill` 对应的 skill 执行且仅执行这一个节点，产物只写入 `output_directory`。
+1. 读取 `context_path` 指向的 context.yaml。`inputs` 是已解析的 JSON 对象，值可能是普通
+   参数、文件路径、目录路径或其他 JSON 值；来自未选分支的产物引用可能为 `null`。
+   按节点 skill 的说明使用这些输入。`branches` 列出当前节点可选的分支键。
+2. 用 `skill` 对应的 skill 执行且仅执行这一个节点。context.yaml 的 `outputs` 中声明的
+   产物必须写入 `output_directory`；其他允许的写入按节点 skill 和已解析输入执行，不要修改
+   无关文件。
 3. 按「节点结果」提交 `advance`。
 
 ### `request_input`
@@ -105,10 +113,11 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ## 命令报错
 
-命令以非零退出码结束、输出里只有 `error` 而没有 `action` 时，是命令用法或前置条件不对，不是引擎返回
-的 action，run 状态没有变化：修好后重试，不要当作节点失败。
-出现 `Stale report` 或 `Missing --node/--revision` 时，先 `continue <run-id>` 拿最新节点和
-`revision`，再提交，不要重试旧参数。
+命令以非零退出码结束、输出里只有 `error` 而没有 `action` 时，不是引擎返回的 action，
+不要把它当作节点失败，也不要仅凭错误文本假设 run 状态没有变化。除「分流」中明确规定的
+回退外，只原样展示命令返回的错误信息。
+出现 `Stale report` 或 `Missing --node/--revision` 时，不要自行调用 `continue`，也不要重试旧参数。
+结束本轮回复，只原样展示命令返回的错误信息，不要补充处理建议或下一步操作。
 
 ## 边界
 
