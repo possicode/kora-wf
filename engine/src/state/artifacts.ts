@@ -5,26 +5,35 @@ import type { ArtifactState, RunState } from "./schema.js";
 
 type Outputs = Record<string, ArtifactState>;
 
-/**
- * 严格收集节点产物：每个声明的产物都必须存在、类型正确且非空。
- * 节点上报 completed 时使用，任一不满足即抛错（调用方据此把节点判为 failed）。
- */
-export function collectOutputs(
-  outputDir: string,
-  specs: Record<string, OutputSpec>,
-): Promise<Outputs> {
-  return collect(outputDir, specs, { strict: true });
+/** 一次产物扫描的结果：合格产物与未通过校验的问题，二者都只是数据。 */
+export interface OutputsInspection {
+  /** 存在、类型正确且非空的产物，可直接写入 run.json。 */
+  outputs: Outputs;
+  /** 面向 agent 的问题描述；为空表示所有声明的产物都合格。 */
+  issues: string[];
 }
 
 /**
- * 宽松收集节点产物：只记录已经存在且类型正确的部分。
- * 节点 waiting / failed 时使用，保留半成品供续跑或排查。
+ * 扫描节点产物：返回合格产物和全部问题，不抛异常。
+ *
+ * 缺失、类型不符、空文件、空目录、路径越界都只作为 issue 返回，
+ * 严格与否交给调用方：completed 时按 issues 判失败，waiting / failed 时只取 outputs 保留半成品。
  */
-export function collectPartialOutputs(
+export async function inspectOutputs(
   outputDir: string,
   specs: Record<string, OutputSpec>,
-): Promise<Outputs> {
-  return collect(outputDir, specs, { strict: false });
+): Promise<OutputsInspection> {
+  const scans = await Promise.all(
+    Object.entries(specs).map(([name, spec]) => inspectOutput(outputDir, name, spec)),
+  );
+
+  const outputs: Outputs = {};
+  const issues: string[] = [];
+  for (const scan of scans) {
+    if (scan.artifact) outputs[scan.name] = scan.artifact;
+    if (scan.issue) issues.push(scan.issue);
+  }
+  return { outputs, issues };
 }
 
 /**
@@ -58,50 +67,54 @@ export async function assertRecordedArtifacts(
   }
 }
 
-async function collect(
+interface OutputScan {
+  name: string;
+  artifact?: ArtifactState;
+  issue?: string;
+}
+
+async function inspectOutput(
   outputDir: string,
-  specs: Record<string, OutputSpec>,
-  { strict }: { strict: boolean },
-): Promise<Outputs> {
-  const entries = await Promise.all(
-    Object.entries(specs).map(async ([name, spec]) => {
-      const absolutePath = safeJoin(outputDir, spec.path);
-      if (!(await exists(absolutePath))) {
-        if (strict) {
-          throw new Error(`Node is missing output "${name}" at ${spec.path}`);
-        }
-        return undefined;
-      }
+  name: string,
+  spec: OutputSpec,
+): Promise<OutputScan> {
+  const absolutePath = path.resolve(outputDir, spec.path);
+  if (!isInside(outputDir, absolutePath)) {
+    return {
+      name,
+      issue: `Output path escapes the node output directory: ${spec.path}`,
+    };
+  }
 
-      const stats = await lstat(absolutePath);
-      if (spec.type === "file" && !stats.isFile()) {
-        throw new Error(`Output "${name}" must be a file: ${spec.path}`);
-      }
-      if (spec.type === "directory" && !stats.isDirectory()) {
-        throw new Error(`Output "${name}" must be a directory: ${spec.path}`);
-      }
-      if (strict) {
-        if (spec.type === "file" && stats.size === 0) {
-          throw new Error(`Output "${name}" must be a non-empty file: ${spec.path}`);
-        }
-        if (
-          spec.type === "directory" &&
-          !(await directoryHasNonEmptyFile(absolutePath))
-        ) {
-          throw new Error(
-            `Output "${name}" must contain at least one non-empty file: ${spec.path}`,
-          );
-        }
-      }
+  const stats = await lstat(absolutePath).catch(() => undefined);
+  if (!stats) {
+    return { name, issue: `Node is missing output "${name}" at ${spec.path}` };
+  }
+  if (spec.type === "file" && !stats.isFile()) {
+    return { name, issue: `Output "${name}" must be a file: ${spec.path}` };
+  }
+  if (spec.type === "directory" && !stats.isDirectory()) {
+    return { name, issue: `Output "${name}" must be a directory: ${spec.path}` };
+  }
+  if (spec.type === "file" && stats.size === 0) {
+    return { name, issue: `Output "${name}" must be a non-empty file: ${spec.path}` };
+  }
+  if (spec.type === "directory") {
+    const hasContent = await directoryHasNonEmptyFile(absolutePath).catch(
+      () => undefined,
+    );
+    if (hasContent === undefined) {
+      return { name, issue: `Output "${name}" cannot be read: ${spec.path}` };
+    }
+    if (!hasContent) {
+      return {
+        name,
+        issue: `Output "${name}" must contain at least one non-empty file: ${spec.path}`,
+      };
+    }
+  }
 
-      const artifact: ArtifactState = { path: absolutePath, type: spec.type };
-      return [name, artifact] as const;
-    }),
-  );
-
-  return Object.fromEntries(
-    entries.filter((entry): entry is readonly [string, ArtifactState] => entry !== undefined),
-  );
+  return { name, artifact: { path: absolutePath, type: spec.type } };
 }
 
 async function directoryHasNonEmptyFile(directory: string): Promise<boolean> {
@@ -119,20 +132,7 @@ async function directoryHasNonEmptyFile(directory: string): Promise<boolean> {
   return false;
 }
 
-function safeJoin(root: string, relativePath: string): string {
-  const resolved = path.resolve(root, relativePath);
-  const prefix = `${path.resolve(root)}${path.sep}`;
-  if (resolved !== path.resolve(root) && !resolved.startsWith(prefix)) {
-    throw new Error(`Output path escapes the node output directory: ${relativePath}`);
-  }
-  return resolved;
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await lstat(filePath);
-    return true;
-  } catch {
-    return false;
-  }
+function isInside(root: string, target: string): boolean {
+  const resolvedRoot = path.resolve(root);
+  return target === resolvedRoot || target.startsWith(`${resolvedRoot}${path.sep}`);
 }

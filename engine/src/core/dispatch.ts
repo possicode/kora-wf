@@ -5,7 +5,7 @@ import type {
   NodeReport,
   RunFinished,
 } from "../protocol.js";
-import { collectOutputs, collectPartialOutputs } from "../state/artifacts.js";
+import { inspectOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
 import { type NodeRunState, nodeState } from "../state/schema.js";
@@ -86,7 +86,7 @@ export async function recordNodeReport(
   const { outputDir } = nodePaths(run.dir, node.id);
 
   if (report.status === "waiting") {
-    const outputs = await collectPartialOutputs(outputDir, node.outputs);
+    const { outputs } = await inspectOutputs(outputDir, node.outputs);
     markNodeWaiting(run.state, node.id, report.question, outputs);
     await commitRunTransition(run, {
       status: "waiting",
@@ -102,7 +102,7 @@ export async function recordNodeReport(
       : await verifyOutputs(outputDir, node);
 
   if ("error" in verdict) {
-    const outputs = await collectPartialOutputs(outputDir, node.outputs);
+    const { outputs } = await inspectOutputs(outputDir, node.outputs);
     markNodeFailed(run.state, node.id, verdict.error, outputs);
     await commitRunTransition(run, { status: "failed" });
     return { nodeStatus: "failed", error: verdict.error };
@@ -133,11 +133,9 @@ async function verifyOutputs(
   outputDir: string,
   node: WorkflowNode,
 ): Promise<{ outputs: ArtifactOutputs } | { error: string }> {
-  try {
-    return { outputs: await collectOutputs(outputDir, node.outputs) };
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
-  }
+  const { outputs, issues } = await inspectOutputs(outputDir, node.outputs);
+  if (issues.length > 0) return { error: issues.join("; ") };
+  return { outputs };
 }
 
 /** 组装写入 context.yaml 的内容；输出目录位置由 state/layout 决定。 */
