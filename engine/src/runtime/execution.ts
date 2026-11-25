@@ -12,11 +12,7 @@ import {
   nodeContextSchema,
 } from "../types.js";
 import { resolveInputs } from "../workflow/inputs.js";
-import {
-  aggregateOutputs,
-  finalResult,
-  waitingResult,
-} from "./results.js";
+import { finalResult } from "./results.js";
 import {
   assertWorkflowSettled,
   skipUnselectedBranches,
@@ -94,7 +90,7 @@ export async function prepareNode(options: PrepareOptions): Promise<EngineResult
   };
 }
 
-interface CompleteOptions {
+interface RecordReportOptions {
   workflow: Workflow;
   node: WorkflowNode;
   report: NodeReport;
@@ -103,12 +99,23 @@ interface CompleteOptions {
 }
 
 /**
- * 根据节点上报决定状态迁移：waiting 暂停等输入；failed 或产物缺失则整条 run 失败；
- * 否则标记 completed 并交给上层继续调度。
+ * 节点上报经引擎判定后的最终结果。
+ * 注意它不等同于 report.status：上报 completed 但产物校验失败时会降级为 failed。
  */
-export async function completeNode(
-  options: CompleteOptions,
-): Promise<EngineResult | undefined> {
+export type NodeOutcome =
+  | { nodeStatus: "waiting" }
+  | { nodeStatus: "failed"; error: string }
+  | { nodeStatus: "completed" };
+
+/**
+ * 判定节点上报并落盘节点状态，只负责状态迁移，不构造响应、不调度后继：
+ * - waiting：节点暂停等待输入，run 进入 waiting；
+ * - failed：上报失败或产物缺失，节点和 run 都记为 failed；
+ * - completed：节点完成并跳过未选分支，run 级交接由调用方推进后继完成。
+ */
+export async function recordNodeReport(
+  options: RecordReportOptions,
+): Promise<NodeOutcome> {
   const { workflow, node, report, state, runDir } = options;
   const current = nodeState(state, node.id);
   const outputDir = path.join(runDir, "nodes", node.id, "output");
@@ -126,7 +133,7 @@ export async function completeNode(
       currentNodeId: node.id,
       bumpRevision: true,
     });
-    return waitingResult(state, node, runDir);
+    return { nodeStatus: "waiting" };
   }
 
   let failure = report.status === "failed" ? report.error : undefined;
@@ -148,13 +155,7 @@ export async function completeNode(
       allowMissing: true,
     });
     await commitTransition(runDir, state, { status: "failed" });
-    return {
-      action: "report_failure",
-      run_id: state.run_id,
-      node_id: node.id,
-      error: failure,
-      outputs: aggregateOutputs(state),
-    };
+    return { nodeStatus: "failed", error: failure };
   }
 
   current.status = "completed";
@@ -171,7 +172,7 @@ export async function completeNode(
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
   // prepareNode 覆盖 current_node_id 完成，这里不置空。
   await saveRunState(runDir, state);
-  return undefined;
+  return { nodeStatus: "completed" };
 }
 
 /** 没有待执行节点时收尾：只要有任一节点失败，整个 run 记为 failed，否则 completed。 */

@@ -40,6 +40,21 @@ export function replayWaiting(
   return waitingResult(state, node, runDir);
 }
 
+/** 构造节点失败的返回结果，带上出错节点、错误信息和已有产物。 */
+export function failureResult(
+  state: RunState,
+  node: WorkflowNode,
+  error: string,
+): EngineResult {
+  return {
+    action: "report_failure",
+    run_id: state.run_id,
+    node_id: node.id,
+    error,
+    outputs: aggregateOutputs(state),
+  };
+}
+
 /** 把 run 的最终状态转成对外结果：失败时带上出错节点和错误信息，成功时汇总全部产物。 */
 export function finalResult(state: RunState): EngineResult {
   if (state.status === "failed") {

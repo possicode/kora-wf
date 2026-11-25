@@ -21,12 +21,17 @@ import type {
   StartOptions,
 } from "./runtime/contracts.js";
 import {
-  completeNode,
   prepareNode,
+  recordNodeReport,
   settleTerminal,
 } from "./runtime/execution.js";
 import { parseReport, guardAgainstStaleReport } from "./runtime/reports.js";
-import { finalResult, replayWaiting } from "./runtime/results.js";
+import {
+  failureResult,
+  finalResult,
+  replayWaiting,
+  waitingResult,
+} from "./runtime/results.js";
 import { assertRecordedArtifacts, loadRun } from "./runtime/run.js";
 import {
   assertNodeCanRetry,
@@ -209,24 +214,31 @@ export async function advanceRun(
   const report = parseReport(options, node);
   guardAgainstStaleReport(state, nodeId, options);
 
-  const completed = await completeNode({
+  const outcome = await recordNodeReport({
     workflow,
     node,
     report,
     state,
     runDir,
   });
-  if (completed) return completed;
 
-  // 节点已完成：沿选中的出边找直接后继，没有后继就收尾整条 run。
-  const nextNode = nextNodeAfter(workflow, state, node);
-  if (!nextNode) return settleTerminal(workflow, state, runDir);
+  switch (outcome.nodeStatus) {
+    case "waiting":
+      return waitingResult(state, node, runDir);
+    case "failed":
+      return failureResult(state, node, outcome.error);
+    case "completed": {
+      // 沿选中的出边找直接后继，没有后继就收尾整条 run。
+      const nextNode = nextNodeAfter(workflow, state, node);
+      if (!nextNode) return settleTerminal(workflow, state, runDir);
 
-  return prepareNode({
-    workflow,
-    node: nextNode,
-    state,
-    runDir,
-    workspaceRoot: options.workspaceRoot,
-  });
+      return prepareNode({
+        workflow,
+        node: nextNode,
+        state,
+        runDir,
+        workspaceRoot: options.workspaceRoot,
+      });
+    }
+  }
 }

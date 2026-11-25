@@ -461,7 +461,7 @@ release       completed            (入边: test→release live, fix→release d
 | `engine/src/workflow/graph.ts` | 重写：successors（本期仅 `next` / `branch`）/ incoming、Kahn 拓扑、支配校验、`downstreamNodes` 走正向边；删除 `branchScopes` / `branchConvergenceDecisions` / `analyzeBranches` 及可达性缓存 |
 | `engine/src/runtime/scheduling.ts` | 使用单当前节点模型：`nextNodeAfter` 直接解析 `next` / `branch[key]`；`skipUnselectedBranches` 从未选分支入口局部传播 skip；`nodeToContinue` 处理断点续跑；删除全图 `nextExecutableNode` 扫描 |
 | `engine/src/workflow/inputs.ts` | 新增 `dataDependencies(inputs)` 提取器；`resolveInputs` 不变 |
-| `engine/src/runtime/execution.ts` | `prepareNode` 的 context 由 `branch` 推导 `branches`；`completeNode` 记录 `branch` |
+| `engine/src/runtime/execution.ts` | `prepareNode` 的 context 由 `branch` 推导 `branches`；`recordNodeReport` 记录 `branch` |
 | `engine/src/runtime/reports.ts` | 校验分支键改为按 `node.branch`；`route` 相关改 `branch` |
 | `engine/src/engine.ts` | `retryRun` 下游计算改走正向控制边；报错文案更新 |
 | `engine/src/runtime/contracts.ts` | `AdvanceOptions.route` → `branch` |
