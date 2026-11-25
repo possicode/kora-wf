@@ -6,10 +6,10 @@ import type {
   ReportFailure,
   RunFinished,
 } from "../protocol.js";
-import { inspectOutputs } from "../state/artifacts.js";
+import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
-import { type NodeRunState, nodeState } from "../state/schema.js";
+import { nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import {
   commitNodeChanges,
@@ -21,10 +21,9 @@ import {
 } from "../state/transitions.js";
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
+import type { JsonObject } from "../workflow/values.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
 import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
-
-type ArtifactOutputs = NodeRunState["outputs"];
 
 /**
  * 节点生命周期中会写状态的三个动作：
@@ -55,7 +54,7 @@ export async function dispatchNode(
   const keepOutputs = options.outputs === "keep";
 
   const resolution = resolveInputs(node.inputs, run.state);
-  if (resolution.issues.length > 0) {
+  if (!resolution.ok) {
     return failDispatch(run, node, resolution.issues.join("; "));
   }
 
@@ -94,8 +93,8 @@ export async function recordNodeReport(
   const { outputDir } = nodePaths(run.dir, node.id);
 
   if (report.status === "waiting") {
-    const { outputs } = await inspectOutputs(outputDir, node.outputs);
-    markNodeWaiting(run.state, node.id, report.question, outputs);
+    const scan = await scanOutputs(outputDir, node.outputs);
+    markNodeWaiting(run.state, node.id, report.question, scan.outputs);
     await commitRunTransition(run, {
       status: "waiting",
       currentNodeId: node.id,
@@ -104,20 +103,21 @@ export async function recordNodeReport(
     return { nodeStatus: "waiting" };
   }
 
-  const verdict =
-    report.status === "failed"
-      ? { error: report.error }
-      : await verifyOutputs(outputDir, node);
-
-  if ("error" in verdict) {
-    const { outputs } = await inspectOutputs(outputDir, node.outputs);
-    markNodeFailed(run.state, node.id, verdict.error, outputs);
+  const scan = await scanOutputs(outputDir, node.outputs);
+  if (report.status === "failed") {
+    markNodeFailed(run.state, node.id, report.error, scan.outputs);
     await commitRunTransition(run, { status: "failed" });
-    return { nodeStatus: "failed", error: verdict.error };
+    return { nodeStatus: "failed", error: report.error };
   }
 
-  const branch = report.status === "completed" ? report.branch : undefined;
-  markNodeCompleted(run.state, node.id, verdict.outputs, branch);
+  if (scan.issues.length > 0) {
+    const error = scan.issues.join("; ");
+    markNodeFailed(run.state, node.id, error, scan.outputs);
+    await commitRunTransition(run, { status: "failed" });
+    return { nodeStatus: "failed", error };
+  }
+
+  markNodeCompleted(run.state, node.id, scan.outputs, report.branch);
   skipUnselectedBranches(run.workflow, run.state, node);
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
   // dispatchNode 覆盖 current_node_id 完成，这里不置空。
@@ -136,16 +136,6 @@ export async function settleRun(run: Run): Promise<RunFinished> {
   return finalResult(state);
 }
 
-/** 上报 completed 后校验产物；不合格时降级为失败而不是抛错。 */
-async function verifyOutputs(
-  outputDir: string,
-  node: WorkflowNode,
-): Promise<{ outputs: ArtifactOutputs } | { error: string }> {
-  const { outputs, issues } = await inspectOutputs(outputDir, node.outputs);
-  if (issues.length > 0) return { error: issues.join("; ") };
-  return { outputs };
-}
-
 /** 派发前失败（如输入引用无法解析）：节点与 run 都记为 failed，不进入 running。 */
 async function failDispatch(
   run: Run,
@@ -162,7 +152,7 @@ function nodeContext(
   env: EngineEnv,
   run: Run,
   node: WorkflowNode,
-  inputs: Record<string, unknown>,
+  inputs: JsonObject,
 ): NodeContext {
   const { workflow, state, dir } = run;
   return {

@@ -1,4 +1,9 @@
-import { type NodeRunState, type RunState, nodeState } from "./schema.js";
+import {
+  type ArtifactOutputs,
+  type NodeRunState,
+  type RunState,
+  nodeState,
+} from "./schema.js";
 import { type Run, saveRun } from "./store.js";
 
 /**
@@ -48,8 +53,6 @@ export async function commitNodeChanges(run: Run): Promise<void> {
 
 // ─── 节点级 ─────────────────────────────────────────────────────────────────
 
-type Outputs = NodeRunState["outputs"];
-
 /** 开始（或重新开始）一次执行：attempt +1，记录开始时间。 */
 export function markNodeRunning(
   state: RunState,
@@ -70,7 +73,7 @@ export function markNodeWaiting(
   state: RunState,
   nodeId: string,
   question: string,
-  outputs: Outputs,
+  outputs: ArtifactOutputs,
 ): void {
   state.nodes[nodeId] = { ...sameAttempt(state, nodeId), status: "waiting", outputs, question };
 }
@@ -80,7 +83,7 @@ export function markNodeFailed(
   state: RunState,
   nodeId: string,
   error: string,
-  outputs: Outputs,
+  outputs: ArtifactOutputs,
 ): void {
   state.nodes[nodeId] = {
     ...sameAttempt(state, nodeId),
@@ -95,7 +98,7 @@ export function markNodeFailed(
 export function markNodeCompleted(
   state: RunState,
   nodeId: string,
-  outputs: Outputs,
+  outputs: ArtifactOutputs,
   branch: string | undefined,
 ): void {
   state.nodes[nodeId] = {

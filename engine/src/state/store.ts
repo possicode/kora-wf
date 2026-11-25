@@ -6,6 +6,7 @@ import {
   WORKFLOW_DIRECTORY_LABEL,
 } from "../workflow/definition.js";
 import type { Workflow } from "../workflow/schema.js";
+import type { JsonObject } from "../workflow/values.js";
 import { runDirectory, runFilePath } from "./layout.js";
 import { type RunState, runStateSchema } from "./schema.js";
 
@@ -20,7 +21,7 @@ export interface Run {
 export async function createRun(
   workflow: Workflow,
   workflowDigest: string,
-  params: Record<string, unknown>,
+  params: JsonObject,
 ): Promise<Run> {
   const state: RunState = {
     run_id: newRunId(workflow.id),

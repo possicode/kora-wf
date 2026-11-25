@@ -12,6 +12,7 @@ import {
   nodeReportStatuses,
   parseNodeReport,
 } from "./protocol.js";
+import type { JsonObject } from "./workflow/values.js";
 
 /**
  * CLI 边界：把命令行字符串解析成 protocol.ts 中的类型化输入，调用引擎，再把结果打印成 JSON。
@@ -116,7 +117,7 @@ function collect(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
-function parseParams(tokens: string[]): Record<string, unknown> {
+function parseParams(tokens: string[]): JsonObject {
   const params = new Map<string, string>();
   for (const token of tokens) {
     const separator = token.indexOf("=");

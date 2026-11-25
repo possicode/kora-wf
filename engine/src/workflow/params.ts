@@ -1,18 +1,25 @@
 import YAML from "yaml";
 import type { ParamSpec, Workflow } from "./schema.js";
+import {
+  type JsonObject,
+  type JsonValue,
+  jsonValueSchema,
+} from "./values.js";
 
 export function resolveWorkflowParams(
   workflow: Workflow,
-  supplied: Record<string, unknown> = {},
-): Record<string, unknown> {
-  const params: Record<string, unknown> = {};
+  supplied: JsonObject = {},
+): JsonObject {
+  const params: JsonObject = {};
   for (const [key, spec] of Object.entries(workflow.params)) {
-    if (Object.hasOwn(supplied, key)) {
-      params[key] = coerceParameterValue(key, supplied[key], spec);
+    const suppliedValue = supplied[key];
+    if (suppliedValue !== undefined) {
+      params[key] = coerceParameterValue(key, suppliedValue, spec);
       continue;
     }
-    if (Object.hasOwn(spec, "default")) {
-      params[key] = structuredClone(spec.default);
+    const defaultValue = spec.default;
+    if (defaultValue !== undefined) {
+      params[key] = structuredClone(defaultValue);
       continue;
     }
     if (spec.required) {
@@ -30,9 +37,9 @@ export function resolveWorkflowParams(
 
 function coerceParameterValue(
   key: string,
-  rawValue: unknown,
+  rawValue: JsonValue,
   spec: ParamSpec,
-): unknown {
+): JsonValue {
   const hasDefault = Object.hasOwn(spec, "default");
   const defaultValue = spec.default;
   if (typeof rawValue !== "string" || typeof defaultValue === "string") {
@@ -53,9 +60,15 @@ function coerceParameterValue(
     throw new Error(`Parameter "${key}" must be true or false`);
   }
 
+  let parsed: unknown;
   try {
-    return YAML.parse(rawValue);
+    parsed = YAML.parse(rawValue);
   } catch {
     throw new Error(`Parameter "${key}" must be valid YAML`);
   }
+  const result = jsonValueSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new Error(`Parameter "${key}" must be valid JSON-compatible YAML`);
+  }
+  return result.data;
 }

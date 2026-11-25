@@ -325,20 +325,24 @@ nodes:
       },
       state,
     );
-    expect(resolved.issues).toEqual([]);
-    expect(resolved.inputs).toEqual({
-      approved_report: "/abs/report.md",
-      revised_report: null,
+    expect(resolved).toEqual({
+      ok: true,
+      inputs: {
+        approved_report: "/abs/report.md",
+        revised_report: null,
+      },
     });
+    if (!resolved.ok) throw new Error("Expected inputs to resolve");
 
     const embedded = resolveInputs(
       { mixed: "see ${nodes.revised.outputs.report}" },
       state,
     );
-    expect(embedded.issues).toHaveLength(1);
-    expect(embedded.issues[0]).toContain(
-      "Cannot embed output from a skipped node",
-    );
+    expect(embedded).toEqual({
+      ok: false,
+      issues: [expect.stringContaining("Cannot embed output from a skipped node")],
+    });
+    if (embedded.ok) throw new Error("Expected embedding the skipped output to fail");
   });
 
   it("validates branch selection on branch nodes", async () => {

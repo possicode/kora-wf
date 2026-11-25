@@ -6,7 +6,7 @@ import type {
   RunFinished,
 } from "../protocol.js";
 import { nodePaths } from "../state/layout.js";
-import { type ArtifactState, type RunState, nodeState } from "../state/schema.js";
+import { type ArtifactOutputs, type RunState, nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 
@@ -69,7 +69,7 @@ function handoff(run: Run, node: WorkflowNode): NodeHandoff {
 }
 
 /** 汇总所有节点产物，键名为 "<节点id>.<产物名>"，值包含绝对路径。 */
-function aggregateOutputs(state: RunState): Record<string, ArtifactState> {
+function aggregateOutputs(state: RunState): ArtifactOutputs {
   return Object.fromEntries(
     Object.entries(state.nodes).flatMap(([nodeId, node]) =>
       Object.entries(node.outputs).map(([name, artifact]) => [

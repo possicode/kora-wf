@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { jsonObjectSchema } from "../workflow/values.js";
 
 /**
  * run.json 的结构定义：一次 run 的全部持久化状态。
@@ -42,7 +43,7 @@ export const runStateSchema = z.object({
   run_id: z.string(),
   workflow_id: z.string(),
   workflow_version: z.string(),
-  params: z.record(z.string(), z.unknown()),
+  params: jsonObjectSchema,
   status: z.enum(runStatuses),
   revision: z.number().int().nonnegative(),
   current_node_id: z.string().optional(),
@@ -51,6 +52,8 @@ export const runStateSchema = z.object({
 
 /** run.json 中记录的一个已收集产物。 */
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
+/** 节点产物映射：键名由工作流定义，值为已记录的产物。 */
+export type ArtifactOutputs = Record<string, ArtifactState>;
 /** 节点生命周期状态。 */
 export type NodeStatus = (typeof nodeStatuses)[number];
 /** run.json 中单个节点的运行状态。 */

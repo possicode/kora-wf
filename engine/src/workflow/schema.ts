@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { jsonObjectSchema, jsonValueSchema } from "./values.js";
 
 /**
  * Workflow YAML 的结构定义。这是工作流作者面对的契约：
@@ -69,7 +70,7 @@ function assertDistinctOutputPaths(
 /** 工作流参数声明：default 与 required 二选一，description 仅用于外部发现。 */
 export const paramSpecSchema = z
   .object({
-    default: z.unknown().optional(),
+    default: jsonValueSchema.optional(),
     required: z.boolean().optional(),
     description: z.string().optional(),
   })
@@ -101,7 +102,7 @@ export const nodeDefinitionSchema = z
     skill: z.string().regex(/^[a-z][a-z0-9-]*$/),
     next: z.string().regex(NODE_ID).optional(),
     branch: branchMapSchema.optional(),
-    inputs: z.record(z.string(), z.unknown()).default({}),
+    inputs: jsonObjectSchema.default({}),
     outputs: z.record(z.string().regex(OUTPUT_NAME), outputSpecSchema),
   })
   .superRefine((node, context) => {
@@ -126,6 +127,8 @@ export const workflowSchema = z.strictObject({
 export type Workflow = z.infer<typeof workflowSchema>;
 /** Workflow 中单个节点及其 I/O 声明。 */
 export type WorkflowNode = z.infer<typeof nodeDefinitionSchema>;
+/** 节点产物映射：键名由工作流定义，值统一为路径和类型配置。 */
+export type NodeOutputs = WorkflowNode["outputs"];
 /** 单个节点产物的路径和类型配置。 */
 export type OutputSpec = z.infer<typeof outputSpecSchema>;
 /** 单个工作流参数的声明。 */

@@ -1,14 +1,15 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import type { OutputSpec } from "../workflow/schema.js";
-import type { ArtifactState, RunState } from "./schema.js";
+import type { NodeOutputs, OutputSpec } from "../workflow/schema.js";
+import type { ArtifactOutputs, ArtifactState, RunState } from "./schema.js";
 
-type Outputs = Record<string, ArtifactState>;
-
-/** 一次产物扫描的结果：合格产物与未通过校验的问题，二者都只是数据。 */
-export interface OutputsInspection {
-  /** 存在、类型正确且非空的产物，可直接写入 run.json。 */
-  outputs: Outputs;
+/**
+ * 一次底层产物扫描的结果。
+ * waiting / failed 场景会同时使用已有的合格产物和问题清单，因此二者不是互斥结果。
+ */
+export interface OutputsScan {
+  /** 当前存在、类型正确且非空的产物。 */
+  outputs: ArtifactOutputs;
   /** 面向 agent 的问题描述；为空表示所有声明的产物都合格。 */
   issues: string[];
 }
@@ -19,15 +20,15 @@ export interface OutputsInspection {
  * 缺失、类型不符、空文件、空目录、路径越界都只作为 issue 返回，
  * 严格与否交给调用方：completed 时按 issues 判失败，waiting / failed 时只取 outputs 保留半成品。
  */
-export async function inspectOutputs(
+export async function scanOutputs(
   outputDir: string,
-  specs: Record<string, OutputSpec>,
-): Promise<OutputsInspection> {
+  specs: NodeOutputs,
+): Promise<OutputsScan> {
   const scans = await Promise.all(
     Object.entries(specs).map(([name, spec]) => inspectOutput(outputDir, name, spec)),
   );
 
-  const outputs: Outputs = {};
+  const outputs: ArtifactOutputs = {};
   const issues: string[] = [];
   for (const scan of scans) {
     if (scan.artifact) outputs[scan.name] = scan.artifact;

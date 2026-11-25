@@ -1,5 +1,6 @@
-import type { WorkflowSummary, OutputSpec } from "./workflow/schema.js";
-import type { ArtifactState } from "./state/schema.js";
+import type { NodeOutputs, WorkflowSummary } from "./workflow/schema.js";
+import type { JsonObject } from "./workflow/values.js";
+import type { ArtifactOutputs } from "./state/schema.js";
 
 /**
  * Agent ↔ Engine 协议：每个命令收什么、回什么，全部定义在这一个文件里。
@@ -31,7 +32,7 @@ export interface StartInput {
   /** 工作流名称，对应 workflows/<name>.yaml。 */
   workflow: string;
   /** 覆盖工作流参数默认值。 */
-  params?: Record<string, unknown>;
+  params?: JsonObject;
 }
 
 export interface ContinueInput {
@@ -123,9 +124,9 @@ export interface NodeContext {
   workspace_root: string;
   output_directory: string;
   /** 已解析的输入：模板引用被替换为参数值或上游产物的绝对路径。 */
-  inputs: Record<string, unknown>;
+  inputs: JsonObject;
   /** 节点必须在 output_directory 下产出的文件 / 目录。 */
-  outputs: Record<string, OutputSpec>;
+  outputs: NodeOutputs;
   /** 分支节点可选的分支键；非分支节点为空。 */
   branches: string[];
 }
@@ -164,7 +165,7 @@ export interface RequestInput extends NodeHandoff {
 export interface ReportSuccess {
   action: "report_success";
   run_id: string;
-  outputs: Record<string, ArtifactState>;
+  outputs: ArtifactOutputs;
 }
 
 /** run 失败结束，带上出错节点和错误信息。 */
@@ -173,7 +174,7 @@ export interface ReportFailure {
   run_id: string;
   node_id?: string;
   error: string;
-  outputs: Record<string, ArtifactState>;
+  outputs: ArtifactOutputs;
 }
 
 /** run 已到终态。 */
