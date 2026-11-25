@@ -63,6 +63,15 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 收到 `execute_node` 或 `request_input` 后，记下 `run_id`、`node_id`、`revision`、`context_path`、`output_directory`。
 
+### 持续推进
+
+收到 `execute_node` 后必须在本轮继续执行该节点，完成后调用 `advance`；`advance` 若返回新的
+`execute_node`，也必须在同一轮继续。只有收到 `request_input`、`report_success`、
+`report_failure` 或命令错误时才能结束本轮。
+
+工具调用完成、节点进度说明和其他工具协议信号都不是停止条件。尤其不要以单独的浏览器工具
+完成信号作为本轮最后输出；它只表示某一步工具操作结束，节点仍须按上述规则推进。
+
 ### 节点结果
 
 当前节点做完，或需要用户回答时，调用 `advance` 提交结果，只提交三种 `status`：
