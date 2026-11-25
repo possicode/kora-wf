@@ -50,7 +50,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 **B. 没有 `run_id:`，但有 `workflow: <workflow-name>`**
 
 - 直接 `start <workflow-name>`，不 `choose` 也不询问；用户已明确给出的参数用 `--param` 传
-- 仅当命令报错时回退 `choose`：报 `Invalid workflow name` → 把 `workflows` 原样交给用户选；
+- 仅当命令报错时回退 `choose`：报 `Workflow not found` → 把 `workflows` 原样交给用户选；
   提示缺 `required` 参数 → 用返回的 `params` 询问后重试
 
 **C. 既没有 `run_id:` 也没有 `workflow:`**
@@ -77,6 +77,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 ### `choose_workflow`
 
 用 AskUserQuestion 让用户从 `workflows` 中选择，然后 `start`。
+`workflows` 为空表示当前没有可用工作流：直接告知用户，不要发起选择，也不要臆造工作流名。
 每个工作流会返回 `params` 定义，其中 `default` 是默认值，`required: true` 表示外部必须传入，
 `description` 是参数用途。用户已明确给出对应值时，通过 `--param key=value` 传入；`required`
 参数缺失时必须先询问，其他参数直接使用默认值，不要为了展示默认参数额外提问。

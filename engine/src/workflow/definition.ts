@@ -61,10 +61,6 @@ export async function loadWorkflow(
   skillRoot: string,
   workflowName: string,
 ): Promise<{ workflow: Workflow; digest: string }> {
-  if (!WORKFLOW_NAME.test(workflowName)) {
-    throw new Error(`Invalid workflow name: ${workflowName}`);
-  }
-
   const filePath = path.join(workflowDirectory(skillRoot), `${workflowName}.yaml`);
   if (!existsSync(filePath)) {
     throw new Error(

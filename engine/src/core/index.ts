@@ -22,11 +22,7 @@ import {
   nextNodeAfter,
   nodeToContinue,
 } from "./scheduling.js";
-import {
-  WORKFLOW_DIRECTORY_LABEL,
-  listWorkflows,
-  loadWorkflow,
-} from "../workflow/definition.js";
+import { listWorkflows, loadWorkflow } from "../workflow/definition.js";
 import { downstreamNodes, nodeById } from "../workflow/graph.js";
 import { resolveWorkflowParams } from "../workflow/params.js";
 
@@ -41,12 +37,9 @@ import { resolveWorkflowParams } from "../workflow/params.js";
  * 每个命令的输入输出见 `protocol.ts`；本文件只保留命令编排，执行细节位于 `runtime/` 与 `run/`。
  */
 
-/** 列出所有可用工作流，供 agent 让用户挑选后再 start。 */
+/** 列出所有可用工作流，供 agent 让用户挑选后再 start；没有工作流时返回空清单。 */
 export async function chooseWorkflow(env: Pick<EngineEnv, "skillRoot">): Promise<ChooseWorkflow> {
   const workflows = await listWorkflows(env.skillRoot);
-  if (workflows.length === 0) {
-    throw new Error(`No workflows found under ${WORKFLOW_DIRECTORY_LABEL}/`);
-  }
   return { action: "choose_workflow", workflows };
 }
 
