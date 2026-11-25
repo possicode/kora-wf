@@ -1,3 +1,5 @@
+import { IDENTIFIER_SOURCE } from "./schema.js";
+
 /**
  * 解析模板所需的取值来源。只声明用到的字段，避免 workflow/ 反向依赖 state/；
  * run.json 的 RunState 结构上满足它，可直接传入。
@@ -7,19 +9,51 @@ export interface InputSources {
   nodes: Record<string, { status: string; outputs: Record<string, { path: string }> }>;
 }
 
-/** 匹配 inputs 模板中的 ${nodes.<id>.outputs.<name>} 引用，捕获被依赖的节点 id。 */
-const NODE_OUTPUT_REFERENCE = /\$\{\s*nodes\.([a-z][a-z0-9_-]*)\.outputs\.[a-z][a-z0-9_-]*\s*\}/g;
+/**
+ * inputs 模板里的一处 `${...}` 引用。加载期校验与运行时解析共用同一个解析器，
+ * 保证「能加载」与「能解析」的判定完全一致。
+ */
+export type TemplateReference =
+  | { kind: "param"; expression: string; name: string; path: string[] }
+  | { kind: "output"; expression: string; node: string; output: string };
+
+/** 字符串中的全部模板占位符；表达式内不允许出现 `}`。 */
+const TEMPLATE = /\$\{([^}]*)\}/g;
+/** 整个字符串恰好是一个占位符时按原值类型解析（参数可为对象、数字等）。 */
+const EXACT_TEMPLATE = /^\$\{([^}]*)\}$/;
+const PARAM_EXPRESSION = /^params((?:\.[^.\s]+)+)$/;
+const OUTPUT_EXPRESSION = new RegExp(
+  `^nodes\\.(${IDENTIFIER_SOURCE})\\.outputs\\.(${IDENTIFIER_SOURCE})$`,
+);
+
+/** 解析一个模板表达式（`${` 与 `}` 之间的内容，首尾空白忽略）；不认识的写法直接报错。 */
+export function parseTemplateExpression(raw: string): TemplateReference {
+  const expression = raw.trim();
+
+  const output = OUTPUT_EXPRESSION.exec(expression);
+  if (output?.[1] && output[2]) {
+    return { kind: "output", expression, node: output[1], output: output[2] };
+  }
+
+  const param = PARAM_EXPRESSION.exec(expression);
+  if (param?.[1]) {
+    const [name, ...rest] = param[1].slice(1).split(".");
+    if (name) return { kind: "param", expression, name, path: rest };
+  }
+
+  throw new Error(`Unknown workflow input expression: ${raw}`);
+}
 
 /**
- * 从 inputs 推导数据依赖：收集所有 ${nodes.<id>.outputs.<name>} 引用到的节点 id。
- * 数据依赖不再声明，这是加载期支配校验与运行时产物解析的唯一来源。
+ * 收集 inputs（含嵌套数组 / 对象）中出现的全部模板引用。
+ * 数据依赖不再声明，`output` 类引用就是加载期支配校验与运行时产物解析的唯一来源。
  */
-export function dataDependencies(inputs: Record<string, unknown>): Set<string> {
-  const dependencies = new Set<string>();
+export function templateReferences(inputs: Record<string, unknown>): TemplateReference[] {
+  const references: TemplateReference[] = [];
   const visit = (value: unknown): void => {
     if (typeof value === "string") {
-      for (const match of value.matchAll(NODE_OUTPUT_REFERENCE)) {
-        if (match[1]) dependencies.add(match[1]);
+      for (const match of value.matchAll(TEMPLATE)) {
+        references.push(parseTemplateExpression(match[1] ?? ""));
       }
       return;
     }
@@ -32,7 +66,7 @@ export function dataDependencies(inputs: Record<string, unknown>): Set<string> {
     }
   };
   visit(inputs);
-  return dependencies;
+  return references;
 }
 
 export function resolveInputs(
@@ -64,54 +98,41 @@ function resolveTemplate(
   }
   if (typeof value !== "string") return value;
 
-  const exact = value.match(/^\$\{(.+)\}$/);
-  if (exact?.[1]) {
-    return getTemplateValue(exact[1], sources);
+  const exact = EXACT_TEMPLATE.exec(value);
+  if (exact) {
+    return referenceValue(parseTemplateExpression(exact[1] ?? ""), sources);
   }
 
-  return value.replace(/\$\{([^}]+)\}/g, (_match, expression: string) => {
-    const resolved = getTemplateValue(expression, sources);
-    if (resolved === null && expression.startsWith("nodes.")) {
+  return value.replace(TEMPLATE, (_match, expression: string) => {
+    const reference = parseTemplateExpression(expression);
+    const resolved = referenceValue(reference, sources);
+    if (resolved === null && reference.kind === "output") {
       throw new Error(
-        `Cannot embed output from a skipped node in a string: ${expression}`,
+        `Cannot embed output from a skipped node in a string: ${reference.expression}`,
       );
     }
     return typeof resolved === "string" ? resolved : JSON.stringify(resolved);
   });
 }
 
-function getTemplateValue(
-  expression: string,
-  sources: InputSources,
-): unknown {
-  const segments = expression.split(".");
-  if (segments[0] === "params" && segments[1]) {
-    return getNested(sources.params, segments.slice(1), expression);
+function referenceValue(reference: TemplateReference, sources: InputSources): unknown {
+  if (reference.kind === "param") {
+    return getNested(sources.params, [reference.name, ...reference.path], reference.expression);
   }
-  if (
-    segments[0] === "nodes" &&
-    segments[1] &&
-    segments[2] === "outputs" &&
-    segments[3]
-  ) {
-    const nodeId = segments[1];
-    const outputName = segments[3];
-    const node = sources.nodes[nodeId];
-    const output = node?.outputs[outputName];
-    if (!output) {
-      if (node?.status === "skipped") return null;
-      throw new Error(`Input references missing output: ${expression}`);
-    }
-    return output.path;
+
+  const node = sources.nodes[reference.node];
+  const output = node?.outputs[reference.output];
+  if (!output) {
+    if (node?.status === "skipped") return null;
+    throw new Error(`Input references missing output: ${reference.expression}`);
   }
-  throw new Error(`Unknown workflow input expression: ${expression}`);
+  return output.path;
 }
 
 function getNested(value: unknown, segments: string[], expression: string): unknown {
-  if (segments.length === 0) return value;
   let current = value;
   for (const segment of segments) {
-    if (!current || typeof current !== "object" || !(segment in current)) {
+    if (!current || typeof current !== "object" || !Object.hasOwn(current, segment)) {
       throw new Error(`Unknown workflow input expression: ${expression}`);
     }
     current = (current as Record<string, unknown>)[segment];

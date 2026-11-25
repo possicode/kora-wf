@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 
 /**
@@ -5,14 +6,65 @@ import { z } from "zod";
  * 节点、出边（next / branch）、输入模板和产物声明都在这里定义。
  */
 
-const NODE_ID = /^[a-z][a-z0-9_-]*$/;
-const BRANCH_KEY = /^[a-z][a-z0-9_-]*$/;
+/** 节点 id、分支键、产物名共用的标识符规则；输入模板 `${nodes.<id>.outputs.<name>}` 依赖它。 */
+export const IDENTIFIER_SOURCE = "[a-z][a-z0-9_-]*";
+const IDENTIFIER = new RegExp(`^${IDENTIFIER_SOURCE}$`);
+const NODE_ID = IDENTIFIER;
+const BRANCH_KEY = IDENTIFIER;
+const OUTPUT_NAME = IDENTIFIER;
+
+/** 统一成 POSIX 分隔符、折叠 `.` / `..`、去掉末尾斜杠，便于比较产物路径。 */
+function normalizeOutputPath(value: string): string {
+  const normalized = path.posix.normalize(value.replaceAll("\\", "/"));
+  return normalized.length > 1 ? normalized.replace(/\/+$/, "") : normalized;
+}
+
+/** 产物路径必须是节点输出目录内的相对路径：不能为空、绝对路径或通过 `..` 越界。 */
+const outputPathSchema = z
+  .string()
+  .min(1)
+  .superRefine((value, context) => {
+    const normalized = normalizeOutputPath(value);
+    if (path.posix.isAbsolute(normalized) || path.win32.isAbsolute(value)) {
+      context.addIssue({ code: "custom", message: `Output path must be relative: ${value}` });
+    } else if (normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+      context.addIssue({
+        code: "custom",
+        message: `Output path must stay inside the node output directory: ${value}`,
+      });
+    }
+  });
 
 /** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
-export const outputSpecSchema = z.object({
-  path: z.string().min(1),
+export const outputSpecSchema = z.strictObject({
+  path: outputPathSchema,
   type: z.enum(["file", "directory"]).default("file"),
 });
+
+/** 同一节点内产物路径不能重复，也不能互相嵌套（否则一个产物会覆盖或包含另一个）。 */
+function assertDistinctOutputPaths(
+  nodeId: string,
+  outputs: Record<string, { path: string }>,
+  context: z.RefinementCtx,
+): void {
+  const seen: Array<{ name: string; normalized: string }> = [];
+  for (const [name, spec] of Object.entries(outputs)) {
+    const normalized = normalizeOutputPath(spec.path);
+    const clash = seen.find(
+      (other) =>
+        other.normalized === normalized ||
+        normalized.startsWith(`${other.normalized}/`) ||
+        other.normalized.startsWith(`${normalized}/`),
+    );
+    if (clash) {
+      context.addIssue({
+        code: "custom",
+        message: `Node "${nodeId}" outputs "${clash.name}" and "${name}" have overlapping paths`,
+      });
+    }
+    seen.push({ name, normalized });
+  }
+}
 
 /** 工作流参数声明：default 与 required 二选一，description 仅用于外部发现。 */
 export const paramSpecSchema = z
@@ -50,7 +102,7 @@ export const nodeDefinitionSchema = z
     next: z.string().regex(NODE_ID).optional(),
     branch: branchMapSchema.optional(),
     inputs: z.record(z.string(), z.unknown()).default({}),
-    outputs: z.record(z.string(), outputSpecSchema),
+    outputs: z.record(z.string().regex(OUTPUT_NAME), outputSpecSchema),
   })
   .superRefine((node, context) => {
     if (node.next !== undefined && node.branch !== undefined) {
@@ -59,6 +111,7 @@ export const nodeDefinitionSchema = z
         message: `Node "${node.id}" must declare at most one of next / branch`,
       });
     }
+    assertDistinctOutputPaths(node.id, node.outputs, context);
   });
 
 /** Workflow YAML 的根结构；params 声明工作流级参数契约。 */

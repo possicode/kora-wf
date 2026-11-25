@@ -623,6 +623,124 @@ nodes:
     ).rejects.toThrow("which may be skipped or run after join");
   });
 
+  const twoNodes = (sourceOutputs: string[], consumerInputs: string[]): string[] => [
+    "  - id: a",
+    "    skill: webapp-requirements",
+    "    next: b",
+    "    outputs:",
+    ...sourceOutputs,
+    "  - id: b",
+    "    skill: webapp-build",
+    ...(consumerInputs.length > 0 ? ["    inputs:", ...consumerInputs] : []),
+    "    outputs: {}",
+  ];
+  const reportOutput = ["      report:", "        path: report.md"];
+
+  it.each<[string, string[], string | RegExp]>([
+    [
+      "an input referencing its own node",
+      [
+        "  - id: a",
+        "    skill: webapp-requirements",
+        "    inputs:",
+        "      self: ${nodes.a.outputs.report}",
+        "    outputs:",
+        ...reportOutput,
+      ],
+      'Node "a" input cannot reference its own output "report"',
+    ],
+    [
+      "an input referencing an undeclared output",
+      twoNodes(reportOutput, ["      x: ${nodes.a.outputs.typo}"]),
+      'Node "b" input references undeclared output "a.typo"',
+    ],
+    [
+      "an input referencing an undeclared parameter",
+      twoNodes(reportOutput, ["      x: ${params.nope}"]),
+      'Node "b" input references unknown parameter "nope"',
+    ],
+    [
+      "an unknown template expression",
+      twoNodes(reportOutput, ["      x: see ${nodes.a.report}"]),
+      "Unknown workflow input expression: nodes.a.report",
+    ],
+    [
+      "an output name outside the identifier rule",
+      twoNodes(["      Report:", "        path: report.md"], ["      x: ${params.known}"]),
+      /pattern/,
+    ],
+    [
+      "an output path escaping the output directory",
+      twoNodes(["      report:", "        path: nested/../../report.md"], []),
+      "must stay inside the node output directory",
+    ],
+    [
+      "an absolute output path",
+      twoNodes(["      report:", "        path: /tmp/report.md"], []),
+      "Output path must be relative",
+    ],
+    [
+      "a misspelled output field",
+      twoNodes(["      report:", "        path: report.md", "        tpye: directory"], []),
+      /Unrecognized key.*tpye/s,
+    ],
+    [
+      "overlapping output paths",
+      twoNodes(
+        [
+          "      docs:",
+          "        path: docs/",
+          "        type: directory",
+          "      index:",
+          "        path: ./docs/index.md",
+        ],
+        [],
+      ),
+      /outputs \\?"docs\\?" and \\?"index\\?" have overlapping paths/,
+    ],
+  ])("rejects %s at load time", async (_label, nodes, message) => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "invalid"),
+      ["id: invalid", "params:", "  known:", "    default: x", "nodes:", ...nodes, ""].join("\n"),
+      "utf8",
+    );
+
+    await expect(startRun(envFor(root), { workflow: "invalid" })).rejects.toThrow(message);
+    expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+  });
+
+  it("parses templates the same way at load time and at runtime", async () => {
+    const root = await createFixture();
+    await writeFile(
+      workflowFilePath(root, "spaced"),
+      [
+        "id: spaced",
+        "params:",
+        "  name:",
+        "    default: alpha",
+        "nodes:",
+        ...twoNodes(reportOutput, [
+          "      report: ${ nodes.a.outputs.report }",
+          '      label: "${params.name}-${ params.name }"',
+        ]),
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const first = await startRun(envFor(root), { workflow: "spaced" });
+    if (first.action !== "execute_node") throw new Error("Expected node a");
+    const next = await act(root, first.run_id, "a", { "report.md": "# R\n" }, {
+      status: "completed",
+    });
+    if (next.action !== "execute_node") throw new Error("Expected node b");
+
+    const context = await readFile(next.context_path, "utf8");
+    expect(context).toContain(path.join("nodes", "a", "output", "report.md"));
+    expect(context).toContain("label: alpha-alpha");
+  });
+
   it("rejects positional parameters when starting a run", async () => {
     const root = await createFixture();
     const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);

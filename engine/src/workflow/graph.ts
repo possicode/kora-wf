@@ -1,4 +1,4 @@
-import { dataDependencies } from "./inputs.js";
+import { templateReferences } from "./inputs.js";
 import type { Workflow, WorkflowNode } from "./schema.js";
 
 /** 按 id 取节点；不存在即抛错。全引擎只有这一份实现。 */
@@ -154,9 +154,12 @@ function sameSet(a: Set<string>, b: Set<string>): boolean {
 }
 
 /**
- * 加载期校验：出边目标存在且 branch 目标唯一、控制图无环、
- * 每个数据依赖都支配其消费节点（节点执行时引用的上游产物一定已生成）。
- * next / branch 互斥与 branch ≥ 2、键合法由 schema 保证。
+ * 加载期校验：出边目标存在且 branch 目标唯一、控制图无环、单入口，
+ * 以及 inputs 模板引用全部可解析：
+ * - `${params.<name>}` 引用的参数已在 params 中声明；
+ * - `${nodes.<id>.outputs.<name>}` 引用的节点与产物都已声明、不是节点自身，
+ *   且该节点支配消费节点（执行时引用的上游产物一定已生成）。
+ * next / branch 互斥与 branch ≥ 2、标识符与产物路径合法由 schema 保证。
  */
 export function validateWorkflowGraph(workflow: Workflow): void {
   const nodesById = new Map<string, WorkflowNode>();
@@ -197,11 +200,32 @@ export function validateWorkflowGraph(workflow: Workflow): void {
   const dominatorsByNode = dominators(workflow);
   for (const node of workflow.nodes) {
     const nodeDominators = dominatorsByNode.get(node.id) ?? new Set<string>();
-    for (const dependency of dataDependencies(node.inputs)) {
-      if (!nodesById.has(dependency)) {
+    for (const reference of templateReferences(node.inputs)) {
+      if (reference.kind === "param") {
+        if (!Object.hasOwn(workflow.params, reference.name)) {
+          throw new Error(
+            `Node "${node.id}" input references unknown parameter "${reference.name}"`,
+          );
+        }
+        continue;
+      }
+
+      const dependency = reference.node;
+      if (dependency === node.id) {
+        throw new Error(
+          `Node "${node.id}" input cannot reference its own output "${reference.output}"`,
+        );
+      }
+      const source = nodesById.get(dependency);
+      if (!source) {
         throw new Error(`Node "${node.id}" input references unknown node "${dependency}"`);
       }
-      if (dependency !== node.id && !nodeDominators.has(dependency)) {
+      if (!Object.hasOwn(source.outputs, reference.output)) {
+        throw new Error(
+          `Node "${node.id}" input references undeclared output "${dependency}.${reference.output}"`,
+        );
+      }
+      if (!nodeDominators.has(dependency)) {
         throw new Error(
           `Node "${node.id}" input references output of "${dependency}", which may be skipped or run after ${node.id}`,
         );
