@@ -214,7 +214,7 @@ export function assertWorkflowSettled(workflow: Workflow, state: RunState): void
   }
 }
 
-export function assertNodeCanRerun(
+export function assertNodeCanRetry(
   workflow: Workflow,
   state: RunState,
   node: WorkflowNode,
@@ -222,7 +222,7 @@ export function assertNodeCanRerun(
   const disposition = nodeDisposition(workflow, state, node);
   if (disposition.kind === "skip") {
     throw new Error(
-      `Cannot rerun node "${node.id}" because it is outside the selected branch`,
+      `Cannot retry node "${node.id}" because it is outside the selected branch`,
     );
   }
   if (disposition.kind === "wait") {
@@ -237,7 +237,7 @@ export function assertNodeCanRerun(
       ),
     ];
     throw new Error(
-      `Cannot rerun node "${node.id}" because dependencies are not completed: ${unmet.join(", ")}`,
+      `Cannot retry node "${node.id}" because dependencies are not completed: ${unmet.join(", ")}`,
     );
   }
 }

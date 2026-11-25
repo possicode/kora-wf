@@ -16,7 +16,7 @@ import {
 import { downstreamNodes } from "./workflow/graph.js";
 import type {
   AdvanceOptions,
-  RerunOptions,
+  RetryOptions,
   RunOptions,
   StartOptions,
 } from "./runtime/contracts.js";
@@ -29,7 +29,7 @@ import { parseReport, guardAgainstStaleReport } from "./runtime/reports.js";
 import { finalResult, replayWaiting } from "./runtime/results.js";
 import { assertRecordedArtifacts, loadRun } from "./runtime/run.js";
 import {
-  assertNodeCanRerun,
+  assertNodeCanRetry,
   entryNode,
   nextNodeAfter,
   nodeToContinue,
@@ -37,7 +37,7 @@ import {
 
 export type {
   AdvanceOptions,
-  RerunOptions,
+  RetryOptions,
   RunOptions,
   StartOptions,
 } from "./runtime/contracts.js";
@@ -46,7 +46,7 @@ export type {
  * 引擎职责：节点内容由 agent 执行，引擎只负责节点顺序、run 状态持久化和产物校验。
  *
  * 一次 run 的主循环：
- * 1. `start` / `continue` / `rerun` 返回 `execute_node`，给出节点、revision、context.yaml 和输出目录；
+ * 1. `start` / `continue` / `retry` 返回 `execute_node`，给出节点、revision、context.yaml 和输出目录；
  * 2. agent 执行完用 `advance` 上报结果；
  * 3. 引擎判定成功/失败/等待，再推进下一节点。
  *
@@ -130,10 +130,10 @@ export async function continueRun(options: RunOptions): Promise<EngineResult> {
 }
 
 /**
- * 从指定节点重跑：保留上游结果，清除目标节点及全部下游节点的状态和产物。
+ * 从指定节点重试：保留上游结果，清除目标节点及全部下游节点的状态和产物。
  * 目标节点可以是任意生命周期状态；attempt 作为累计执行次数保留。
  */
-export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
+export async function retryRun(options: RetryOptions): Promise<EngineResult> {
   const { workflow, state, runDir } = await loadRun(options);
   const node = workflow.nodes.find(
     (candidate) => candidate.id === options.node,
@@ -142,15 +142,15 @@ export async function rerunRun(options: RerunOptions): Promise<EngineResult> {
 
   if (nodeState(state, node.id).status === "skipped") {
     throw new Error(
-      `Cannot rerun node "${node.id}" because it is outside the selected branch; rerun the branch decision node instead`,
+      `Cannot retry node "${node.id}" because it is outside the selected branch; retry the branch decision node instead`,
     );
   }
-  assertNodeCanRerun(workflow, state, node);
+  assertNodeCanRetry(workflow, state, node);
 
   const affected = [node, ...downstreamNodes(workflow, node.id)];
   const affectedIds = new Set(affected.map((candidate) => candidate.id));
 
-  // 目标节点和下游即将被重新生成，旧产物缺失不阻止重跑；上游仍必须是完整可用的。
+  // 目标节点和下游即将被重新生成，旧产物缺失不阻止重试；上游仍必须是完整可用的。
   await assertRecordedArtifacts(state, affectedIds);
 
   for (const candidate of affected) {

@@ -84,7 +84,7 @@ export function topologicalNodes(workflow: Workflow): WorkflowNode[] {
   return ordered;
 }
 
-/** 沿正向控制边从 nodeId 可达的下游节点（不含自身），按拓扑序返回，供重跑重置使用。 */
+/** 沿正向控制边从 nodeId 可达的下游节点（不含自身），按拓扑序返回，供重试重置使用。 */
 export function downstreamNodes(workflow: Workflow, nodeId: string): WorkflowNode[] {
   const affected = new Set<string>();
   const stack = successorEdges(nodeById(workflow, nodeId)).map((edge) => edge.target);

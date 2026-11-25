@@ -200,7 +200,7 @@ branch → branch[本次上报的分支键]
 
 ### 4.3 拓扑序
 
-控制图仍用 Kahn 算法做拓扑排序，用于加载期成环检测和重跑下游计算。调度不再按拓扑序
+控制图仍用 Kahn 算法做拓扑排序，用于加载期成环检测和重试下游计算。调度不再按拓扑序
 扫描节点，因此拓扑序不决定同一路径上的下一个节点；路径顺序由 `next` / `branch` 直接
 决定。排序失败（仍有节点入度不为 0）即存在环，加载期报错。
 
@@ -366,13 +366,13 @@ interface NodeContext {
 advance ... --status completed --branch rework   # 验收未过但验证本身成功
 ```
 
-## 11. 重跑规则
+## 11. 重试规则
 
-- 重跑分支节点时清除其 `branch`，并重置其全部下游（沿控制图正向可达）的节点状态与产物。
+- 重试分支节点时清除其 `branch`，并重置其全部下游（沿控制图正向可达）的节点状态与产物。
 - 重新选择分支键后，未选中分支的子图重新变为 `skipped`。
-- 不允许直接重跑当前为 `skipped` 的节点；要走另一条分支，须重跑对应分支节点并重选。
-- 重跑已选分支内的节点时，保留未选分支的 `skipped`。
-- 重跑汇合节点时，上游 `completed` 与 `skipped` 都视为稳定前置状态。
+- 不允许直接重试当前为 `skipped` 的节点；要走另一条分支，须重试对应分支节点并重选。
+- 重试已选分支内的节点时，保留未选分支的 `skipped`。
+- 重试汇合节点时，上游 `completed` 与 `skipped` 都视为稳定前置状态。
 - 下游集合用控制图正向边计算。
 
 ## 12. 配置校验（加载期）
@@ -463,7 +463,7 @@ release       completed            (入边: test→release live, fix→release d
 | `engine/src/workflow/inputs.ts` | 新增 `dataDependencies(inputs)` 提取器；`resolveInputs` 不变 |
 | `engine/src/runtime/execution.ts` | `prepareNode` 的 context 由 `branch` 推导 `branches`；`completeNode` 记录 `branch` |
 | `engine/src/runtime/reports.ts` | 校验分支键改为按 `node.branch`；`route` 相关改 `branch` |
-| `engine/src/engine.ts` | `rerunRun` 下游计算改走正向控制边；报错文案更新 |
+| `engine/src/engine.ts` | `retryRun` 下游计算改走正向控制边；报错文案更新 |
 | `engine/src/runtime/contracts.ts` | `AdvanceOptions.route` → `branch` |
 | 节点技能模板 / `AGENTS.md` | `routes` 概念 → `branch`；说明「无 needs，数据依赖来自 inputs」 |
 
@@ -489,8 +489,8 @@ release       completed            (入边: test→release live, fix→release d
 7. `branch` 选一条后，另一条入口及其独占子图全部 `skipped`。
 8. 未选分支仅跳过入口、尚未传播到后续节点时，汇合点继续等待。
 9. 跳过节点的精确产物引用解析为 `null`；嵌入字符串时报错。
-10. 重跑分支节点重置其全部正向下游，并重新传播 `skipped`。
-11. 直接重跑 `skipped` 节点被拒绝。
+10. 重试分支节点重置其全部正向下游，并重新传播 `skipped`。
+11. 直接重试 `skipped` 节点被拒绝。
 12. 分支节点上报非法 / 缺失分支键被拒绝；非分支节点携带分支键被拒绝。
 13. 嵌套分支（分支内再 `branch`）只激活完整命中的路径。
 

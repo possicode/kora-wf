@@ -20,6 +20,6 @@ export interface AdvanceOptions extends RunOptions {
   branch?: string | undefined;
 }
 
-export interface RerunOptions extends RunOptions {
+export interface RetryOptions extends RunOptions {
   node: string;
 }

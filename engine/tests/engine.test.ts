@@ -7,7 +7,7 @@ import {
   advanceRun,
   chooseWorkflow,
   continueRun,
-  rerunRun,
+  retryRun,
   startRun,
 } from "../src/engine.js";
 import { main } from "../src/main.js";
@@ -431,7 +431,7 @@ nodes:
     }
   });
 
-  it("reruns a branch decision and rejects rerunning a skipped branch", async () => {
+  it("retries a branch decision and rejects retrying a skipped branch", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
     if (first.action !== "execute_node") throw new Error("Expected the start node");
@@ -441,24 +441,24 @@ nodes:
       branch: "approved",
     });
 
-    await expect(rerunNode(root, first.run_id, "right")).rejects.toThrow(
+    await expect(retryNode(root, first.run_id, "right")).rejects.toThrow(
       "outside the selected branch",
     );
 
-    const rerun = await rerunNode(root, first.run_id, "decide");
-    expect(rerun.action).toBe("execute_node");
-    if (rerun.action !== "execute_node") throw new Error("Expected the decision rerun");
-    expect(rerun.node_id).toBe("decide");
+    const retry = await retryNode(root, first.run_id, "decide");
+    expect(retry.action).toBe("execute_node");
+    if (retry.action !== "execute_node") throw new Error("Expected the decision retry");
+    expect(retry.node_id).toBe("decide");
 
-    const rerunState = await readRunState(root, first.run_id);
-    expect(rerunState.nodes.decide).toMatchObject({
+    const retryState = await readRunState(root, first.run_id);
+    expect(retryState.nodes.decide).toMatchObject({
       status: "running",
       attempt: 2,
     });
-    expect(rerunState.nodes.decide?.branch).toBeUndefined();
-    expect(rerunState.nodes.right?.status).toBe("pending");
-    expect(rerunState.nodes.right_leaf?.status).toBe("pending");
-    expect(rerunState.nodes.left?.status).toBe("pending");
+    expect(retryState.nodes.decide?.branch).toBeUndefined();
+    expect(retryState.nodes.right?.status).toBe("pending");
+    expect(retryState.nodes.right_leaf?.status).toBe("pending");
+    expect(retryState.nodes.left?.status).toBe("pending");
 
     const rightReady = await act(root, first.run_id, "decide", {}, {
       status: "completed",
@@ -1014,7 +1014,7 @@ nodes:
   });
 
   for (const status of ["running", "waiting", "completed", "failed"] as const) {
-    it(`allows rerunning a ${status} node`, async () => {
+    it(`allows retrying a ${status} node`, async () => {
       const root = await createFixture();
       const first = await start(root);
       if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -1035,10 +1035,10 @@ nodes:
         });
       }
 
-      const rerun = await rerunNode(root, first.run_id, "requirements");
-      expect(rerun.action).toBe("execute_node");
-      if (rerun.action !== "execute_node") throw new Error("Expected the rerun node");
-      expect(rerun.node_id).toBe("requirements");
+      const retry = await retryNode(root, first.run_id, "requirements");
+      expect(retry.action).toBe("execute_node");
+      if (retry.action !== "execute_node") throw new Error("Expected the retry node");
+      expect(retry.node_id).toBe("requirements");
 
       const runState = JSON.parse(
         await readFile(
@@ -1089,7 +1089,7 @@ nodes:
     });
   }
 
-  it("clears a node and every transitive downstream artifact when rerunning", async () => {
+  it("clears a node and every transitive downstream artifact when retrying", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -1104,10 +1104,10 @@ nodes:
     expect(existsSync(nodePath("build", "output", "build-report.md"))).toBe(true);
     expect(existsSync(nodePath("verify", "output", "verification.md"))).toBe(true);
 
-    const rerun = await rerunNode(root, first.run_id, "solution");
-    expect(rerun.action).toBe("execute_node");
-    if (rerun.action !== "execute_node") throw new Error("Expected the solution node");
-    expect(rerun.node_id).toBe("solution");
+    const retry = await retryNode(root, first.run_id, "solution");
+    expect(retry.action).toBe("execute_node");
+    if (retry.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(retry.node_id).toBe("solution");
 
     const runState = JSON.parse(
       await readFile(path.join(runDir, "run.json"), "utf8"),
@@ -1177,20 +1177,20 @@ nodes:
     expect(final.action).toBe("report_success");
   });
 
-  it("rejects rerunning unknown nodes or nodes whose dependencies are incomplete", async () => {
+  it("rejects retrying unknown nodes or nodes whose dependencies are incomplete", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
 
-    await expect(rerunNode(root, first.run_id, "missing")).rejects.toThrow(
+    await expect(retryNode(root, first.run_id, "missing")).rejects.toThrow(
       "Unknown node: missing",
     );
-    await expect(rerunNode(root, first.run_id, "solution")).rejects.toThrow(
+    await expect(retryNode(root, first.run_id, "solution")).rejects.toThrow(
       'dependencies are not completed: requirements',
     );
   });
 
-  it("exposes rerun through the CLI", async () => {
+  it("exposes retry through the CLI", async () => {
     const root = await createFixture();
     const first = await start(root);
     if (first.action !== "execute_node") throw new Error("Expected the requirements node");
@@ -1205,7 +1205,7 @@ nodes:
 
     try {
       const exitCode = await main(
-        ["rerun", first.run_id, "--node", "requirements"],
+        ["retry", first.run_id, "--node", "requirements"],
         {
           workspaceRoot: root,
           skillRoot: workflowSkillRoot(root),
@@ -1213,9 +1213,9 @@ nodes:
       );
       expect(exitCode).toBe(0);
 
-      const rerun = JSON.parse(stdout) as { action: string; node_id: string };
-      expect(rerun.action).toBe("execute_node");
-      expect(rerun.node_id).toBe("requirements");
+      const retry = JSON.parse(stdout) as { action: string; node_id: string };
+      expect(retry.action).toBe("execute_node");
+      expect(retry.node_id).toBe("requirements");
     } finally {
       stdoutSpy.mockRestore();
     }
@@ -1762,8 +1762,8 @@ function proceed(root: string, runId: string) {
   });
 }
 
-function rerunNode(root: string, runId: string, node: string) {
-  return rerunRun({
+function retryNode(root: string, runId: string, node: string) {
+  return retryRun({
     workspaceRoot: root,
     skillRoot: workflowSkillRoot(root),
     runId,

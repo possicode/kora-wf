@@ -1,6 +1,6 @@
 ---
 name: kora-wf
-description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回的 action 调度：列工作流、start、continue、rerun、advance；具体做什么由节点 skill 决定。
+description: 通过 `/kora-wf` 指令运行仓库工作流。按 engine 返回的 action 调度：列工作流、start、continue、retry、advance；具体做什么由节点 skill 决定。
 ---
 
 # 工作流
@@ -28,8 +28,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" start <workflow-name> \
 # 继续 run
 node "<kora-wf-skill-dir>/scripts/run.mjs" continue <run-id>
 
-# 从指定节点重跑；保留上游结果，清除该节点及全部下游节点的产物和状态
-node "<kora-wf-skill-dir>/scripts/run.mjs" rerun <run-id> --node <node-id>
+# 从指定节点重试；保留上游结果，清除该节点及全部下游节点的产物和状态
+node "<kora-wf-skill-dir>/scripts/run.mjs" retry <run-id> --node <node-id>
 
 # 提交当前节点结果并推进
 node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
@@ -43,8 +43,8 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 
 **A. 消息里有 `run_id:`**
 
-- 用户要求重跑且指定了节点 → `rerun <run-id> --node <node-id>`
-- 用户要求重跑但没给节点 → 先询问从哪个节点开始，拿到后再 `rerun`，不要自己猜节点
+- 用户要求重试且指定了节点 → `retry <run-id> --node <node-id>`
+- 用户要求重试但没给节点 → 先询问从哪个节点开始，拿到后再 `retry`，不要自己猜节点
 - 否则 → `continue <run-id>`
 
 **B. 没有 `run_id:`，但有 `workflow: <workflow-name>`**
@@ -56,7 +56,7 @@ node "<kora-wf-skill-dir>/scripts/run.mjs" advance <run-id> \
 **C. 既没有 `run_id:` 也没有 `workflow:`**
 
 - 用户要开新 run → `choose`，把 `workflows` 原样交给用户选，再 `start <workflow-name>`
-- 用户要「继续」或重跑 → 索要 run id（重跑同时缺节点时一并索要），结束本轮回复，不要自己查找
+- 用户要「继续」或重试 → 索要 run id（重试同时缺节点时一并索要），结束本轮回复，不要自己查找
 
 收到 `execute_node` 或 `request_input` 后，记下 `run_id`、`node_id`、`revision`、`context_path`、`output_directory`。
 
