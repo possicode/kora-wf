@@ -168,7 +168,28 @@ export interface ReportSuccess {
   outputs: ArtifactOutputs;
 }
 
-/** run 失败结束，带上出错节点和错误信息。 */
+/**
+ * run 失败结束，带上出错节点和错误信息。
+ *
+ * report_failure 是 run 状态机的一个终态输出，不是错误处理通道；异常表示这次调用没有产生
+ * 合法的状态迁移。唯一的判断标准：这个失败是不是 run 自己的状态——进程此刻退出后，continue
+ * 能否仅凭 run.json 再次得出同样的 report_failure（finalResult 正是只靠 RunState 重建它）。
+ * 能，才落库 failed 并返回 report_failure；不能，就抛异常、不碰状态。
+ *
+ * 新增失败路径时按顺序三问，命中即停：
+ * 1. 这次调用本身无效或过期？（--status 非法、--node / --revision 缺失或过期、分支与节点不匹配、
+ *    retry 指到未选分支、缺 required 参数、工作流名不存在）→ 抛异常，不动状态。
+ *    run 完全健康，只是调用方传错；落库会因一个 typo 杀掉正在跑的 run，正确恢复是改参数再调一次。
+ * 2. run.json / 工作流定义 / 产物已经不可信？（run.json 解析失败、工作流哈希变了、
+ *    assertRecordedArtifacts 发现产物被删、nextNodeAfter 等不变量错误、IO 错误）→ 抛异常，不写状态。
+ *    没有命令能恢复，需要人介入；写 failed 要么写不进去，要么把引擎 bug 伪装成一次正常失败。
+ * 3. 都不是，是 run 自己走不下去了。（agent 上报 failed；上报 completed 但声明产物缺失；
+ *    派发时 inputs 解析失败）→ 节点与 run 落库 failed，返回 report_failure。
+ *    这是执行路径的合法结果，状态可信，retry 或新开 run 是合理的下一步。
+ *
+ * 分类看情境不看函数：loadWorkflow 在 startRun 里失败属于第 1 类，在 loadRun 里属于第 2 类。
+ * 第 1、2 类对 agent 同样是 { error } + 非零退出码，不必再细分类型。
+ */
 export interface ReportFailure {
   action: "report_failure";
   run_id: string;
