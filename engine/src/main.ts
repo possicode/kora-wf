@@ -49,12 +49,21 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
     .command("advance")
     .description("提交当前节点结果并推进 run，返回下一个待执行节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
-    .requiredOption("--status <status>", `节点结果：${nodeReportStatuses.join(" | ")}`)
+    .requiredOption(
+      "--status <status>",
+      `节点结果：${nodeReportStatuses.join(" | ")}`,
+    )
     .option("--error <text>", "status 为 failed 时的失败原因")
     .option("--question <text>", "status 为 waiting 时的问题")
-    .option("--branch <key>", "status 为 completed 且节点声明 branch 时选择的分支键")
+    .option(
+      "--branch <key>",
+      "status 为 completed 且节点声明 branch 时选择的分支键",
+    )
     .option("--node <id>", "当前节点 id，必须与最近一次返回的一致")
-    .option("--revision <n>", "当前轮次，来自最近一次 execute_node 或 request_input")
+    .option(
+      "--revision <n>",
+      "当前轮次，来自最近一次 execute_node 或 request_input",
+    )
     .action((runId: string, options: AdvanceFlags) =>
       run(
         advanceRun(env, {
@@ -86,10 +95,12 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
   try {
     await program.parseAsync(args, { from: "user" });
   } catch (error) {
-    if (error instanceof CommanderError && error.code === "commander.helpDisplayed") {
+    if (error instanceof CommanderError && error.exitCode === 0) {
       return 0;
     }
-    printJson({ error: error instanceof Error ? error.message : String(error) });
+    printJson({
+      error: error instanceof Error ? error.message : String(error),
+    });
     return 1;
   }
   return exitCode;
