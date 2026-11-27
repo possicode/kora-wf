@@ -1,8 +1,17 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { ArtifactType } from "../domain.js";
-import type { NodeOutputs, OutputSpec } from "../workflow/schema.js";
 import type { ArtifactOutputs, ArtifactState, RunState } from "./schema.js";
+
+/**
+ * 扫描产物只需要的声明字段子集；结构上兼容 workflow 的产物声明，
+ * 这样 state/ 不必反向依赖 workflow/。
+ */
+interface DeclaredOutput {
+  path: string;
+  type: ArtifactType;
+}
+type DeclaredOutputs = Record<string, DeclaredOutput>;
 
 /**
  * 一次底层产物扫描的结果。
@@ -23,7 +32,7 @@ export interface OutputsScan {
  */
 export async function scanOutputs(
   outputDir: string,
-  specs: NodeOutputs,
+  specs: DeclaredOutputs,
 ): Promise<OutputsScan> {
   const scans = await Promise.all(
     Object.entries(specs).map(([name, spec]) => inspectOutput(outputDir, name, spec)),
@@ -84,7 +93,7 @@ interface OutputScan {
 async function inspectOutput(
   outputDir: string,
   name: string,
-  spec: OutputSpec,
+  spec: DeclaredOutput,
 ): Promise<OutputScan> {
   const absolutePath = path.resolve(outputDir, spec.path);
   if (!isInside(outputDir, absolutePath)) {

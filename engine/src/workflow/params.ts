@@ -2,6 +2,11 @@ import YAML from "yaml";
 import { type JsonObject, type JsonValue, jsonValueSchema } from "../domain.js";
 import type { ParamSpec, Workflow } from "./schema.js";
 
+/**
+ * 解析工作流参数：supplied 优先，其次 default，都没有且 required 则报错。
+ * supplied 的值可以是已类型的 JSON 值，也可以是字符串；字符串按 default 声明的类型解析，
+ * 规则只看声明、不关心来源（CLI、API 一视同仁）。
+ */
 export function resolveWorkflowParams(
   workflow: Workflow,
   supplied: JsonObject = {},
@@ -10,7 +15,7 @@ export function resolveWorkflowParams(
   for (const [key, spec] of Object.entries(workflow.params)) {
     const suppliedValue = supplied[key];
     if (suppliedValue !== undefined) {
-      params[key] = coerceParameterValue(key, suppliedValue, spec);
+      params[key] = parseSuppliedValue(key, suppliedValue, spec);
       continue;
     }
     const defaultValue = spec.default;
@@ -25,15 +30,10 @@ export function resolveWorkflowParams(
   return params;
 }
 
-function coerceParameterValue(
-  key: string,
-  rawValue: JsonValue,
-  spec: ParamSpec,
-): JsonValue {
-  // 调用方直接传了类型化的值（非 CLI 字符串），无需转换。
+/** 字符串形式的参数值按 default 声明的类型解析；已是 JSON 值的原样返回。 */
+function parseSuppliedValue(key: string, rawValue: JsonValue, spec: ParamSpec): JsonValue {
   if (typeof rawValue !== "string") return rawValue;
 
-  // CLI 传入的都是字符串，按默认值的类型转换。
   switch (typeof spec.default) {
     case "string":
       return rawValue;

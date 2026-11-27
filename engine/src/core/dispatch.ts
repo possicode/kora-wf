@@ -15,7 +15,7 @@ import { type NodeChange, applyTransition, commitTransition } from "../state/tra
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
-import { requireBranch } from "./reports.js";
+import { requireBranch } from "./report-guards.js";
 import type { Run } from "./run.js";
 import { assertWorkflowSettled, unselectedBranchSkips } from "./scheduling.js";
 

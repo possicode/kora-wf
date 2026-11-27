@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "node scripts/build-engine.mjs",
-    "dev": "tsx src/cli.ts",
+    "dev": "tsx src/bin.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

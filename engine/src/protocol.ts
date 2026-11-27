@@ -24,6 +24,8 @@ export interface EngineEnv {
   workspaceRoot: string;
   /** kora-wf 技能根目录，从这里查找 workflows/ 和同级的节点技能。 */
   skillRoot: string;
+  /** run 状态与产物的根目录（<dataDir>/runs/<run_id>/），默认 ~/.kora-wf/workflow。 */
+  dataDir: string;
 }
 
 // ─── 命令输入 ────────────────────────────────────────────────────────────────

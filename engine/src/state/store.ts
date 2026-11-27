@@ -14,9 +14,9 @@ export interface StoredRun {
   dir: string;
 }
 
-/** 按 run id 读取并校验 run.json；不存在或结构不合法直接报错。 */
-export async function readRun(runId: string): Promise<StoredRun> {
-  const dir = runDirectory(runId);
+/** 按 run id 读取并校验 <dataDir>/runs/<run_id>/run.json；不存在或结构不合法直接报错。 */
+export async function readRun(dataDir: string, runId: string): Promise<StoredRun> {
+  const dir = runDirectory(dataDir, runId);
   if (!existsSync(runFilePath(dir))) {
     throw new Error(`Run not found: ${runId}`);
   }

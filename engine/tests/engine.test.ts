@@ -9,8 +9,8 @@ import {
   continueRun,
   retryRun,
   startRun,
-} from "../src/core/index.js";
-import { main, parseNodeReport } from "../src/main.js";
+} from "../src/core/commands.js";
+import { main, parseNodeReport } from "../src/cli.js";
 import { EngineAction, type EngineEnv, nodeReportStatuses } from "../src/protocol.js";
 import { artifactStateSchema, type RunState } from "../src/state/schema.js";
 import { resolveInputs } from "../src/workflow/inputs.js";
@@ -24,7 +24,6 @@ const workflowSkillRoot = (root: string): string =>
   path.join(root, ".agents", "skills", "kora-wf");
 
 afterEach(async () => {
-  delete process.env.KORA_WF_DATA_DIR;
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
 });
 
@@ -466,10 +465,7 @@ nodes:
           "--branch",
           "approved",
         ],
-        {
-          workspaceRoot: root,
-          skillRoot: workflowSkillRoot(root),
-        },
+        envFor(root),
       );
       expect(exitCode).toBe(0);
       const result = JSON.parse(stdout) as { action: string; node_id: string };
@@ -806,10 +802,10 @@ nodes:
     try {
       const exitCode = await main(
         ["start", "test", "project_dir=./app", "--unknown", "value"],
-        { workspaceRoot: root, skillRoot: workflowSkillRoot(root) },
+        envFor(root),
       );
       expect(exitCode).toBe(0);
-      expect(await main(["bogus"], { workspaceRoot: root, skillRoot: workflowSkillRoot(root) }))
+      expect(await main(["bogus"], envFor(root)))
         .toBe(1);
     } finally {
       stdout.mockRestore();
@@ -865,10 +861,7 @@ nodes:
     try {
       const exitCode = await main(
         ["start", "test", "--param", "project_dir=./cli-app"],
-        {
-          workspaceRoot: root,
-          skillRoot: workflowSkillRoot(root),
-        },
+        envFor(root),
       );
       expect(exitCode).toBe(0);
 
@@ -1337,10 +1330,7 @@ nodes:
     try {
       const exitCode = await main(
         ["retry", first.run_id, "--node", "requirements"],
-        {
-          workspaceRoot: root,
-          skillRoot: workflowSkillRoot(root),
-        },
+        envFor(root),
       );
       expect(exitCode).toBe(0);
 
@@ -1945,7 +1935,6 @@ nodes:
     temporaryRoots.push(workspaceRoot);
     const dataDir = await mkdtemp(path.join(os.tmpdir(), "workflow-data-"));
     temporaryRoots.push(dataDir);
-    process.env.KORA_WF_DATA_DIR = dataDir;
     const skillRoot = workflowSkillRoot(resourceRoot);
 
     const listed = await chooseWorkflow({ skillRoot });
@@ -1954,7 +1943,7 @@ nodes:
     }
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["test"]);
 
-    const first = await startRun({ workspaceRoot, skillRoot }, { workflow: "test" });
+    const first = await startRun({ workspaceRoot, skillRoot, dataDir }, { workflow: "test" });
     expect(first.action).toBe(EngineAction.EXECUTE_NODE);
     if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the first node to execute");
 
@@ -1996,8 +1985,13 @@ async function act(
   return advance(root, runId, outcome, nodeId, await readRevision(root, runId));
 }
 
+/** run 状态与产物统一放在 root/.workflow 下，与工作区、资源目录隔离。 */
 function envFor(root: string): EngineEnv {
-  return { workspaceRoot: root, skillRoot: workflowSkillRoot(root) };
+  return {
+    workspaceRoot: root,
+    skillRoot: workflowSkillRoot(root),
+    dataDir: path.join(root, ".workflow"),
+  };
 }
 
 function start(root: string) {
@@ -2150,9 +2144,6 @@ nodes:
 `,
     "utf8",
   );
-
-  // run 状态与产物统一存放在用户级数据目录；测试里指向该临时 root 下的 .workflow 以保持隔离。
-  process.env.KORA_WF_DATA_DIR = path.join(root, ".workflow");
 
   return root;
 }

@@ -6,7 +6,8 @@ import type { WorkflowNode } from "../workflow/schema.js";
 import type { Run } from "./run.js";
 
 /**
- * advance 的入口校验：找到正在等结果的节点，并确认这份回执针对的正是它。
+ * agent 上报（NodeReport）落盘前的校验：找到正在等结果的节点、确认回执没有过期、分支键已声明。
+ * 这里只读不写；真正应用上报的是 dispatch.ts 的 recordNodeReport。
  *
  * 上报只对调用方拿到的那一次节点和 revision 有效：防止过期会话把答案写到已经推进的节点上，
  * 或写到同一节点更早的等待轮次里。
