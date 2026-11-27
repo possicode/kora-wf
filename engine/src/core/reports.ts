@@ -48,10 +48,7 @@ export function nodeAwaitingReport(run: Run, input: AdvanceInput): WorkflowNode 
   return node;
 }
 
-/**
- * 分支节点完成时必须选择一个已声明的分支键，返回该键；只在分支节点上调用。
- * 其他上报不读 branch，带了也忽略。
- */
+/** 分支节点完成时必须选择一个已声明的分支键，返回该键；只在分支节点上调用。 */
 export function requireBranch(node: WorkflowNode, branch: string | undefined): string {
   const branches = node.branch ?? {};
   const keys = Object.keys(branches).join(", ");
