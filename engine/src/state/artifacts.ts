@@ -55,15 +55,21 @@ export async function assertRecordedArtifacts(
           `Recorded output "${nodeId}.${name}" is missing at ${artifact.path}; the run directory has been modified, start a new run`,
         );
       }
-      if (artifact.type === ArtifactType.FILE && !stats.isFile()) {
-        throw new Error(
-          `Recorded output "${nodeId}.${name}" is no longer a file: ${artifact.path}`,
-        );
-      }
-      if (artifact.type === ArtifactType.DIRECTORY && !stats.isDirectory()) {
-        throw new Error(
-          `Recorded output "${nodeId}.${name}" is no longer a directory: ${artifact.path}`,
-        );
+      switch (artifact.type) {
+        case ArtifactType.FILE:
+          if (!stats.isFile()) {
+            throw new Error(
+              `Recorded output "${nodeId}.${name}" is no longer a file: ${artifact.path}`,
+            );
+          }
+          break;
+        case ArtifactType.DIRECTORY:
+          if (!stats.isDirectory()) {
+            throw new Error(
+              `Recorded output "${nodeId}.${name}" is no longer a directory: ${artifact.path}`,
+            );
+          }
+          break;
       }
     }
   }
@@ -92,27 +98,34 @@ async function inspectOutput(
   if (!stats) {
     return { name, issue: `Node is missing output "${name}" at ${spec.path}` };
   }
-  if (spec.type === ArtifactType.FILE && !stats.isFile()) {
-    return { name, issue: `Output "${name}" must be a file: ${spec.path}` };
-  }
-  if (spec.type === ArtifactType.DIRECTORY && !stats.isDirectory()) {
-    return { name, issue: `Output "${name}" must be a directory: ${spec.path}` };
-  }
-  if (spec.type === ArtifactType.FILE && stats.size === 0) {
-    return { name, issue: `Output "${name}" must be a non-empty file: ${spec.path}` };
-  }
-  if (spec.type === ArtifactType.DIRECTORY) {
-    const hasContent = await directoryHasNonEmptyFile(absolutePath).catch(
-      () => undefined,
-    );
-    if (hasContent === undefined) {
-      return { name, issue: `Output "${name}" cannot be read: ${spec.path}` };
-    }
-    if (!hasContent) {
-      return {
-        name,
-        issue: `Output "${name}" must contain at least one non-empty file: ${spec.path}`,
-      };
+
+  switch (spec.type) {
+    case ArtifactType.FILE:
+      if (!stats.isFile()) {
+        return { name, issue: `Output "${name}" must be a file: ${spec.path}` };
+      }
+      if (stats.size === 0) {
+        return { name, issue: `Output "${name}" must be a non-empty file: ${spec.path}` };
+      }
+      break;
+
+    case ArtifactType.DIRECTORY: {
+      if (!stats.isDirectory()) {
+        return { name, issue: `Output "${name}" must be a directory: ${spec.path}` };
+      }
+      const hasContent = await directoryHasNonEmptyFile(absolutePath).catch(
+        () => undefined,
+      );
+      if (hasContent === undefined) {
+        return { name, issue: `Output "${name}" cannot be read: ${spec.path}` };
+      }
+      if (!hasContent) {
+        return {
+          name,
+          issue: `Output "${name}" must contain at least one non-empty file: ${spec.path}`,
+        };
+      }
+      break;
     }
   }
 
