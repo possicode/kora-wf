@@ -100,17 +100,23 @@ export function parseNodeReport(raw: RawNodeReport): NodeReport {
 
   if (status === "waiting") {
     const question = raw.question?.trim() ?? "";
-    if (question === "") throw new Error(`Cannot report "waiting" without a question`);
+    if (question === "")
+      throw new Error(`Cannot report "waiting" without a question`);
     return { status, question };
   }
 
   const error = raw.error ?? "";
-  if (error.trim() === "") throw new Error(`Cannot report "failed" without an error`);
+  if (error.trim() === "")
+    throw new Error(`Cannot report "failed" without an error`);
   return { status, error };
 }
 
-function isReportStatus(value: string | undefined): value is NodeReport["status"] {
-  return (nodeReportStatuses as readonly (string | undefined)[]).includes(value);
+function isReportStatus(
+  value: string | undefined,
+): value is NodeReport["status"] {
+  return (nodeReportStatuses as readonly (string | undefined)[]).includes(
+    value,
+  );
 }
 
 // ─── 节点上下文（context.yaml） ─────────────────────────────────────────────
