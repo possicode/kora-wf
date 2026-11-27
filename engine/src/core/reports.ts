@@ -48,14 +48,9 @@ export function nodeAwaitingReport(run: Run, input: AdvanceInput): WorkflowNode 
   return node;
 }
 
-/** 分支节点完成时必须选择且只能选择一个已声明的分支键；非分支节点不能选分支。 */
+/** 分支节点完成时必须选择一个已声明的分支键；其他情况不读 branch，带了也忽略。 */
 export function assertReportFitsNode(node: WorkflowNode, report: NodeReport): void {
-  if (report.status !== NodeStatus.COMPLETED) return;
-
-  if (!node.branch) {
-    if (report.branch) throw new Error(`Node "${node.id}" does not declare branches`);
-    return;
-  }
+  if (report.status !== NodeStatus.COMPLETED || !node.branch) return;
 
   const keys = Object.keys(node.branch).join(", ");
   if (!report.branch) {

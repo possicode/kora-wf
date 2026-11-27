@@ -376,12 +376,15 @@ nodes:
     expect(leftReady.action).toBe(EngineAction.EXECUTE_NODE);
     if (leftReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the left node");
 
-    await expect(
-      act(root, first.run_id, "left", {}, {
-        status: "completed",
-        branch: "approved",
-      }),
-    ).rejects.toThrow("does not declare branches");
+    // 非分支节点不读 branch：带了也照常完成，且不记录到 run.json。
+    await act(root, first.run_id, "left", {}, {
+      status: "completed",
+      branch: "approved",
+    });
+    expect((await readRunState(root, first.run_id)).nodes.left).toMatchObject({
+      status: "completed",
+    });
+    expect((await readRunState(root, first.run_id)).nodes.left?.branch).toBeUndefined();
   });
 
   it("selects a branch through the CLI", async () => {
@@ -749,18 +752,19 @@ nodes:
     expect(context).toContain("label: alpha-alpha");
   });
 
-  it("rejects positional parameters when starting a run", async () => {
+  it("ignores extra arguments and unknown options in CLI commands", async () => {
     const root = await createFixture();
     const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 
     try {
-      const exitCode = await main(["start", "test", "project_dir=./app"], {
-        workspaceRoot: root,
-        skillRoot: workflowSkillRoot(root),
-      });
-      expect(exitCode).toBe(1);
-      expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+      const exitCode = await main(
+        ["start", "test", "project_dir=./app", "--unknown", "value"],
+        { workspaceRoot: root, skillRoot: workflowSkillRoot(root) },
+      );
+      expect(exitCode).toBe(0);
+      expect(await main(["bogus"], { workspaceRoot: root, skillRoot: workflowSkillRoot(root) }))
+        .toBe(1);
     } finally {
       stdout.mockRestore();
       stderr.mockRestore();
@@ -833,12 +837,13 @@ nodes:
     }
   });
 
-  it("rejects parameter names not declared by the workflow", async () => {
+  it("ignores parameter names not declared by the workflow", async () => {
     const root = await createFixture();
-    await expect(
-      startRun(envFor(root), { workflow: "test", params: { unknown: "value" } }),
-    ).rejects.toThrow("Unknown parameter: unknown");
-    expect(existsSync(path.join(root, ".workflow"))).toBe(false);
+    const first = await startRun(envFor(root), {
+      workflow: "test",
+      params: { unknown: "value" },
+    });
+    expect((await readRunState(root, first.run_id)).params).not.toHaveProperty("unknown");
   });
 
   it("requires parameters declared without defaults", async () => {

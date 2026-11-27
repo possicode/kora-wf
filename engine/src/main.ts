@@ -32,6 +32,8 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
   program
     .command("choose")
     .description("列出工作流清单，供 agent 让用户选择后开新 run")
+    .allowUnknownOption()
+    .allowExcessArguments()
     .action(() => run(chooseWorkflow(env)));
 
   program
@@ -39,7 +41,8 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
     .description("开一个新的 run，返回第一个待执行节点")
     .argument("<workflow>", "工作流名称，例如：webapp")
     .option("--param <key=value>", "覆盖工作流参数默认值，可重复", collect, [])
-    .allowExcessArguments(false)
+    .allowUnknownOption()
+    .allowExcessArguments()
     .action((workflow: string, options: { param: string[] }) =>
       run(startRun(env, { workflow, params: parseParams(options.param) })),
     );
@@ -63,6 +66,8 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
       "--revision <n>",
       "当前轮次，来自最近一次 execute_node 或 request_input",
     )
+    .allowUnknownOption()
+    .allowExcessArguments()
     .action((runId: string, options: AdvanceFlags) =>
       run(
         advanceRun(env, {
@@ -80,6 +85,8 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
     .command("continue")
     .description("接着推进 run：重放等待中的问题，或继续未完成的节点")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
+    .allowUnknownOption()
+    .allowExcessArguments()
     .action((runId: string) => run(continueRun(env, { runId })));
 
   program
@@ -87,6 +94,8 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
     .description("从指定节点重试，并清除该节点及全部下游节点的产物")
     .argument("<run-id>", "run id，例如：20261108-135734Z-webapp-37b077")
     .requiredOption("--node <id>", "要重试的节点 id")
+    .allowUnknownOption()
+    .allowExcessArguments()
     .action((runId: string, options: { node: string }) =>
       run(retryRun(env, { runId, node: options.node })),
     );
@@ -162,19 +171,25 @@ export function parseNodeReport(raw: RawNodeReport): NodeReport {
   switch (raw.status) {
     case NodeStatus.COMPLETED: {
       const branch = optionalText(raw.branch);
-      return branch ? { status: NodeStatus.COMPLETED, branch } : { status: NodeStatus.COMPLETED };
+      return branch
+        ? { status: NodeStatus.COMPLETED, branch }
+        : { status: NodeStatus.COMPLETED };
     }
     case NodeStatus.WAITING: {
       const question = optionalText(raw.question);
       if (!question) {
-        throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
+        throw new Error(
+          `Cannot report "${NodeStatus.WAITING}" without a question`,
+        );
       }
       return { status: NodeStatus.WAITING, question };
     }
     case NodeStatus.FAILED: {
       const error = optionalText(raw.error);
       if (!error) {
-        throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
+        throw new Error(
+          `Cannot report "${NodeStatus.FAILED}" without an error`,
+        );
       }
       return { status: NodeStatus.FAILED, error };
     }

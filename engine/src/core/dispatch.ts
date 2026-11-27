@@ -117,7 +117,7 @@ export async function recordNodeReport(
     return { nodeStatus: NodeStatus.FAILED, error };
   }
 
-  markNodeCompleted(run.state, node.id, scan.outputs, report.branch);
+  markNodeCompleted(run.state, node.id, scan.outputs, node.branch ? report.branch : undefined);
   skipUnselectedBranches(run.workflow, run.state, node);
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
   // dispatchNode 覆盖 current_node_id 完成，这里不置空。

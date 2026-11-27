@@ -22,12 +22,6 @@ export function resolveWorkflowParams(
       throw new Error(`Missing required parameter: ${key}`);
     }
   }
-
-  for (const key of Object.keys(supplied)) {
-    if (!Object.hasOwn(workflow.params, key)) {
-      throw new Error(`Unknown parameter: ${key}`);
-    }
-  }
   return params;
 }
 
