@@ -41,22 +41,31 @@ export function failureResult(run: Run, node: WorkflowNode, error: string): Repo
 
 /** 已到终态的 run：失败时找出出错节点，成功时汇总全部产物。 */
 export function finalResult(state: RunState): RunFinished {
-  if (state.status === RunStatus.FAILED) {
-    const failed = Object.entries(state.nodes).find(([, value]) => value.status === NodeStatus.FAILED);
-    return {
-      action: EngineAction.REPORT_FAILURE,
-      run_id: state.run_id,
-      ...(failed ? { node_id: failed[0] } : {}),
-      error: failed?.[1].error ?? "Workflow failed",
-      outputs: aggregateOutputs(state),
-    };
-  }
+  switch (state.status) {
+    case RunStatus.FAILED: {
+      const failed = Object.entries(state.nodes).find(
+        ([, value]) => value.status === NodeStatus.FAILED,
+      );
+      return {
+        action: EngineAction.REPORT_FAILURE,
+        run_id: state.run_id,
+        ...(failed ? { node_id: failed[0] } : {}),
+        error: failed?.[1].error ?? "Workflow failed",
+        outputs: aggregateOutputs(state),
+      };
+    }
 
-  return {
-    action: EngineAction.REPORT_SUCCESS,
-    run_id: state.run_id,
-    outputs: aggregateOutputs(state),
-  };
+    case RunStatus.COMPLETED:
+      return {
+        action: EngineAction.REPORT_SUCCESS,
+        run_id: state.run_id,
+        outputs: aggregateOutputs(state),
+      };
+
+    case RunStatus.RUNNING:
+    case RunStatus.WAITING:
+      throw new Error(`Run "${state.run_id}" is not finished: ${state.status}`);
+  }
 }
 
 function handoff(run: Run, node: WorkflowNode): NodeHandoff {

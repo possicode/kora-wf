@@ -147,12 +147,20 @@ export function assertNodeCanRetry(
  */
 function edgeStatus(state: RunState, edge: IncomingEdge): EdgeStatus {
   const source = nodeState(state, edge.source);
-  if (source.status === NodeStatus.SKIPPED) return EdgeStatus.DEAD;
-  if (source.status === NodeStatus.COMPLETED) {
-    if (edge.branchKey === undefined) return EdgeStatus.LIVE;
-    return source.branch === edge.branchKey ? EdgeStatus.LIVE : EdgeStatus.DEAD;
+  switch (source.status) {
+    case NodeStatus.SKIPPED:
+      return EdgeStatus.DEAD;
+    case NodeStatus.COMPLETED:
+      return edge.branchKey === undefined || source.branch === edge.branchKey
+        ? EdgeStatus.LIVE
+        : EdgeStatus.DEAD;
+    case NodeStatus.PENDING:
+    case NodeStatus.RUNNING:
+    case NodeStatus.WAITING:
+    case NodeStatus.FAILED:
+      // 源节点尚未有定论（failed 时下游也还未确定），按未决处理：retry 依此报告依赖未完成。
+      return EdgeStatus.PENDING;
   }
-  return EdgeStatus.PENDING;
 }
 
 /**
@@ -188,14 +196,18 @@ function selectedSuccessor(
   node: WorkflowNode,
 ): WorkflowNode | undefined {
   if (node.next !== undefined) return nodeById(workflow, node.next);
-  if (!node.branch) return undefined;
 
-  const selected = selectedBranch(state, node);
-  const target = node.branch[selected];
-  if (!target) {
-    throw new Error(`Unknown selected branch "${selected}" for node "${node.id}"`);
+  if (node.branch) {
+    const selected = selectedBranch(state, node);
+    const target = node.branch[selected];
+    if (!target) {
+      throw new Error(`Unknown selected branch "${selected}" for node "${node.id}"`);
+    }
+    return nodeById(workflow, target);
   }
-  return nodeById(workflow, target);
+
+  // 终点节点：没有出边。
+  return undefined;
 }
 
 function selectedBranch(state: RunState, branchNode: WorkflowNode): string {
