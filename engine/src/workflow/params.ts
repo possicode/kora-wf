@@ -30,26 +30,38 @@ function coerceParameterValue(
   rawValue: JsonValue,
   spec: ParamSpec,
 ): JsonValue {
-  const hasDefault = Object.hasOwn(spec, "default");
-  const defaultValue = spec.default;
-  if (typeof rawValue !== "string" || typeof defaultValue === "string") {
-    return rawValue;
-  }
+  // 调用方直接传了类型化的值（非 CLI 字符串），无需转换。
+  if (typeof rawValue !== "string") return rawValue;
 
-  if (hasDefault && typeof defaultValue === "number") {
-    const value = Number(rawValue);
-    if (!Number.isFinite(value)) {
-      throw new Error(`Parameter "${key}" must be a number`);
-    }
-    return value;
+  // CLI 传入的都是字符串，按默认值的类型转换。
+  switch (typeof spec.default) {
+    case "string":
+      return rawValue;
+    case "number":
+      return parseNumberParam(key, rawValue);
+    case "boolean":
+      return parseBooleanParam(key, rawValue);
+    default:
+      // 没有默认值，或默认值为对象 / 数组 / null：按 JSON 兼容的 YAML 解析。
+      return parseYamlParam(key, rawValue);
   }
+}
 
-  if (hasDefault && typeof defaultValue === "boolean") {
-    if (rawValue === "true") return true;
-    if (rawValue === "false") return false;
-    throw new Error(`Parameter "${key}" must be true or false`);
+function parseNumberParam(key: string, rawValue: string): number {
+  const value = Number(rawValue);
+  if (!Number.isFinite(value)) {
+    throw new Error(`Parameter "${key}" must be a number`);
   }
+  return value;
+}
 
+function parseBooleanParam(key: string, rawValue: string): boolean {
+  if (rawValue === "true") return true;
+  if (rawValue === "false") return false;
+  throw new Error(`Parameter "${key}" must be true or false`);
+}
+
+function parseYamlParam(key: string, rawValue: string): JsonValue {
   let parsed: unknown;
   try {
     parsed = YAML.parse(rawValue);
