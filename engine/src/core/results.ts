@@ -1,9 +1,10 @@
-import type {
-  ExecuteNode,
-  NodeHandoff,
-  ReportFailure,
-  RequestInput,
-  RunFinished,
+import {
+  EngineAction,
+  type ExecuteNode,
+  type NodeHandoff,
+  type ReportFailure,
+  type RequestInput,
+  type RunFinished,
 } from "../protocol.js";
 import { nodePaths } from "../state/layout.js";
 import { type ArtifactOutputs, type RunState, nodeState } from "../state/schema.js";
@@ -16,19 +17,19 @@ import type { WorkflowNode } from "../workflow/schema.js";
 
 /** 请 agent 执行节点；revision 取自刚刚完成的交接。 */
 export function executeResult(run: Run, node: WorkflowNode): ExecuteNode {
-  return { action: "execute_node", ...handoff(run, node) };
+  return { action: EngineAction.EXECUTE_NODE, ...handoff(run, node) };
 }
 
 /** 请 agent 追问用户；同一 revision 可以被 continue 重放任意次。 */
 export function waitingResult(run: Run, node: WorkflowNode): RequestInput {
   const question = nodeState(run.state, node.id).question ?? "";
-  return { action: "request_input", ...handoff(run, node), question };
+  return { action: EngineAction.REQUEST_INPUT, ...handoff(run, node), question };
 }
 
 /** 节点刚刚失败：带上出错节点、错误信息和已有产物。 */
 export function failureResult(run: Run, node: WorkflowNode, error: string): ReportFailure {
   return {
-    action: "report_failure",
+    action: EngineAction.REPORT_FAILURE,
     run_id: run.state.run_id,
     node_id: node.id,
     error,
@@ -41,7 +42,7 @@ export function finalResult(state: RunState): RunFinished {
   if (state.status === "failed") {
     const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
     return {
-      action: "report_failure",
+      action: EngineAction.REPORT_FAILURE,
       run_id: state.run_id,
       ...(failed ? { node_id: failed[0] } : {}),
       error: failed?.[1].error ?? "Workflow failed",
@@ -50,7 +51,7 @@ export function finalResult(state: RunState): RunFinished {
   }
 
   return {
-    action: "report_success",
+    action: EngineAction.REPORT_SUCCESS,
     run_id: state.run_id,
     outputs: aggregateOutputs(state),
   };

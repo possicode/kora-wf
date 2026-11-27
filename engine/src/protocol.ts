@@ -144,26 +144,35 @@ export interface NodeHandoff {
   output_directory: string;
 }
 
+/** Engine 动作枚举，agent 根据 action 决定下一步操作。 */
+export enum EngineAction {
+  CHOOSE_WORKFLOW = "choose_workflow",
+  EXECUTE_NODE = "execute_node",
+  REQUEST_INPUT = "request_input",
+  REPORT_SUCCESS = "report_success",
+  REPORT_FAILURE = "report_failure",
+}
+
 /** 列出可用工作流，供 agent 让用户挑选。 */
 export interface ChooseWorkflow {
-  action: "choose_workflow";
+  action: EngineAction.CHOOSE_WORKFLOW;
   workflows: WorkflowSummary[];
 }
 
 /** 请 agent 执行一个节点。 */
 export interface ExecuteNode extends NodeHandoff {
-  action: "execute_node";
+  action: EngineAction.EXECUTE_NODE;
 }
 
 /** 节点在等待用户回答。 */
 export interface RequestInput extends NodeHandoff {
-  action: "request_input";
+  action: EngineAction.REQUEST_INPUT;
   question: string;
 }
 
 /** run 成功结束，汇总全部产物（键为 "<节点id>.<产物名>"）。 */
 export interface ReportSuccess {
-  action: "report_success";
+  action: EngineAction.REPORT_SUCCESS;
   run_id: string;
   outputs: ArtifactOutputs;
 }
@@ -191,7 +200,7 @@ export interface ReportSuccess {
  * 第 1、2 类对 agent 同样是 { error } + 非零退出码，不必再细分类型。
  */
 export interface ReportFailure {
-  action: "report_failure";
+  action: EngineAction.REPORT_FAILURE;
   run_id: string;
   node_id?: string;
   error: string;
@@ -210,13 +219,5 @@ export type DispatchResult = ExecuteNode | ReportFailure;
 /** 任一命令的返回值，agent 根据 action 决定下一步操作。 */
 export type EngineResult = ChooseWorkflow | RunProgress;
 
-const ENGINE_ACTIONS: Record<EngineResult["action"], true> = {
-  choose_workflow: true,
-  execute_node: true,
-  request_input: true,
-  report_success: true,
-  report_failure: true,
-};
-
-/** Engine 返回给 Agent 的全部动作类型；与 EngineResult 双向对齐，漏加会编译失败。 */
-export const engineActions = Object.keys(ENGINE_ACTIONS) as EngineResult["action"][];
+/** Engine 返回给 Agent 的全部动作类型。 */
+export const engineActions = Object.values(EngineAction);

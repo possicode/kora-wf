@@ -12,6 +12,7 @@ import {
 } from "../src/core/index.js";
 import { main } from "../src/main.js";
 import {
+  EngineAction,
   type EngineEnv,
   engineActions,
   nodeReportStatuses,
@@ -59,8 +60,8 @@ describe("workflow engine", () => {
     const root = await createFixture();
 
     const first = await start(root);
-    expect(first.action).toBe("execute_node");
-    if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
+    expect(first.action).toBe(EngineAction.EXECUTE_NODE);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the first node to execute");
     expect(first.node_id).toBe("requirements");
     expect(first.output_directory).toContain(
       path.join(".workflow", "runs", first.run_id, "nodes", "requirements", "output"),
@@ -74,34 +75,34 @@ describe("workflow engine", () => {
       status: "waiting",
       question: "需求是否已经差不多？",
     });
-    expect(paused.action).toBe("request_input");
-    if (paused.action !== "request_input") throw new Error("Expected input request");
+    expect(paused.action).toBe(EngineAction.REQUEST_INPUT);
+    if (paused.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected input request");
     expect(paused).not.toHaveProperty("outputs");
     expect(paused.node_id).toBe("requirements");
     expect(paused.question).toBe("需求是否已经差不多？");
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("request_input");
-    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.action).toBe(EngineAction.REQUEST_INPUT);
+    if (resumed.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected replayed input request");
     expect(resumed.node_id).toBe("requirements");
     expect(resumed.question).toBe("需求是否已经差不多？");
 
     const solutionReady = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
     });
-    expect(solutionReady.action).toBe("execute_node");
-    if (solutionReady.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(solutionReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (solutionReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
     expect(solutionReady.node_id).toBe("solution");
 
     const approval = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "waiting",
       question: "是否确认方案通过？",
     });
-    expect(approval.action).toBe("request_input");
+    expect(approval.action).toBe(EngineAction.REQUEST_INPUT);
 
     const resumedSolution = await proceed(root, first.run_id);
-    expect(resumedSolution.action).toBe("request_input");
-    if (resumedSolution.action !== "request_input") {
+    expect(resumedSolution.action).toBe(EngineAction.REQUEST_INPUT);
+    if (resumedSolution.action !== EngineAction.REQUEST_INPUT) {
       throw new Error("Expected replayed input request");
     }
     expect(resumedSolution.node_id).toBe("solution");
@@ -109,20 +110,20 @@ describe("workflow engine", () => {
     const buildReady = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "completed",
     });
-    expect(buildReady.action).toBe("execute_node");
-    if (buildReady.action !== "execute_node") throw new Error("Expected the build node");
+    expect(buildReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (buildReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the build node");
     expect(buildReady.node_id).toBe("build");
     const verifyReady = await act(root, first.run_id, "build", buildFiles(), {
       status: "completed",
     });
-    expect(verifyReady.action).toBe("execute_node");
-    if (verifyReady.action !== "execute_node") throw new Error("Expected the verify node");
+    expect(verifyReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (verifyReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the verify node");
     expect(verifyReady.node_id).toBe("verify");
     const final = await act(root, first.run_id, "verify", verifyFiles(), {
       status: "completed",
     });
-    expect(final.action).toBe("report_success");
-    if (final.action !== "report_success") throw new Error("Expected workflow success");
+    expect(final.action).toBe(EngineAction.REPORT_SUCCESS);
+    if (final.action !== EngineAction.REPORT_SUCCESS) throw new Error("Expected workflow success");
     expect(final).not.toHaveProperty("project_dir");
     expect(Object.keys(final.outputs)).toEqual([
       "requirements.requirements",
@@ -148,15 +149,15 @@ describe("workflow engine", () => {
   it("executes one branch, skips the sibling subgraph, and reaches the join", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
-    expect(first.action).toBe("execute_node");
-    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    expect(first.action).toBe(EngineAction.EXECUTE_NODE);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
     expect(first.node_id).toBe("start");
 
     const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
-    expect(decisionReady.action).toBe("execute_node");
-    if (decisionReady.action !== "execute_node") throw new Error("Expected the decision node");
+    expect(decisionReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (decisionReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the decision node");
     expect(decisionReady.node_id).toBe("decide");
     expect(await readFile(decisionReady.context_path, "utf8")).toContain(
       "branches:\n  - approved\n  - revise",
@@ -166,8 +167,8 @@ describe("workflow engine", () => {
       status: "completed",
       branch: "approved",
     });
-    expect(leftReady.action).toBe("execute_node");
-    if (leftReady.action !== "execute_node") throw new Error("Expected the approved branch");
+    expect(leftReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (leftReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the approved branch");
     expect(leftReady.node_id).toBe("left");
 
     const branchState = await readRunState(root, first.run_id);
@@ -181,8 +182,8 @@ describe("workflow engine", () => {
     const leftLeafReady = await act(root, first.run_id, "left", {}, {
       status: "completed",
     });
-    expect(leftLeafReady.action).toBe("execute_node");
-    if (leftLeafReady.action !== "execute_node") throw new Error("Expected the left leaf");
+    expect(leftLeafReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (leftLeafReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the left leaf");
     expect(leftLeafReady.node_id).toBe("left_leaf");
 
     const mergeReady = await act(
@@ -192,8 +193,8 @@ describe("workflow engine", () => {
       { "report.md": "# Approved\n" },
       { status: "completed" },
     );
-    expect(mergeReady.action).toBe("execute_node");
-    if (mergeReady.action !== "execute_node") throw new Error("Expected the merge node");
+    expect(mergeReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (mergeReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the merge node");
     expect(mergeReady.node_id).toBe("merge");
 
     // merge 是 XOR-join：只引用支配它的 start 产物（恒定可用），不硬依赖任一分支产物。
@@ -204,13 +205,13 @@ describe("workflow engine", () => {
     const finalReady = await act(root, first.run_id, "merge", {}, {
       status: "completed",
     });
-    expect(finalReady.action).toBe("execute_node");
-    if (finalReady.action !== "execute_node") throw new Error("Expected the final node");
+    expect(finalReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (finalReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the final node");
     expect(finalReady.node_id).toBe("final");
 
     const final = await act(root, first.run_id, "final", {}, { status: "completed" });
-    expect(final.action).toBe("report_success");
-    if (final.action !== "report_success") throw new Error("Expected success");
+    expect(final.action).toBe(EngineAction.REPORT_SUCCESS);
+    if (final.action !== EngineAction.REPORT_SUCCESS) throw new Error("Expected success");
     expect(Object.keys(final.outputs)).toEqual(["start.seed", "left_leaf.report"]);
   });
 
@@ -282,14 +283,14 @@ nodes:
     );
 
     const first = await startRun(envFor(root), { workflow: "multi-skip" });
-    if (first.action !== "execute_node") throw new Error("Expected the decision");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the decision");
     expect(first.node_id).toBe("select");
 
     const selected = await act(root, first.run_id, "select", {}, {
       status: "completed",
       branch: "chosen",
     });
-    if (selected.action !== "execute_node") throw new Error("Expected the chosen branch");
+    if (selected.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the chosen branch");
     expect(selected.node_id).toBe("selected");
 
     const state = await readRunState(root, first.run_id);
@@ -302,7 +303,7 @@ nodes:
     const merge = await act(root, first.run_id, "selected", {}, {
       status: "completed",
     });
-    if (merge.action !== "execute_node") throw new Error("Expected the join");
+    if (merge.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the join");
     expect(merge.node_id).toBe("merge");
   });
 
@@ -348,11 +349,11 @@ nodes:
   it("validates branch selection on branch nodes", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
-    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
     const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
-    if (decisionReady.action !== "execute_node") {
+    if (decisionReady.action !== EngineAction.EXECUTE_NODE) {
       throw new Error("Expected the decision node");
     }
 
@@ -377,8 +378,8 @@ nodes:
       status: "completed",
       branch: "approved",
     });
-    expect(leftReady.action).toBe("execute_node");
-    if (leftReady.action !== "execute_node") throw new Error("Expected the left node");
+    expect(leftReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (leftReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the left node");
 
     await expect(
       act(root, first.run_id, "left", {}, {
@@ -391,11 +392,11 @@ nodes:
   it("selects a branch through the CLI", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
-    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
     const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
       status: "completed",
     });
-    if (decisionReady.action !== "execute_node") {
+    if (decisionReady.action !== EngineAction.EXECUTE_NODE) {
       throw new Error("Expected the decision node");
     }
 
@@ -428,7 +429,7 @@ nodes:
       );
       expect(exitCode).toBe(0);
       const result = JSON.parse(stdout) as { action: string; node_id: string };
-      expect(result.action).toBe("execute_node");
+      expect(result.action).toBe(EngineAction.EXECUTE_NODE);
       expect(result.node_id).toBe("left");
     } finally {
       stdoutSpy.mockRestore();
@@ -439,7 +440,7 @@ nodes:
   it("retries a branch decision and rejects retrying a skipped branch", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);
-    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
     await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, { status: "completed" });
     await act(root, first.run_id, "decide", {}, {
       status: "completed",
@@ -451,8 +452,8 @@ nodes:
     );
 
     const retry = await retryNode(root, first.run_id, "decide");
-    expect(retry.action).toBe("execute_node");
-    if (retry.action !== "execute_node") throw new Error("Expected the decision retry");
+    expect(retry.action).toBe(EngineAction.EXECUTE_NODE);
+    if (retry.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the decision retry");
     expect(retry.node_id).toBe("decide");
 
     const retryState = await readRunState(root, first.run_id);
@@ -469,39 +470,39 @@ nodes:
       status: "completed",
       branch: "revise",
     });
-    expect(rightReady.action).toBe("execute_node");
-    if (rightReady.action !== "execute_node") throw new Error("Expected the revised branch");
+    expect(rightReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (rightReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the revised branch");
     expect(rightReady.node_id).toBe("right");
   });
 
   it("resolves nested branches and only activates the fully selected path", async () => {
     const root = await createNestedBranchFixture();
     const first = await startNestedBranchWorkflow(root);
-    if (first.action !== "execute_node") throw new Error("Expected the start node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
     const outerReady = await act(root, first.run_id, "start", {}, {
       status: "completed",
     });
-    if (outerReady.action !== "execute_node") throw new Error("Expected the outer decision");
+    if (outerReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the outer decision");
     expect(outerReady.node_id).toBe("outer");
 
     const innerReady = await act(root, first.run_id, "outer", {}, {
       status: "completed",
       branch: "approved",
     });
-    if (innerReady.action !== "execute_node") throw new Error("Expected the inner decision");
+    if (innerReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the inner decision");
     expect(innerReady.node_id).toBe("inner");
 
     const fastReady = await act(root, first.run_id, "inner", {}, {
       status: "completed",
       branch: "fast",
     });
-    if (fastReady.action !== "execute_node") throw new Error("Expected the fast branch");
+    if (fastReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the fast branch");
     expect(fastReady.node_id).toBe("fast");
 
     const fastLeafReady = await act(root, first.run_id, "fast", {}, {
       status: "completed",
     });
-    if (fastLeafReady.action !== "execute_node") {
+    if (fastLeafReady.action !== EngineAction.EXECUTE_NODE) {
       throw new Error("Expected the fast leaf");
     }
     expect(fastLeafReady.node_id).toBe("fast_leaf");
@@ -513,8 +514,8 @@ nodes:
       { "report.md": "# Fast\n" },
       { status: "completed" },
     );
-    expect(mergeReady.action).toBe("execute_node");
-    if (mergeReady.action !== "execute_node") throw new Error("Expected the merge node");
+    expect(mergeReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (mergeReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the merge node");
     expect(mergeReady.node_id).toBe("merge");
 
     const state = await readRunState(root, first.run_id);
@@ -742,11 +743,11 @@ nodes:
     );
 
     const first = await startRun(envFor(root), { workflow: "spaced" });
-    if (first.action !== "execute_node") throw new Error("Expected node a");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected node a");
     const next = await act(root, first.run_id, "a", { "report.md": "# R\n" }, {
       status: "completed",
     });
-    if (next.action !== "execute_node") throw new Error("Expected node b");
+    if (next.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected node b");
 
     const context = await readFile(next.context_path, "utf8");
     expect(context).toContain(path.join("nodes", "a", "output", "report.md"));
@@ -774,7 +775,7 @@ nodes:
   it("uses the parameter values defined by the workflow", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const context = await readFile(first.context_path, "utf8");
     expect(context).toContain("project_dir: ./app");
@@ -791,7 +792,7 @@ nodes:
   it("overrides workflow parameter defaults through start options", async () => {
     const root = await createFixture();
     const first = await startRun(envFor(root), { workflow: "test", params: { project_dir: "./custom-app" } });
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const context = await readFile(first.context_path, "utf8");
     expect(context).toContain("project_dir: ./custom-app");
@@ -827,7 +828,7 @@ nodes:
       expect(exitCode).toBe(0);
 
       const first = JSON.parse(stdout) as { action: string; context_path: string };
-      expect(first.action).toBe("execute_node");
+      expect(first.action).toBe(EngineAction.EXECUTE_NODE);
       expect(await readFile(first.context_path, "utf8")).toContain(
         "project_dir: ./cli-app",
       );
@@ -872,7 +873,7 @@ nodes:
     expect(existsSync(path.join(root, ".workflow"))).toBe(false);
 
     const first = await startRun(envFor(root), { workflow: "required", params: { project: "alpha" } });
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
     expect(await readFile(first.context_path, "utf8")).toContain("project: alpha");
   });
 
@@ -903,7 +904,7 @@ nodes:
   it("keeps current node state in one place", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
@@ -914,8 +915,8 @@ nodes:
       status: "waiting",
       question: "第二轮问题",
     });
-    expect(secondPause.action).toBe("request_input");
-    if (secondPause.action !== "request_input") {
+    expect(secondPause.action).toBe(EngineAction.REQUEST_INPUT);
+    if (secondPause.action !== EngineAction.REQUEST_INPUT) {
       throw new Error("Expected second input request");
     }
     expect(secondPause.question).toBe("第二轮问题");
@@ -949,7 +950,7 @@ nodes:
   it("records node attempts and timing", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
     const initial = JSON.parse(await readFile(runPath, "utf8")) as {
@@ -1003,11 +1004,11 @@ nodes:
   it("starts a new attempt when an unfinished node is reissued", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("execute_node");
-    if (resumed.action !== "execute_node") throw new Error("Expected a resumed node");
+    expect(resumed.action).toBe(EngineAction.EXECUTE_NODE);
+    if (resumed.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected a resumed node");
     expect(resumed.node_id).toBe("requirements");
 
     const runState = JSON.parse(
@@ -1027,7 +1028,7 @@ nodes:
   it("keeps the verification artifact when acceptance fails", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
@@ -1046,8 +1047,8 @@ nodes:
       error: "Requirement REQ-001 does not match",
     });
 
-    expect(final.action).toBe("report_failure");
-    if (final.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(final.action).toBe(EngineAction.REPORT_FAILURE);
+    if (final.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected workflow failure");
     expect(final).not.toHaveProperty("project_dir");
     expect(final.outputs["verify.verification"]).toBeDefined();
     expect(final.outputs["verify.verification"]?.path).toBe(
@@ -1080,8 +1081,8 @@ nodes:
     expect(failedState.current_node_id).toBeUndefined();
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("report_failure");
-    if (resumed.action !== "report_failure") throw new Error("Expected terminal failure");
+    expect(resumed.action).toBe(EngineAction.REPORT_FAILURE);
+    if (resumed.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected terminal failure");
     expect(resumed.node_id).toBe("verify");
     expect(resumed.outputs["verify.verification"]).toBeDefined();
 
@@ -1101,7 +1102,7 @@ nodes:
     it(`allows retrying a ${status} node`, async () => {
       const root = await createFixture();
       const first = await start(root);
-      if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+      if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
       if (status === "waiting") {
         await act(root, first.run_id, "requirements", requirementsFiles(), {
@@ -1120,8 +1121,8 @@ nodes:
       }
 
       const retry = await retryNode(root, first.run_id, "requirements");
-      expect(retry.action).toBe("execute_node");
-      if (retry.action !== "execute_node") throw new Error("Expected the retry node");
+      expect(retry.action).toBe(EngineAction.EXECUTE_NODE);
+      if (retry.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the retry node");
       expect(retry.node_id).toBe("requirements");
 
       const runState = JSON.parse(
@@ -1176,9 +1177,9 @@ nodes:
   it("clears a node and every transitive downstream artifact when retrying", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
     const initial = await completeWorkflow(root, first.run_id);
-    expect(initial.action).toBe("report_success");
+    expect(initial.action).toBe(EngineAction.REPORT_SUCCESS);
 
     const runDir = path.join(root, ".workflow", "runs", first.run_id);
     const nodePath = (...segments: string[]) =>
@@ -1189,8 +1190,8 @@ nodes:
     expect(existsSync(nodePath("verify", "output", "verification.md"))).toBe(true);
 
     const retry = await retryNode(root, first.run_id, "solution");
-    expect(retry.action).toBe("execute_node");
-    if (retry.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(retry.action).toBe(EngineAction.EXECUTE_NODE);
+    if (retry.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
     expect(retry.node_id).toBe("solution");
 
     const runState = JSON.parse(
@@ -1244,27 +1245,27 @@ nodes:
     const buildReady = await act(root, first.run_id, "solution", solutionFiles(), {
       status: "completed",
     });
-    expect(buildReady.action).toBe("execute_node");
-    if (buildReady.action !== "execute_node") throw new Error("Expected the build node");
+    expect(buildReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (buildReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the build node");
     expect(buildReady.node_id).toBe("build");
 
     const verifyReady = await act(root, first.run_id, "build", buildFiles(), {
       status: "completed",
     });
-    expect(verifyReady.action).toBe("execute_node");
-    if (verifyReady.action !== "execute_node") throw new Error("Expected the verify node");
+    expect(verifyReady.action).toBe(EngineAction.EXECUTE_NODE);
+    if (verifyReady.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the verify node");
     expect(verifyReady.node_id).toBe("verify");
 
     const final = await act(root, first.run_id, "verify", verifyFiles(), {
       status: "completed",
     });
-    expect(final.action).toBe("report_success");
+    expect(final.action).toBe(EngineAction.REPORT_SUCCESS);
   });
 
   it("rejects retrying unknown nodes or nodes whose dependencies are incomplete", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await expect(retryNode(root, first.run_id, "missing")).rejects.toThrow(
       "Unknown node: missing",
@@ -1277,7 +1278,7 @@ nodes:
   it("exposes retry through the CLI", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     let stdout = "";
     const stdoutSpy = vi
@@ -1298,7 +1299,7 @@ nodes:
       expect(exitCode).toBe(0);
 
       const retry = JSON.parse(stdout) as { action: string; node_id: string };
-      expect(retry.action).toBe("execute_node");
+      expect(retry.action).toBe(EngineAction.EXECUTE_NODE);
       expect(retry.node_id).toBe("requirements");
     } finally {
       stdoutSpy.mockRestore();
@@ -1308,7 +1309,7 @@ nodes:
   it("rejects unknown report status values", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await expect(
       advance(root, first.run_id, { status: "success" }),
@@ -1318,7 +1319,7 @@ nodes:
   it("validates the report carried by advance", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await expect(
       advance(root, first.run_id, { status: "waiting" }),
@@ -1350,8 +1351,8 @@ nodes:
     );
 
     const result = await startRun(envFor(root), { workflow: "probe" });
-    expect(result.action).toBe("report_failure");
-    if (result.action !== "report_failure") throw new Error("Expected dispatch failure");
+    expect(result.action).toBe(EngineAction.REPORT_FAILURE);
+    if (result.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected dispatch failure");
     expect(result.node_id).toBe("first");
     expect(result.error).toContain("Unknown workflow input expression");
 
@@ -1364,7 +1365,7 @@ nodes:
   it("requires every declared output when a node completes", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const result = await advance(
       root,
@@ -1376,15 +1377,15 @@ nodes:
       await readRevision(root, first.run_id),
     );
 
-    expect(result.action).toBe("report_failure");
-    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.action).toBe(EngineAction.REPORT_FAILURE);
+    if (result.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected workflow failure");
     expect(result.error).toContain('Node is missing output "');
   });
 
   it("rejects an empty file output", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const result = await act(
       root,
@@ -1399,15 +1400,15 @@ nodes:
       },
     );
 
-    expect(result.action).toBe("report_failure");
-    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.action).toBe(EngineAction.REPORT_FAILURE);
+    if (result.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected workflow failure");
     expect(result.error).toContain("must be a non-empty file");
   });
 
   it("rejects a directory output without a non-empty file", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const result = await act(
       root,
@@ -1422,15 +1423,15 @@ nodes:
       },
     );
 
-    expect(result.action).toBe("report_failure");
-    if (result.action !== "report_failure") throw new Error("Expected workflow failure");
+    expect(result.action).toBe(EngineAction.REPORT_FAILURE);
+    if (result.action !== EngineAction.REPORT_FAILURE) throw new Error("Expected workflow failure");
     expect(result.error).toContain("must contain at least one non-empty file");
   });
 
   it("returns the terminal result again for a finished run", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     for (const [nodeId, files] of [
       ["requirements", requirementsFiles()],
@@ -1444,16 +1445,16 @@ nodes:
     }
 
     const again = await advance(root, first.run_id);
-    expect(again.action).toBe("report_success");
+    expect(again.action).toBe(EngineAction.REPORT_SUCCESS);
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("report_success");
+    expect(resumed.action).toBe(EngineAction.REPORT_SUCCESS);
   });
 
   it("replays a waiting report without restarting the node", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
@@ -1461,8 +1462,8 @@ nodes:
     });
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("request_input");
-    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.action).toBe(EngineAction.REQUEST_INPUT);
+    if (resumed.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected replayed input request");
     expect(resumed.node_id).toBe("requirements");
     expect(resumed.skill).toBe("webapp-requirements");
     expect(resumed).not.toHaveProperty("summary");
@@ -1500,13 +1501,13 @@ nodes:
     expect(existsSync(path.join(outputDir, "fragments"))).toBe(true);
 
     const again = await proceed(root, first.run_id);
-    expect(again.action).toBe("request_input");
+    expect(again.action).toBe(EngineAction.REQUEST_INPUT);
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
     });
-    expect(next.action).toBe("execute_node");
-    if (next.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(next.action).toBe(EngineAction.EXECUTE_NODE);
+    if (next.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
     expect(next.node_id).toBe("solution");
     expect(next.revision).toBe(3);
   });
@@ -1514,14 +1515,14 @@ nodes:
   it("replays the waiting report recorded in run.json", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
       question: "需求是否已经差不多？",
     });
-    expect(paused.action).toBe("request_input");
-    if (paused.action !== "request_input") throw new Error("Expected input request");
+    expect(paused.action).toBe(EngineAction.REQUEST_INPUT);
+    if (paused.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected input request");
     expect(paused).not.toHaveProperty("outputs");
 
     const outputDir = path.join(
@@ -1537,8 +1538,8 @@ nodes:
     await rm(path.join(outputDir, "fragments"), { recursive: true, force: true });
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("request_input");
-    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.action).toBe(EngineAction.REQUEST_INPUT);
+    if (resumed.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected replayed input request");
     expect(resumed).not.toHaveProperty("outputs");
 
     const pausedState = JSON.parse(
@@ -1550,7 +1551,7 @@ nodes:
   it("rejects a run whose waiting node is not in the workflow", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
@@ -1570,7 +1571,7 @@ nodes:
   it("rejects advance reports that do not match the current node or revision", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
     expect(first.revision).toBe(1);
 
     await expect(
@@ -1588,13 +1589,13 @@ nodes:
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
     });
-    expect(next.action).toBe("execute_node");
+    expect(next.action).toBe(EngineAction.EXECUTE_NODE);
   });
 
   it("rejects an answer from an older waiting round of the same node", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
@@ -1602,16 +1603,16 @@ nodes:
     });
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("request_input");
-    if (resumed.action !== "request_input") throw new Error("Expected replayed input request");
+    expect(resumed.action).toBe(EngineAction.REQUEST_INPUT);
+    if (resumed.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected replayed input request");
     expect(resumed.revision).toBe(2);
 
     const secondPause = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
       question: "第二轮问题",
     });
-    expect(secondPause.action).toBe("request_input");
-    if (secondPause.action !== "request_input") throw new Error("Expected second pause");
+    expect(secondPause.action).toBe(EngineAction.REQUEST_INPUT);
+    if (secondPause.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected second pause");
     expect(secondPause.revision).toBe(3);
 
     await expect(
@@ -1625,8 +1626,8 @@ nodes:
     ).rejects.toThrow("Stale report");
 
     const latest = await proceed(root, first.run_id);
-    expect(latest.action).toBe("request_input");
-    if (latest.action !== "request_input") throw new Error("Expected latest input request");
+    expect(latest.action).toBe(EngineAction.REQUEST_INPUT);
+    if (latest.action !== EngineAction.REQUEST_INPUT) throw new Error("Expected latest input request");
     expect(latest.revision).toBe(3);
     expect(latest.question).toBe("第二轮问题");
   });
@@ -1634,13 +1635,13 @@ nodes:
   it("resumes a waiting node from a new result without marking it finished", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const paused = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "waiting",
       question: "需求是否已经差不多？",
     });
-    expect(paused.action).toBe("request_input");
+    expect(paused.action).toBe(EngineAction.REQUEST_INPUT);
 
     const pausedState = JSON.parse(
       await readFile(
@@ -1658,21 +1659,21 @@ nodes:
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
     });
-    expect(next.action).toBe("execute_node");
-    if (next.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(next.action).toBe(EngineAction.EXECUTE_NODE);
+    if (next.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
     expect(next.node_id).toBe("solution");
   });
 
   it("resolves upstream artifacts to their real paths", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const next = await act(root, first.run_id, "requirements", requirementsFiles(), {
       status: "completed",
     });
-    expect(next.action).toBe("execute_node");
-    if (next.action !== "execute_node") throw new Error("Expected the solution node");
+    expect(next.action).toBe(EngineAction.EXECUTE_NODE);
+    if (next.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
 
     const requirementsPath = path.join(
       root,
@@ -1691,7 +1692,7 @@ nodes:
   it("ignores workflow changes that only affect comments and formatting", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const workflowPath = workflowFilePath(root, "test");
     await writeFile(
@@ -1701,15 +1702,15 @@ nodes:
     );
 
     const resumed = await proceed(root, first.run_id);
-    expect(resumed.action).toBe("execute_node");
-    if (resumed.action !== "execute_node") throw new Error("Expected the requirements node");
+    expect(resumed.action).toBe(EngineAction.EXECUTE_NODE);
+    if (resumed.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
     expect(resumed.node_id).toBe("requirements");
   });
 
   it("refuses to resume a run after its workflow configuration changed", async () => {
     const root = await createFixture();
     const first = await start(root);
-    if (first.action !== "execute_node") throw new Error("Expected the requirements node");
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
 
     const workflowPath = workflowFilePath(root, "test");
     await writeFile(
@@ -1783,7 +1784,7 @@ nodes:
     );
 
     const listed = await chooseWorkflow(envFor(root));
-    if (listed.action !== "choose_workflow") throw new Error("Expected a workflow list");
+    if (listed.action !== EngineAction.CHOOSE_WORKFLOW) throw new Error("Expected a workflow list");
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["broken", "test"]);
     expect(listed.workflows.find((workflow) => workflow.id === "test")?.params).toEqual({
       project_dir: {
@@ -1804,14 +1805,14 @@ nodes:
     const skillRoot = workflowSkillRoot(resourceRoot);
 
     const listed = await chooseWorkflow({ skillRoot });
-    if (listed.action !== "choose_workflow") {
+    if (listed.action !== EngineAction.CHOOSE_WORKFLOW) {
       throw new Error("Expected a workflow list");
     }
     expect(listed.workflows.map((workflow) => workflow.id)).toEqual(["test"]);
 
     const first = await startRun({ workspaceRoot, skillRoot }, { workflow: "test" });
-    expect(first.action).toBe("execute_node");
-    if (first.action !== "execute_node") throw new Error("Expected the first node to execute");
+    expect(first.action).toBe(EngineAction.EXECUTE_NODE);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the first node to execute");
 
     // run 产物落在用户级数据目录，而非工作区或资源目录。
     expect(first.output_directory).toContain(

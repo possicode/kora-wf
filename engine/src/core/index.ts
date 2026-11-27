@@ -1,12 +1,13 @@
-import type {
-  AdvanceInput,
-  ChooseWorkflow,
-  ContinueInput,
-  DispatchResult,
-  EngineEnv,
-  RetryInput,
-  RunProgress,
-  StartInput,
+import {
+  type AdvanceInput,
+  type ChooseWorkflow,
+  type ContinueInput,
+  type DispatchResult,
+  EngineAction,
+  type EngineEnv,
+  type RetryInput,
+  type RunProgress,
+  type StartInput,
 } from "../protocol.js";
 import { assertRecordedArtifacts } from "../state/artifacts.js";
 import { discardNodeDirectory } from "../state/directory.js";
@@ -40,7 +41,7 @@ import { resolveWorkflowParams } from "../workflow/params.js";
 /** 列出所有可用工作流，供 agent 让用户挑选后再 start；没有工作流时返回空清单。 */
 export async function chooseWorkflow(env: Pick<EngineEnv, "skillRoot">): Promise<ChooseWorkflow> {
   const workflows = await listWorkflows(env.skillRoot);
-  return { action: "choose_workflow", workflows };
+  return { action: EngineAction.CHOOSE_WORKFLOW, workflows };
 }
 
 /** 新开一个 run：加载工作流、解析参数、写入初始状态，然后派发唯一的入口节点。 */
