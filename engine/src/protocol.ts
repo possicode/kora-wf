@@ -56,16 +56,38 @@ export interface AdvanceInput {
   report: NodeReport;
 }
 
+// ─── 产物 ───────────────────────────────────────────────────────────────────
+
+/** 节点产物类型，工作流 YAML 声明、context.yaml 下发、run.json 记录共用。 */
+export enum ArtifactType {
+  FILE = "file",
+  DIRECTORY = "directory",
+}
+
 // ─── 节点上报 ────────────────────────────────────────────────────────────────
 
+/** 节点生命周期状态，持久化在 run.json 中。 */
+export enum NodeStatus {
+  PENDING = "pending",
+  RUNNING = "running",
+  WAITING = "waiting",
+  COMPLETED = "completed",
+  FAILED = "failed",
+  SKIPPED = "skipped",
+}
+
 /** Agent 通过 advance 提交的节点结果状态。 */
-export const nodeReportStatuses = ["completed", "waiting", "failed"] as const;
+export const nodeReportStatuses = [
+  NodeStatus.COMPLETED,
+  NodeStatus.WAITING,
+  NodeStatus.FAILED,
+] as const;
 
 /** 节点结果：每种状态只携带它需要的字段。 */
 export type NodeReport =
-  | { status: "completed"; branch?: string }
-  | { status: "waiting"; question: string }
-  | { status: "failed"; error: string };
+  | { status: NodeStatus.COMPLETED; branch?: string }
+  | { status: NodeStatus.WAITING; question: string }
+  | { status: NodeStatus.FAILED; error: string };
 
 /** CLI 收到的原始上报字段，尚未校验。 */
 export interface RawNodeReport {
@@ -87,27 +109,27 @@ export function parseNodeReport(raw: RawNodeReport): NodeReport {
     );
   }
 
-  if (status === "completed") {
+  if (status === NodeStatus.COMPLETED) {
     const branch = raw.branch?.trim();
     return branch ? { status, branch } : { status };
   }
 
   if (raw.branch !== undefined) {
     throw new Error(
-      `Only "completed" reports may select a branch; cannot report a branch with status "${status}"`,
+      `Only "${NodeStatus.COMPLETED}" reports may select a branch; cannot report a branch with status "${status}"`,
     );
   }
 
-  if (status === "waiting") {
+  if (status === NodeStatus.WAITING) {
     const question = raw.question?.trim() ?? "";
     if (question === "")
-      throw new Error(`Cannot report "waiting" without a question`);
+      throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
     return { status, question };
   }
 
   const error = raw.error ?? "";
   if (error.trim() === "")
-    throw new Error(`Cannot report "failed" without an error`);
+    throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
   return { status, error };
 }
 

@@ -1,3 +1,4 @@
+import { ArtifactType } from "../protocol.js";
 import path from "node:path";
 import { z } from "zod";
 import { jsonObjectSchema, jsonValueSchema } from "./values.js";
@@ -39,7 +40,7 @@ const outputPathSchema = z
 /** 节点产物声明：定义产物相对输出目录的路径和类型；所有声明的产物都必须存在。 */
 export const outputSpecSchema = z.strictObject({
   path: outputPathSchema,
-  type: z.enum(["file", "directory"]).default("file"),
+  type: z.enum(ArtifactType).default(ArtifactType.FILE),
 });
 
 /** 同一节点内产物路径不能重复，也不能互相嵌套（否则一个产物会覆盖或包含另一个）。 */

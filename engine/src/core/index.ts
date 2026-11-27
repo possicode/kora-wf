@@ -5,6 +5,7 @@ import {
   type DispatchResult,
   EngineAction,
   type EngineEnv,
+  NodeStatus,
   type RetryInput,
   type RunProgress,
   type StartInput,
@@ -69,7 +70,7 @@ export async function continueRun(env: EngineEnv, input: ContinueInput): Promise
   const node = nodeToContinue(workflow, state);
   if (!node) return settleRun(run);
 
-  if (nodeState(state, node.id).status === "waiting") return waitingResult(run, node);
+  if (nodeState(state, node.id).status === NodeStatus.WAITING) return waitingResult(run, node);
 
   // 派发前先核对历史产物，防止被手工删改后把失效路径交给下游节点。
   await assertRecordedArtifacts(state);
@@ -92,11 +93,11 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
 
   const outcome = await recordNodeReport(run, node, input.report);
   switch (outcome.nodeStatus) {
-    case "waiting":
+    case NodeStatus.WAITING:
       return waitingResult(run, node);
-    case "failed":
+    case NodeStatus.FAILED:
       return failureResult(run, node, outcome.error);
-    case "completed": {
+    case NodeStatus.COMPLETED: {
       const next = nextNodeAfter(run.workflow, run.state, node);
       if (!next) return settleRun(run);
       return dispatchNode(env, run, next, { outputs: "reset" });

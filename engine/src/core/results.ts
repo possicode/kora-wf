@@ -1,5 +1,6 @@
 import {
   EngineAction,
+  NodeStatus,
   type ExecuteNode,
   type NodeHandoff,
   type ReportFailure,
@@ -7,7 +8,7 @@ import {
   type RunFinished,
 } from "../protocol.js";
 import { nodePaths } from "../state/layout.js";
-import { type ArtifactOutputs, type RunState, nodeState } from "../state/schema.js";
+import { type ArtifactOutputs, type RunState, RunStatus, nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 
@@ -39,8 +40,8 @@ export function failureResult(run: Run, node: WorkflowNode, error: string): Repo
 
 /** 已到终态的 run：失败时找出出错节点，成功时汇总全部产物。 */
 export function finalResult(state: RunState): RunFinished {
-  if (state.status === "failed") {
-    const failed = Object.entries(state.nodes).find(([, value]) => value.status === "failed");
+  if (state.status === RunStatus.FAILED) {
+    const failed = Object.entries(state.nodes).find(([, value]) => value.status === NodeStatus.FAILED);
     return {
       action: EngineAction.REPORT_FAILURE,
       run_id: state.run_id,

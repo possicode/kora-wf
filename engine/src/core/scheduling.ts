@@ -1,3 +1,4 @@
+import { NodeStatus } from "../protocol.js";
 import {
   type RunState,
   isNodeUnfinished,
@@ -17,8 +18,17 @@ import type { Workflow, WorkflowNode } from "../workflow/schema.js";
  * 这里只读状态，唯一的写操作是分支完成后的 skip 级联。
  */
 
-type EdgeStatus = "live" | "dead" | "pending";
-type NodeReadiness = "execute" | "wait" | "skip";
+enum EdgeStatus {
+  LIVE = "live",
+  DEAD = "dead",
+  PENDING = "pending",
+}
+
+enum NodeReadiness {
+  EXECUTE = "execute",
+  WAIT = "wait",
+  SKIP = "skip",
+}
 
 /** 工作流唯一入口节点；图加载时已校验恰好一个。 */
 export function entryNode(workflow: Workflow): WorkflowNode {
@@ -40,7 +50,7 @@ export function nextNodeAfter(
   state: RunState,
   node: WorkflowNode,
 ): WorkflowNode | undefined {
-  if (nodeState(state, node.id).status !== "completed") {
+  if (nodeState(state, node.id).status !== NodeStatus.COMPLETED) {
     throw new Error(`Cannot resolve a successor for node "${node.id}" before it is completed`);
   }
 
@@ -48,18 +58,18 @@ export function nextNodeAfter(
   if (!candidate) return undefined;
 
   const candidateState = nodeState(state, candidate.id);
-  if (candidateState.status !== "pending") {
+  if (candidateState.status !== NodeStatus.PENDING) {
     throw new Error(
       `Successor "${candidate.id}" of node "${node.id}" is already ${candidateState.status}`,
     );
   }
 
   const readiness = nodeReadiness(workflow, state, candidate);
-  if (readiness === "execute") return candidate;
+  if (readiness === NodeReadiness.EXECUTE) return candidate;
 
   throw new Error(
     `Workflow state is inconsistent after node "${node.id}": successor "${candidate.id}" is ${
-      readiness === "wait" ? "still waiting" : "skipped"
+      readiness === NodeReadiness.WAIT ? "still waiting" : "skipped"
     }`,
   );
 }
@@ -79,9 +89,9 @@ export function nodeToContinue(
 
   const status = nodeState(state, state.current_node_id).status;
   const node = nodeById(workflow, state.current_node_id);
-  if (status === "completed") return nextNodeAfter(workflow, state, node);
+  if (status === NodeStatus.COMPLETED) return nextNodeAfter(workflow, state, node);
   if (isNodeUnfinished(status)) return node;
-  if (status === "skipped") {
+  if (status === NodeStatus.SKIPPED) {
     throw new Error(`Current node "${node.id}" cannot be skipped`);
   }
   return undefined;
@@ -108,8 +118,8 @@ export function skipUnselectedBranches(
   for (let index = 0; index < skipQueue.length; index += 1) {
     const node = skipQueue[index];
     if (!node) continue;
-    if (nodeState(state, node.id).status !== "pending") continue;
-    if (nodeReadiness(workflow, state, node) !== "skip") continue;
+    if (nodeState(state, node.id).status !== NodeStatus.PENDING) continue;
+    if (nodeReadiness(workflow, state, node) !== NodeReadiness.SKIP) continue;
 
     markNodeSkipped(state, node.id);
     for (const edge of successorEdges(node)) {
@@ -137,17 +147,17 @@ export function assertNodeCanRetry(
   node: WorkflowNode,
 ): void {
   const readiness = nodeReadiness(workflow, state, node);
-  if (nodeState(state, node.id).status === "skipped" || readiness === "skip") {
+  if (nodeState(state, node.id).status === NodeStatus.SKIPPED || readiness === NodeReadiness.SKIP) {
     throw new Error(
       `Cannot retry node "${node.id}" because it is outside the selected branch; retry the branch decision node instead`,
     );
   }
-  if (readiness === "wait") {
+  if (readiness === NodeReadiness.WAIT) {
     const unmet = [
       ...new Set(
         incomingEdges(workflow, node.id)
           .map((edge) => edge.source)
-          .filter((source) => edgeStatus(state, { source }) === "pending"),
+          .filter((source) => edgeStatus(state, { source }) === EdgeStatus.PENDING),
       ),
     ];
     throw new Error(
@@ -162,12 +172,12 @@ export function assertNodeCanRetry(
  */
 function edgeStatus(state: RunState, edge: IncomingEdge): EdgeStatus {
   const source = nodeState(state, edge.source);
-  if (source.status === "skipped") return "dead";
-  if (source.status === "completed") {
-    if (edge.branchKey === undefined) return "live";
-    return source.branch === edge.branchKey ? "live" : "dead";
+  if (source.status === NodeStatus.SKIPPED) return EdgeStatus.DEAD;
+  if (source.status === NodeStatus.COMPLETED) {
+    if (edge.branchKey === undefined) return EdgeStatus.LIVE;
+    return source.branch === edge.branchKey ? EdgeStatus.LIVE : EdgeStatus.DEAD;
   }
-  return "pending";
+  return EdgeStatus.PENDING;
 }
 
 /**
@@ -182,15 +192,15 @@ function nodeReadiness(
   node: WorkflowNode,
 ): NodeReadiness {
   const incoming = incomingEdges(workflow, node.id);
-  if (incoming.length === 0) return "execute";
+  if (incoming.length === 0) return NodeReadiness.EXECUTE;
 
   let anyLive = false;
   for (const edge of incoming) {
     const status = edgeStatus(state, edge);
-    if (status === "pending") return "wait";
-    if (status === "live") anyLive = true;
+    if (status === EdgeStatus.PENDING) return NodeReadiness.WAIT;
+    if (status === EdgeStatus.LIVE) anyLive = true;
   }
-  return anyLive ? "execute" : "skip";
+  return anyLive ? NodeReadiness.EXECUTE : NodeReadiness.SKIP;
 }
 
 /**

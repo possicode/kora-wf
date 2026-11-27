@@ -1,3 +1,4 @@
+import { NodeStatus } from "../protocol.js";
 import {
   type ArtifactOutputs,
   type NodeRunState,
@@ -61,7 +62,7 @@ export function markNodeRunning(
 ): void {
   const previous = nodeState(state, nodeId);
   state.nodes[nodeId] = {
-    status: "running",
+    status: NodeStatus.RUNNING,
     attempt: previous.attempt + 1,
     started_at: now(),
     outputs: options.keepOutputs ? previous.outputs : {},
@@ -75,7 +76,7 @@ export function markNodeWaiting(
   question: string,
   outputs: ArtifactOutputs,
 ): void {
-  state.nodes[nodeId] = { ...sameAttempt(state, nodeId), status: "waiting", outputs, question };
+  state.nodes[nodeId] = { ...sameAttempt(state, nodeId), status: NodeStatus.WAITING, outputs, question };
 }
 
 /** 节点失败；保留已经产出的部分产物供排查。 */
@@ -87,7 +88,7 @@ export function markNodeFailed(
 ): void {
   state.nodes[nodeId] = {
     ...sameAttempt(state, nodeId),
-    status: "failed",
+    status: NodeStatus.FAILED,
     finished_at: now(),
     outputs,
     error,
@@ -103,7 +104,7 @@ export function markNodeCompleted(
 ): void {
   state.nodes[nodeId] = {
     ...sameAttempt(state, nodeId),
-    status: "completed",
+    status: NodeStatus.COMPLETED,
     finished_at: now(),
     outputs,
     ...(branch ? { branch } : {}),
@@ -112,12 +113,12 @@ export function markNodeCompleted(
 
 /** 节点位于未选中的分支上，不会执行。 */
 export function markNodeSkipped(state: RunState, nodeId: string): void {
-  state.nodes[nodeId] = { status: "skipped", attempt: nodeState(state, nodeId).attempt, outputs: {} };
+  state.nodes[nodeId] = { status: NodeStatus.SKIPPED, attempt: nodeState(state, nodeId).attempt, outputs: {} };
 }
 
 /** 重试时把节点恢复为未执行；attempt 作为累计执行次数保留。 */
 export function resetNode(state: RunState, nodeId: string): void {
-  state.nodes[nodeId] = { status: "pending", attempt: nodeState(state, nodeId).attempt, outputs: {} };
+  state.nodes[nodeId] = { status: NodeStatus.PENDING, attempt: nodeState(state, nodeId).attempt, outputs: {} };
 }
 
 /** 同一次执行内的状态变化（running → waiting / failed / completed）沿用 attempt 与开始时间。 */

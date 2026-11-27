@@ -1,5 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
+import { ArtifactType, NodeStatus } from "../protocol.js";
 import { jsonObjectSchema } from "../workflow/values.js";
 
 /**
@@ -10,25 +11,20 @@ import { jsonObjectSchema } from "../workflow/values.js";
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
 export const artifactStateSchema = z.object({
   path: z.string().refine((value) => path.isAbsolute(value), "Artifact path must be absolute"),
-  type: z.enum(["file", "directory"]),
+  type: z.enum(ArtifactType),
 });
 
-/** Engine 持久化在 run.json 中的节点生命周期状态。 */
-export const nodeStatuses = [
-  "pending",
-  "running",
-  "waiting",
-  "completed",
-  "failed",
-  "skipped",
-] as const;
-
-/** run 级状态；completed / failed 为终态。 */
-export const runStatuses = ["running", "waiting", "completed", "failed"] as const;
+/** run 级状态；COMPLETED / FAILED 为终态。 */
+export enum RunStatus {
+  RUNNING = "running",
+  WAITING = "waiting",
+  COMPLETED = "completed",
+  FAILED = "failed",
+}
 
 /** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物、等待问题和错误。 */
 export const nodeRunStateSchema = z.object({
-  status: z.enum(nodeStatuses),
+  status: z.enum(NodeStatus),
   attempt: z.number().int().nonnegative().default(0),
   started_at: z.iso.datetime().optional(),
   finished_at: z.iso.datetime().optional(),
@@ -44,7 +40,7 @@ export const runStateSchema = z.object({
   workflow_id: z.string(),
   workflow_version: z.string(),
   params: jsonObjectSchema,
-  status: z.enum(runStatuses),
+  status: z.enum(RunStatus),
   revision: z.number().int().nonnegative(),
   current_node_id: z.string().optional(),
   nodes: z.record(z.string(), nodeRunStateSchema),
@@ -54,8 +50,6 @@ export const runStateSchema = z.object({
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
 /** 节点产物映射：键名由工作流定义，值为已记录的产物。 */
 export type ArtifactOutputs = Record<string, ArtifactState>;
-/** 节点生命周期状态。 */
-export type NodeStatus = (typeof nodeStatuses)[number];
 /** run.json 中单个节点的运行状态。 */
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
 /** run.json 中整条工作流运行实例的状态。 */
@@ -63,12 +57,14 @@ export type RunState = z.infer<typeof runStateSchema>;
 
 /** run 是否已到终态（completed / failed）。 */
 export function isRunFinished(state: RunState): boolean {
-  return state.status === "completed" || state.status === "failed";
+  return state.status === RunStatus.COMPLETED || state.status === RunStatus.FAILED;
 }
 
 /** 节点是否还没有定论（pending / running / waiting）。 */
 export function isNodeUnfinished(status: NodeStatus): boolean {
-  return status === "pending" || status === "running" || status === "waiting";
+  return (
+    status === NodeStatus.PENDING || status === NodeStatus.RUNNING || status === NodeStatus.WAITING
+  );
 }
 
 /** 读取单个节点的运行状态；节点不存在说明 run.json 与工作流不一致。 */

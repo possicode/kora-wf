@@ -1,15 +1,16 @@
-import type {
-  DispatchResult,
-  EngineEnv,
-  NodeContext,
-  NodeReport,
-  ReportFailure,
-  RunFinished,
+import {
+  type DispatchResult,
+  type EngineEnv,
+  type NodeContext,
+  type NodeReport,
+  NodeStatus,
+  type ReportFailure,
+  type RunFinished,
 } from "../protocol.js";
 import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
-import { nodeState } from "../state/schema.js";
+import { RunStatus, nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import {
   commitNodeChanges,
@@ -63,7 +64,7 @@ export async function dispatchNode(
 
   markNodeRunning(run.state, node.id, { keepOutputs });
   await commitRunTransition(run, {
-    status: "running",
+    status: RunStatus.RUNNING,
     currentNodeId: node.id,
     bumpRevision: true,
   });
@@ -75,9 +76,9 @@ export async function dispatchNode(
  * 注意它不等同于 report.status：上报 completed 但产物校验失败时会降级为 failed。
  */
 export type NodeOutcome =
-  | { nodeStatus: "waiting" }
-  | { nodeStatus: "failed"; error: string }
-  | { nodeStatus: "completed" };
+  | { nodeStatus: NodeStatus.WAITING }
+  | { nodeStatus: NodeStatus.FAILED; error: string }
+  | { nodeStatus: NodeStatus.COMPLETED };
 
 /**
  * 判定节点上报并落盘，只负责状态迁移，不构造响应、不调度后继：
@@ -92,29 +93,29 @@ export async function recordNodeReport(
 ): Promise<NodeOutcome> {
   const { outputDir } = nodePaths(run.dir, node.id);
 
-  if (report.status === "waiting") {
+  if (report.status === NodeStatus.WAITING) {
     const scan = await scanOutputs(outputDir, node.outputs);
     markNodeWaiting(run.state, node.id, report.question, scan.outputs);
     await commitRunTransition(run, {
-      status: "waiting",
+      status: RunStatus.WAITING,
       currentNodeId: node.id,
       bumpRevision: true,
     });
-    return { nodeStatus: "waiting" };
+    return { nodeStatus: NodeStatus.WAITING };
   }
 
   const scan = await scanOutputs(outputDir, node.outputs);
-  if (report.status === "failed") {
+  if (report.status === NodeStatus.FAILED) {
     markNodeFailed(run.state, node.id, report.error, scan.outputs);
-    await commitRunTransition(run, { status: "failed" });
-    return { nodeStatus: "failed", error: report.error };
+    await commitRunTransition(run, { status: RunStatus.FAILED });
+    return { nodeStatus: NodeStatus.FAILED, error: report.error };
   }
 
   if (scan.issues.length > 0) {
     const error = scan.issues.join("; ");
     markNodeFailed(run.state, node.id, error, scan.outputs);
-    await commitRunTransition(run, { status: "failed" });
-    return { nodeStatus: "failed", error };
+    await commitRunTransition(run, { status: RunStatus.FAILED });
+    return { nodeStatus: NodeStatus.FAILED, error };
   }
 
   markNodeCompleted(run.state, node.id, scan.outputs, report.branch);
@@ -122,7 +123,7 @@ export async function recordNodeReport(
   // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
   // dispatchNode 覆盖 current_node_id 完成，这里不置空。
   await commitNodeChanges(run);
-  return { nodeStatus: "completed" };
+  return { nodeStatus: NodeStatus.COMPLETED };
 }
 
 /** 没有待执行节点时收尾：只要有任一节点失败，整个 run 记为 failed，否则 completed。 */
@@ -130,9 +131,9 @@ export async function settleRun(run: Run): Promise<RunFinished> {
   const { workflow, state } = run;
   assertWorkflowSettled(workflow, state);
   const hasFailed = workflow.nodes.some(
-    (node) => nodeState(state, node.id).status === "failed",
+    (node) => nodeState(state, node.id).status === NodeStatus.FAILED,
   );
-  await commitRunTransition(run, { status: hasFailed ? "failed" : "completed" });
+  await commitRunTransition(run, { status: hasFailed ? RunStatus.FAILED : RunStatus.COMPLETED });
   return finalResult(state);
 }
 
@@ -143,7 +144,7 @@ async function failDispatch(
   error: string,
 ): Promise<ReportFailure> {
   markNodeFailed(run.state, node.id, error, {});
-  await commitRunTransition(run, { status: "failed" });
+  await commitRunTransition(run, { status: RunStatus.FAILED });
   return failureResult(run, node, error);
 }
 

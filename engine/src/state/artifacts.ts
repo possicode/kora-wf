@@ -1,5 +1,6 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { ArtifactType } from "../protocol.js";
 import type { NodeOutputs, OutputSpec } from "../workflow/schema.js";
 import type { ArtifactOutputs, ArtifactState, RunState } from "./schema.js";
 
@@ -54,12 +55,12 @@ export async function assertRecordedArtifacts(
           `Recorded output "${nodeId}.${name}" is missing at ${artifact.path}; the run directory has been modified, start a new run`,
         );
       }
-      if (artifact.type === "file" && !stats.isFile()) {
+      if (artifact.type === ArtifactType.FILE && !stats.isFile()) {
         throw new Error(
           `Recorded output "${nodeId}.${name}" is no longer a file: ${artifact.path}`,
         );
       }
-      if (artifact.type === "directory" && !stats.isDirectory()) {
+      if (artifact.type === ArtifactType.DIRECTORY && !stats.isDirectory()) {
         throw new Error(
           `Recorded output "${nodeId}.${name}" is no longer a directory: ${artifact.path}`,
         );
@@ -91,16 +92,16 @@ async function inspectOutput(
   if (!stats) {
     return { name, issue: `Node is missing output "${name}" at ${spec.path}` };
   }
-  if (spec.type === "file" && !stats.isFile()) {
+  if (spec.type === ArtifactType.FILE && !stats.isFile()) {
     return { name, issue: `Output "${name}" must be a file: ${spec.path}` };
   }
-  if (spec.type === "directory" && !stats.isDirectory()) {
+  if (spec.type === ArtifactType.DIRECTORY && !stats.isDirectory()) {
     return { name, issue: `Output "${name}" must be a directory: ${spec.path}` };
   }
-  if (spec.type === "file" && stats.size === 0) {
+  if (spec.type === ArtifactType.FILE && stats.size === 0) {
     return { name, issue: `Output "${name}" must be a non-empty file: ${spec.path}` };
   }
-  if (spec.type === "directory") {
+  if (spec.type === ArtifactType.DIRECTORY) {
     const hasContent = await directoryHasNonEmptyFile(absolutePath).catch(
       () => undefined,
     );

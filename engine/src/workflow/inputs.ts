@@ -1,3 +1,4 @@
+import { NodeStatus } from "../protocol.js";
 import { IDENTIFIER_SOURCE } from "./schema.js";
 import {
   type JsonObject,
@@ -118,18 +119,18 @@ function resolveTemplate(
   if (exact) {
     const resolved = resolveExpression(exact[1] ?? "", sources);
     // 整串引用允许解析为 null，表示该产物来自被跳过的分支。
-    if (resolved.status === "value") return resolved.value;
-    if (resolved.status === "invalid") issues.push(resolved.issue);
+    if (resolved.status === ResolutionStatus.VALUE) return resolved.value;
+    if (resolved.status === ResolutionStatus.INVALID) issues.push(resolved.issue);
     return null;
   }
 
   return value.replace(TEMPLATE, (_match, expression: string) => {
     const resolved = resolveExpression(expression, sources);
-    if (resolved.status === "skipped") {
+    if (resolved.status === ResolutionStatus.SKIPPED) {
       issues.push(`Cannot embed output from a skipped node in a string: ${resolved.expression}`);
       return "";
     }
-    if (resolved.status === "invalid") {
+    if (resolved.status === ResolutionStatus.INVALID) {
       issues.push(resolved.issue);
       return "";
     }
@@ -137,10 +138,17 @@ function resolveTemplate(
   });
 }
 
+/** 单个输入表达式的解析结果。 */
+enum ResolutionStatus {
+  VALUE = "value",
+  SKIPPED = "skipped",
+  INVALID = "invalid",
+}
+
 type ResolvedExpression =
-  | { status: "value"; value: JsonValue }
-  | { status: "skipped"; expression: string }
-  | { status: "invalid"; issue: string };
+  | { status: ResolutionStatus.VALUE; value: JsonValue }
+  | { status: ResolutionStatus.SKIPPED; expression: string }
+  | { status: ResolutionStatus.INVALID; issue: string };
 
 /** 解析单个表达式；调用方根据 status 决定把它变成值、null 或一条 issue。 */
 function resolveExpression(
@@ -149,29 +157,29 @@ function resolveExpression(
 ): ResolvedExpression {
   const reference = tryParseTemplateExpression(raw);
   if (!reference) {
-    return { status: "invalid", issue: `Unknown workflow input expression: ${raw}` };
+    return { status: ResolutionStatus.INVALID, issue: `Unknown workflow input expression: ${raw}` };
   }
 
   if (reference.kind === "param") {
     const value = getNested(sources.params, [reference.name, ...reference.path]);
     if (value === undefined) {
       return {
-        status: "invalid",
+        status: ResolutionStatus.INVALID,
         issue: `Unknown workflow input expression: ${reference.expression}`,
       };
     }
-    return { status: "value", value };
+    return { status: ResolutionStatus.VALUE, value };
   }
 
   const node = sources.nodes[reference.node];
   const output = node?.outputs[reference.output];
-  if (output) return { status: "value", value: output.path };
-  if (node?.status === "skipped") {
-    return { status: "skipped", expression: reference.expression };
+  if (output) return { status: ResolutionStatus.VALUE, value: output.path };
+  if (node?.status === NodeStatus.SKIPPED) {
+    return { status: ResolutionStatus.SKIPPED, expression: reference.expression };
   }
 
   return {
-    status: "invalid",
+    status: ResolutionStatus.INVALID,
     issue: `Input references missing output: ${reference.expression}`,
   };
 }

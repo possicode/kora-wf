@@ -1,4 +1,4 @@
-import type { AdvanceInput, NodeReport } from "../protocol.js";
+import { type AdvanceInput, type NodeReport, NodeStatus } from "../protocol.js";
 import { nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import { nodeById } from "../workflow/graph.js";
@@ -19,7 +19,7 @@ export function nodeAwaitingReport(run: Run, input: AdvanceInput): WorkflowNode 
   // current_node_id 只在交接瞬间可能短暂指向已完成的节点（节点结果已落盘、下一个还没接上），
   // 这类回执属于重复上报，交由 continue 继续推进。
   const status = nodeState(state, nodeId).status;
-  if (status !== "running" && status !== "waiting") {
+  if (status !== NodeStatus.RUNNING && status !== NodeStatus.WAITING) {
     throw new Error(
       `Run "${state.run_id}" has no node in progress: "${nodeId}" is already ${status}`,
     );
@@ -49,7 +49,7 @@ export function nodeAwaitingReport(run: Run, input: AdvanceInput): WorkflowNode 
 
 /** 分支节点完成时必须选择且只能选择一个已声明的分支键；非分支节点不能选分支。 */
 export function assertReportFitsNode(node: WorkflowNode, report: NodeReport): void {
-  if (report.status !== "completed") return;
+  if (report.status !== NodeStatus.COMPLETED) return;
 
   if (!node.branch) {
     if (report.branch) throw new Error(`Node "${node.id}" does not declare branches`);
