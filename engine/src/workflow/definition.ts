@@ -3,11 +3,11 @@ import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
-import { z } from "zod";
 import {
   type Workflow,
   type WorkflowSummary,
   workflowSchema,
+  workflowSummarySchema,
 } from "./schema.js";
 import { validateWorkflowGraph } from "./graph.js";
 
@@ -18,12 +18,6 @@ export const WORKFLOW_DIRECTORY_LABEL = ".agents/skills/kora-wf/workflows";
 export function workflowDirectory(skillRoot: string): string {
   return path.join(skillRoot, "workflows");
 }
-
-const workflowSummarySchema = z.object({
-  id: workflowSchema.shape.id,
-  description: workflowSchema.shape.description,
-  params: workflowSchema.shape.params,
-});
 
 function sha256(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");

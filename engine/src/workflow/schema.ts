@@ -124,6 +124,13 @@ export const workflowSchema = z.strictObject({
   nodes: z.array(nodeDefinitionSchema).min(1),
 });
 
+/** 工作流清单只解析根上的 id / description / params，不校验节点，避免为列表做完整解析。 */
+export const workflowSummarySchema = z.object({
+  id: workflowSchema.shape.id,
+  description: workflowSchema.shape.description,
+  params: workflowSchema.shape.params,
+});
+
 /** 完整的 Workflow YAML 文档。 */
 export type Workflow = z.infer<typeof workflowSchema>;
 /** Workflow 中单个节点及其 I/O 声明。 */
@@ -136,8 +143,4 @@ export type OutputSpec = z.infer<typeof outputSpecSchema>;
 export type ParamSpec = z.infer<typeof paramSpecSchema>;
 
 /** 工作流选择列表中的轻量摘要，包含可供 start 使用和覆盖的参数定义。 */
-export interface WorkflowSummary {
-  id: string;
-  description?: string;
-  params: Record<string, ParamSpec>;
-}
+export type WorkflowSummary = z.infer<typeof workflowSummarySchema>;

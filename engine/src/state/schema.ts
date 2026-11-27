@@ -48,10 +48,10 @@ export const runStateSchema = z.object({
 
 /** run.json 中记录的一个已收集产物。 */
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
-/** 节点产物映射：键名由工作流定义，值为已记录的产物。 */
-export type ArtifactOutputs = Record<string, ArtifactState>;
 /** run.json 中单个节点的运行状态。 */
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
+/** 节点产物映射：键名由工作流定义，值为已记录的产物。 */
+export type ArtifactOutputs = NodeRunState["outputs"];
 /** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
 

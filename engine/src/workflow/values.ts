@@ -6,7 +6,7 @@ export type JsonValue = z.infer<typeof jsonValueSchema>;
 
 /** 动态键由工作流作者定义，值仍受 JSON 类型约束。 */
 export const jsonObjectSchema = z.record(z.string(), jsonValueSchema);
-export type JsonObject = Record<string, JsonValue>;
+export type JsonObject = z.infer<typeof jsonObjectSchema>;
 
 export function isJsonObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
