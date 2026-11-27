@@ -32,12 +32,16 @@ describe("workflow node skill contract", () => {
     validateWorkflowGraph(workflow);
 
     const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
-    expect(nodes.get("solution")?.branch).toEqual({
-      frontend: "frontend",
-      backend: "backend",
+    expect(nodes.get("webapp-solution-review")?.branch).toEqual({
+      frontend: "webapp-frontend-implementation",
+      backend: "webapp-backend-implementation",
     });
-    expect(nodes.get("backend")?.next).toBe("frontend");
-    expect(nodes.get("frontend")?.next).toBe("verify");
+    expect(nodes.get("webapp-backend-implementation")?.next).toBe(
+      "webapp-frontend-implementation",
+    );
+    expect(nodes.get("webapp-frontend-implementation")?.next).toBe(
+      "webapp-verify",
+    );
     expect(nodes.has("build")).toBe(false);
   });
 
@@ -54,6 +58,9 @@ describe("workflow node skill contract", () => {
       );
 
       for (const node of workflow.nodes) {
+        expect(node.id, `node "${node.id}" must share its skill name`).toBe(
+          node.skill,
+        );
         const skillPath = path.join(skillsRoot, node.skill, "SKILL.md");
         expect(existsSync(skillPath), `${node.skill} must have SKILL.md`).toBe(true);
 

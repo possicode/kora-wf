@@ -7,7 +7,8 @@ description: 创建新的 kora workflow 节点技能时使用的标准骨架；�
 
 复制本目录到 `.agents/skills/<skill-id>/`，替换目录名、frontmatter 和正文。目录名、
 frontmatter `name` 与 workflow YAML 中该节点的 `skill` 必须完全一致，且只能使用小写字母、
-数字和连字符（`^[a-z][a-z0-9-]*$`）。首段必须限定节点职责和边界。
+数字和连字符（`^[a-z][a-z0-9-]*$`）；workflow YAML 中该节点的 `id` 也使用同一个名字。
+首段必须限定节点职责和边界。
 
 ## 输入与输出
 

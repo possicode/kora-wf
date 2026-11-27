@@ -7,10 +7,10 @@ params:
     description: WebApp 项目根目录
 
 nodes:
-  - id: requirements
+  - id: webapp-requirements
     name: 收集和固化需求
     skill: webapp-requirements
-    next: solution
+    next: webapp-solution-review
     inputs:
       project_dir: ${params.project_dir}
     outputs:
@@ -24,54 +24,54 @@ nodes:
         path: open-questions.md
         type: file
 
-  - id: solution
+  - id: webapp-solution-review
     name: 分析合理性与确认方案
     skill: webapp-solution-review
     branch:
-      frontend: frontend
-      backend: backend
+      frontend: webapp-frontend-implementation
+      backend: webapp-backend-implementation
     inputs:
-      requirements: ${nodes.requirements.outputs.requirements}
-      fragments: ${nodes.requirements.outputs.fragments}
+      requirements: ${nodes.webapp-requirements.outputs.requirements}
+      fragments: ${nodes.webapp-requirements.outputs.fragments}
       project_dir: ${params.project_dir}
     outputs:
       solution:
         path: solution.md
         type: file
 
-  - id: backend
+  - id: webapp-backend-implementation
     name: 后端代码实现
     skill: webapp-backend-implementation
-    next: frontend
+    next: webapp-frontend-implementation
     inputs:
-      requirements: ${nodes.requirements.outputs.requirements}
-      solution: ${nodes.solution.outputs.solution}
+      requirements: ${nodes.webapp-requirements.outputs.requirements}
+      solution: ${nodes.webapp-solution-review.outputs.solution}
       project_dir: ${params.project_dir}
     outputs:
       backend_report:
         path: backend-report.md
         type: file
 
-  - id: frontend
+  - id: webapp-frontend-implementation
     name: 前端代码实现
     skill: webapp-frontend-implementation
-    next: verify
+    next: webapp-verify
     inputs:
-      requirements: ${nodes.requirements.outputs.requirements}
-      solution: ${nodes.solution.outputs.solution}
+      requirements: ${nodes.webapp-requirements.outputs.requirements}
+      solution: ${nodes.webapp-solution-review.outputs.solution}
       project_dir: ${params.project_dir}
     outputs:
       frontend_report:
         path: frontend-report.md
         type: file
 
-  - id: verify
+  - id: webapp-verify
     name: 按需求文档验收
     skill: webapp-verify
     inputs:
-      requirements: ${nodes.requirements.outputs.requirements}
-      solution: ${nodes.solution.outputs.solution}
-      frontend_report: ${nodes.frontend.outputs.frontend_report}
+      requirements: ${nodes.webapp-requirements.outputs.requirements}
+      solution: ${nodes.webapp-solution-review.outputs.solution}
+      frontend_report: ${nodes.webapp-frontend-implementation.outputs.frontend_report}
       project_dir: ${params.project_dir}
     outputs:
       verification:
