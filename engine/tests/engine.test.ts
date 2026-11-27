@@ -360,13 +360,14 @@ nodes:
         branch: "missing",
       }),
     ).rejects.toThrow('Unknown branch "missing"');
-    await expect(
-      act(root, first.run_id, "decide", {}, {
-        status: "waiting",
-        question: "Choose a branch",
-        branch: "approved",
-      }),
-    ).rejects.toThrow('cannot report a branch with status "waiting"');
+    // 非 completed 上报不读 branch：带了也只按 waiting 处理，不会选中分支。
+    const waiting = await act(root, first.run_id, "decide", {}, {
+      status: "waiting",
+      question: "Choose a branch",
+      branch: "approved",
+    });
+    expect(waiting.action).toBe(EngineAction.REQUEST_INPUT);
+    expect((await readRunState(root, first.run_id)).nodes.decide?.branch).toBeUndefined();
 
     const leftReady = await act(root, first.run_id, "decide", {}, {
       status: "completed",
@@ -1321,6 +1322,28 @@ nodes:
     await expect(
       advance(root, first.run_id, { status: "failed" }),
     ).rejects.toThrow("without an error");
+  });
+
+  it("parses each report status by its own required field and ignores the rest", () => {
+    expect(parseNodeReport({ status: "completed", question: "q", error: "e" })).toEqual({
+      status: "completed",
+    });
+    expect(parseNodeReport({ status: "completed", branch: "  fast  " })).toEqual({
+      status: "completed",
+      branch: "fast",
+    });
+    expect(parseNodeReport({ status: "completed", branch: "  " })).toEqual({ status: "completed" });
+    expect(parseNodeReport({ status: "waiting", question: " why? ", branch: "x", error: "e" })).toEqual({
+      status: "waiting",
+      question: "why?",
+    });
+    expect(parseNodeReport({ status: "failed", error: " boom ", branch: "x", question: "q" })).toEqual({
+      status: "failed",
+      error: "boom",
+    });
+    expect(() => parseNodeReport({ status: "waiting", question: "  " })).toThrow("without a question");
+    expect(() => parseNodeReport({ status: "failed", error: "  " })).toThrow("without an error");
+    expect(() => parseNodeReport({})).toThrow('Invalid report status ""');
   });
 
   it("fails the run instead of throwing when a node input cannot be resolved", async () => {

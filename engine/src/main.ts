@@ -155,41 +155,38 @@ export interface RawNodeReport {
 }
 
 /**
- * 把原始字段解析成 NodeReport，只做与工作流无关的校验；
- * 分支键是否属于当前节点由引擎在拿到节点定义后再校验。
+ * 把原始字段解析成 NodeReport：按状态分别取值，每种状态只校验自己需要的字段，
+ * 其余字段传了也不读。分支键是否属于当前节点由引擎在拿到节点定义后再校验。
  */
 export function parseNodeReport(raw: RawNodeReport): NodeReport {
-  const { status } = raw;
-  if (!isReportStatus(status)) {
-    throw new Error(
-      `Invalid report status "${status ?? ""}"; use one of ${nodeReportStatuses.join(", ")}`,
-    );
+  switch (raw.status) {
+    case NodeStatus.COMPLETED: {
+      const branch = optionalText(raw.branch);
+      return branch ? { status: NodeStatus.COMPLETED, branch } : { status: NodeStatus.COMPLETED };
+    }
+    case NodeStatus.WAITING: {
+      const question = optionalText(raw.question);
+      if (!question) {
+        throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
+      }
+      return { status: NodeStatus.WAITING, question };
+    }
+    case NodeStatus.FAILED: {
+      const error = optionalText(raw.error);
+      if (!error) {
+        throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
+      }
+      return { status: NodeStatus.FAILED, error };
+    }
+    default:
+      throw new Error(
+        `Invalid report status "${raw.status ?? ""}"; use one of ${nodeReportStatuses.join(", ")}`,
+      );
   }
-
-  if (status === NodeStatus.COMPLETED) {
-    const branch = raw.branch?.trim();
-    return branch ? { status, branch } : { status };
-  }
-
-  if (raw.branch !== undefined) {
-    throw new Error(
-      `Only "${NodeStatus.COMPLETED}" reports may select a branch; cannot report a branch with status "${status}"`,
-    );
-  }
-
-  if (status === NodeStatus.WAITING) {
-    const question = raw.question?.trim() ?? "";
-    if (question === "")
-      throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
-    return { status, question };
-  }
-
-  const error = raw.error ?? "";
-  if (error.trim() === "")
-    throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
-  return { status, error };
 }
 
-function isReportStatus(value: string | undefined): value is NodeReport["status"] {
-  return (nodeReportStatuses as readonly (string | undefined)[]).includes(value);
+/** 去掉首尾空白；空串视为未传。 */
+function optionalText(value: string | undefined): string | undefined {
+  const text = value?.trim();
+  return text ? text : undefined;
 }
