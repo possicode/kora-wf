@@ -1,4 +1,4 @@
-import { templateReferences } from "./inputs.js";
+import { type TemplateReference, templateReferences } from "./inputs.js";
 import type { Workflow, WorkflowNode } from "./schema.js";
 
 /** 按 id 取节点；不存在即抛错。全引擎只有这一份实现。 */
@@ -201,35 +201,56 @@ export function validateWorkflowGraph(workflow: Workflow): void {
   for (const node of workflow.nodes) {
     const nodeDominators = dominatorsByNode.get(node.id) ?? new Set<string>();
     for (const reference of templateReferences(node.inputs)) {
-      if (reference.kind === "param") {
-        if (!Object.hasOwn(workflow.params, reference.name)) {
-          throw new Error(
-            `Node "${node.id}" input references unknown parameter "${reference.name}"`,
-          );
-        }
-        continue;
-      }
-
-      const dependency = reference.node;
-      if (dependency === node.id) {
-        throw new Error(
-          `Node "${node.id}" input cannot reference its own output "${reference.output}"`,
-        );
-      }
-      const source = nodesById.get(dependency);
-      if (!source) {
-        throw new Error(`Node "${node.id}" input references unknown node "${dependency}"`);
-      }
-      if (!Object.hasOwn(source.outputs, reference.output)) {
-        throw new Error(
-          `Node "${node.id}" input references undeclared output "${dependency}.${reference.output}"`,
-        );
-      }
-      if (!nodeDominators.has(dependency)) {
-        throw new Error(
-          `Node "${node.id}" input references output of "${dependency}", which may be skipped or run after ${node.id}`,
-        );
+      switch (reference.kind) {
+        case "param":
+          assertParamReference(workflow, node, reference);
+          break;
+        case "output":
+          assertOutputReference(nodesById, nodeDominators, node, reference);
+          break;
       }
     }
+  }
+}
+
+/** `${params.<name>}` 引用的参数必须在 params 中声明。 */
+function assertParamReference(
+  workflow: Workflow,
+  node: WorkflowNode,
+  reference: Extract<TemplateReference, { kind: "param" }>,
+): void {
+  if (!Object.hasOwn(workflow.params, reference.name)) {
+    throw new Error(
+      `Node "${node.id}" input references unknown parameter "${reference.name}"`,
+    );
+  }
+}
+
+/** `${nodes.<id>.outputs.<name>}` 引用的节点与产物都必须已声明，且该节点支配消费节点。 */
+function assertOutputReference(
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  nodeDominators: ReadonlySet<string>,
+  node: WorkflowNode,
+  reference: Extract<TemplateReference, { kind: "output" }>,
+): void {
+  const dependency = reference.node;
+  if (dependency === node.id) {
+    throw new Error(
+      `Node "${node.id}" input cannot reference its own output "${reference.output}"`,
+    );
+  }
+  const source = nodesById.get(dependency);
+  if (!source) {
+    throw new Error(`Node "${node.id}" input references unknown node "${dependency}"`);
+  }
+  if (!Object.hasOwn(source.outputs, reference.output)) {
+    throw new Error(
+      `Node "${node.id}" input references undeclared output "${dependency}.${reference.output}"`,
+    );
+  }
+  if (!nodeDominators.has(dependency)) {
+    throw new Error(
+      `Node "${node.id}" input references output of "${dependency}", which may be skipped or run after ${node.id}`,
+    );
   }
 }

@@ -113,23 +113,30 @@ function resolveTemplate(
   const exact = EXACT_TEMPLATE.exec(value);
   if (exact) {
     const resolved = resolveExpression(exact[1] ?? "", sources);
-    // 整串引用允许解析为 null，表示该产物来自被跳过的分支。
-    if (resolved.status === ResolutionStatus.VALUE) return resolved.value;
-    if (resolved.status === ResolutionStatus.INVALID) issues.push(resolved.issue);
-    return null;
+    switch (resolved.status) {
+      case ResolutionStatus.VALUE:
+        return resolved.value;
+      case ResolutionStatus.SKIPPED:
+        // 整串引用允许解析为 null，表示该产物来自被跳过的分支。
+        return null;
+      case ResolutionStatus.INVALID:
+        issues.push(resolved.issue);
+        return null;
+    }
   }
 
   return value.replace(TEMPLATE, (_match, expression: string) => {
     const resolved = resolveExpression(expression, sources);
-    if (resolved.status === ResolutionStatus.SKIPPED) {
-      issues.push(`Cannot embed output from a skipped node in a string: ${resolved.expression}`);
-      return "";
+    switch (resolved.status) {
+      case ResolutionStatus.VALUE:
+        return formatEmbeddedValue(resolved.value);
+      case ResolutionStatus.SKIPPED:
+        issues.push(`Cannot embed output from a skipped node in a string: ${resolved.expression}`);
+        return "";
+      case ResolutionStatus.INVALID:
+        issues.push(resolved.issue);
+        return "";
     }
-    if (resolved.status === ResolutionStatus.INVALID) {
-      issues.push(resolved.issue);
-      return "";
-    }
-    return formatEmbeddedValue(resolved.value);
   });
 }
 
@@ -155,17 +162,26 @@ function resolveExpression(
     return { status: ResolutionStatus.INVALID, issue: `Unknown workflow input expression: ${raw}` };
   }
 
-  if (reference.kind === "param") {
-    const value = getNested(sources.params, [reference.name, ...reference.path]);
-    if (value === undefined) {
-      return {
-        status: ResolutionStatus.INVALID,
-        issue: `Unknown workflow input expression: ${reference.expression}`,
-      };
+  switch (reference.kind) {
+    case "param": {
+      const value = getNested(sources.params, [reference.name, ...reference.path]);
+      return value === undefined
+        ? {
+            status: ResolutionStatus.INVALID,
+            issue: `Unknown workflow input expression: ${reference.expression}`,
+          }
+        : { status: ResolutionStatus.VALUE, value };
     }
-    return { status: ResolutionStatus.VALUE, value };
+    case "output":
+      return resolveOutputReference(reference, sources);
   }
+}
 
+/** 产物引用按优先级回退：已记录产物 → 节点被跳过 → 引用失效。 */
+function resolveOutputReference(
+  reference: Extract<TemplateReference, { kind: "output" }>,
+  sources: InputSources,
+): ResolvedExpression {
   const node = sources.nodes[reference.node];
   const output = node?.outputs[reference.output];
   if (output) return { status: ResolutionStatus.VALUE, value: output.path };
