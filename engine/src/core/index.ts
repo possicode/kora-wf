@@ -17,16 +17,12 @@ import { resetNode } from "../state/transitions.js";
 import { dispatchNode, recordNodeReport, settleRun } from "./dispatch.js";
 import { nodeAwaitingReport } from "./reports.js";
 import { failureResult, finalResult, waitingResult } from "./results.js";
-import { createRun, loadRun } from "./run.js";
-import {
-  assertNodeCanRetry,
-  entryNode,
-  nextNodeAfter,
-  nodeToContinue,
-} from "./scheduling.js";
+import { createRun, loadRun, type Run } from "./run.js";
+import { assertNodeCanRetry, entryNode, nextNodeAfter } from "./scheduling.js";
 import { listWorkflows, loadWorkflow } from "../workflow/definition.js";
 import { downstreamNodes, nodeById } from "../workflow/graph.js";
 import { resolveWorkflowParams } from "../workflow/params.js";
+import type { WorkflowNode } from "../workflow/schema.js";
 
 /**
  * 引擎职责：节点内容由 agent 执行，引擎只负责节点顺序、run 状态持久化和产物校验。
@@ -55,11 +51,12 @@ export async function startRun(env: EngineEnv, input: StartInput): Promise<Dispa
 }
 
 /**
- * 继续一个已有 run：
- * - 已到终态 → 直接返回结论；
- * - 没有可继续的节点 → 收尾；
- * - 节点在等用户回答 → 原样重放问题（revision 不变）；
- * - 否则 → 接着执行该节点。
+ * 继续一个已有 run：先看 run 是否已到终态，再按当前节点的状态决定下一步：
+ * - waiting → 原样重放问题（revision 不变）；
+ * - pending / running → 节点被中断，接着执行；
+ * - completed → 解析后继；没有后继就收尾；
+ * - failed → 收尾；
+ * - skipped → 当前节点不可能被跳过，属于状态损坏。
  */
 export async function continueRun(env: EngineEnv, input: ContinueInput): Promise<RunProgress> {
   const run = await loadRun(env.skillRoot, input.runId);
@@ -67,13 +64,45 @@ export async function continueRun(env: EngineEnv, input: ContinueInput): Promise
 
   if (isRunFinished(state)) return finalResult(state);
 
-  const node = nodeToContinue(workflow, state);
-  if (!node) return settleRun(run);
+  // 只有新建后、入口节点派发前中断时才没有当前节点。
+  if (state.current_node_id === undefined) {
+    return resumeNode(env, run, entryNode(workflow));
+  }
 
-  if (nodeState(state, node.id).status === NodeStatus.WAITING) return waitingResult(run, node);
+  const status = nodeState(state, state.current_node_id).status;
+  const current = nodeById(workflow, state.current_node_id);
 
-  // 派发前先核对历史产物，防止被手工删改后把失效路径交给下游节点。
-  await assertRecordedArtifacts(state);
+  switch (status) {
+    case NodeStatus.WAITING:
+      // 原样重放问题，revision 不变。
+      return waitingResult(run, current);
+
+    case NodeStatus.PENDING:
+    case NodeStatus.RUNNING:
+      // 节点被中断，接着执行。
+      return resumeNode(env, run, current);
+
+    case NodeStatus.COMPLETED: {
+      // 节点结果已落盘、下一个节点尚未交接时中断：直接解析后继。
+      const next = nextNodeAfter(workflow, state, current);
+      return next ? resumeNode(env, run, next) : settleRun(run);
+    }
+
+    case NodeStatus.FAILED:
+      return settleRun(run);
+
+    case NodeStatus.SKIPPED:
+      throw new Error(`Current node "${current.id}" cannot be skipped`);
+  }
+}
+
+/** 续跑一个节点：先核对历史产物，防止被手工删改后把失效路径交给下游节点。 */
+async function resumeNode(
+  env: EngineEnv,
+  run: Run,
+  node: WorkflowNode,
+): Promise<DispatchResult> {
+  await assertRecordedArtifacts(run.state);
   return dispatchNode(env, run, node, { outputs: "keep" });
 }
 

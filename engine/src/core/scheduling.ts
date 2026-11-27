@@ -71,29 +71,6 @@ export function nextNodeAfter(
 }
 
 /**
- * continue 的目标：
- * - 没有当前节点：从入口开始；
- * - running / waiting / pending：继续同一个节点；
- * - completed：从这个已完成节点直接解析后继（进程在交接间隙中断的情况）；
- * - failed：没有可继续的节点，交给收尾。
- */
-export function nodeToContinue(
-  workflow: Workflow,
-  state: RunState,
-): WorkflowNode | undefined {
-  if (!state.current_node_id) return entryNode(workflow);
-
-  const status = nodeState(state, state.current_node_id).status;
-  const node = nodeById(workflow, state.current_node_id);
-  if (status === NodeStatus.COMPLETED) return nextNodeAfter(workflow, state, node);
-  if (isNodeUnfinished(status)) return node;
-  if (status === NodeStatus.SKIPPED) {
-    throw new Error(`Current node "${node.id}" cannot be skipped`);
-  }
-  return undefined;
-}
-
-/**
  * 分支完成后，只从未选中的分支入口开始做 skip 级联。
  *
  * 一个节点只有在其全部入边都已确定为 dead 时才跳过；因此两条未选分支汇合时，

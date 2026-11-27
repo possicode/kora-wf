@@ -1616,6 +1616,82 @@ nodes:
     expect(pausedState.nodes.requirements?.outputs).toHaveProperty("fragments");
   });
 
+  it("resumes from a completed node whose successor was not handed off", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
+
+    const solutionReady = await act(root, first.run_id, "requirements", requirementsFiles(), {
+      status: "completed",
+    });
+    if (solutionReady.action !== EngineAction.EXECUTE_NODE) {
+      throw new Error("Expected the solution node");
+    }
+
+    // 模拟「requirements 已落盘、solution 尚未交接」时进程中断。
+    const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
+    const state = JSON.parse(await readFile(runPath, "utf8")) as {
+      current_node_id?: string;
+      nodes: Record<string, unknown>;
+    };
+    state.current_node_id = "requirements";
+    state.nodes.solution = { status: "pending", attempt: 0, outputs: {} };
+    await writeFile(runPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe(EngineAction.EXECUTE_NODE);
+    if (resumed.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the solution node");
+    expect(resumed.node_id).toBe("solution");
+    expect((await readRunState(root, first.run_id)).nodes.solution?.attempt).toBe(1);
+  });
+
+  it("settles a run whose final node completed but was not handed off", async () => {
+    const root = await createFixture();
+    const first = await start(root);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
+
+    for (const [nodeId, files] of [
+      ["requirements", requirementsFiles()],
+      ["solution", solutionFiles()],
+      ["build", buildFiles()],
+    ] as const) {
+      await act(root, first.run_id, nodeId, files, { status: "completed" });
+    }
+
+    // 模拟「verify 已落盘、run 尚未收尾」时进程中断。
+    const outputDir = path.join(
+      root,
+      ".workflow",
+      "runs",
+      first.run_id,
+      "nodes",
+      "verify",
+      "output",
+    );
+    await mkdir(outputDir, { recursive: true });
+    const verificationPath = path.join(outputDir, "verification.md");
+    await writeFile(verificationPath, "# Verification\n", "utf8");
+
+    const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
+    const state = JSON.parse(await readFile(runPath, "utf8")) as {
+      status: string;
+      current_node_id?: string;
+      nodes: Record<string, unknown>;
+    };
+    state.status = "running";
+    state.current_node_id = "verify";
+    state.nodes.verify = {
+      status: "completed",
+      attempt: 1,
+      outputs: { verification: { path: verificationPath, type: "file" } },
+    };
+    await writeFile(runPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+
+    const resumed = await proceed(root, first.run_id);
+    expect(resumed.action).toBe(EngineAction.REPORT_SUCCESS);
+    expect((await readRunState(root, first.run_id)).status).toBe("completed");
+  });
+
   it("rejects a run whose waiting node is not in the workflow", async () => {
     const root = await createFixture();
     const first = await start(root);
