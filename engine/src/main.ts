@@ -19,9 +19,8 @@ import type { JsonObject } from "./workflow/values.js";
  * 引擎内部不再接触任何原始字符串参数。
  */
 export async function main(args: string[], env: EngineEnv): Promise<number> {
-  let exitCode = 0;
   const run = async (command: Promise<EngineResult>): Promise<void> => {
-    exitCode = emit(await command);
+    printJson(await command);
   };
 
   const program = new Command()
@@ -103,7 +102,7 @@ export async function main(args: string[], env: EngineEnv): Promise<number> {
     });
     return 1;
   }
-  return exitCode;
+  return 0;
 }
 
 interface AdvanceFlags {
@@ -113,11 +112,6 @@ interface AdvanceFlags {
   branch?: string;
   node?: string;
   revision?: string;
-}
-
-function emit(result: EngineResult): number {
-  printJson(result);
-  return result.action === "report_failure" ? 1 : 0;
 }
 
 export function printJson(value: unknown): void {
