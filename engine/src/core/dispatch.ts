@@ -10,7 +10,7 @@ import type {
 import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
-import { nodeState } from "../state/schema.js";
+import { type ArtifactOutputs, nodeState } from "../state/schema.js";
 import {
   commitNodeChanges,
   commitRunTransition,
@@ -22,6 +22,7 @@ import {
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
+import { requireBranch } from "./reports.js";
 import type { Run } from "./run.js";
 import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
 
@@ -91,38 +92,48 @@ export async function recordNodeReport(
   report: NodeReport,
 ): Promise<NodeOutcome> {
   const { outputDir } = nodePaths(run.dir, node.id);
-
-  if (report.status === NodeStatus.WAITING) {
-    const scan = await scanOutputs(outputDir, node.outputs);
-    markNodeWaiting(run.state, node.id, report.question, scan.outputs);
-    await commitRunTransition(run, {
-      status: RunStatus.WAITING,
-      currentNodeId: node.id,
-      bumpRevision: true,
-    });
-    return { nodeStatus: NodeStatus.WAITING };
-  }
-
+  // 每种上报都要记录当前已有的产物：waiting / failed 保留半成品，completed 还要求全部合格。
   const scan = await scanOutputs(outputDir, node.outputs);
-  if (report.status === NodeStatus.FAILED) {
-    markNodeFailed(run.state, node.id, report.error, scan.outputs);
-    await commitRunTransition(run, { status: RunStatus.FAILED });
-    return { nodeStatus: NodeStatus.FAILED, error: report.error };
-  }
 
-  if (scan.issues.length > 0) {
-    const error = scan.issues.join("; ");
-    markNodeFailed(run.state, node.id, error, scan.outputs);
-    await commitRunTransition(run, { status: RunStatus.FAILED });
-    return { nodeStatus: NodeStatus.FAILED, error };
-  }
+  switch (report.status) {
+    case NodeStatus.WAITING:
+      markNodeWaiting(run.state, node.id, report.question, scan.outputs);
+      await commitRunTransition(run, {
+        status: RunStatus.WAITING,
+        currentNodeId: node.id,
+        bumpRevision: true,
+      });
+      return { nodeStatus: NodeStatus.WAITING };
 
-  markNodeCompleted(run.state, node.id, scan.outputs, node.branch ? report.branch : undefined);
-  skipUnselectedBranches(run.workflow, run.state, node);
-  // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
-  // dispatchNode 覆盖 current_node_id 完成，这里不置空。
-  await commitNodeChanges(run);
-  return { nodeStatus: NodeStatus.COMPLETED };
+    case NodeStatus.FAILED:
+      return failNode(run, node, report.error, scan.outputs);
+
+    case NodeStatus.COMPLETED: {
+      // 分支是否合法属于「调用无效」，必须在任何写状态之前抛出。
+      const branch = node.branch ? requireBranch(node, report.branch) : undefined;
+      if (scan.issues.length > 0) {
+        return failNode(run, node, scan.issues.join("; "), scan.outputs);
+      }
+      markNodeCompleted(run.state, node.id, scan.outputs, branch);
+      if (node.branch) skipUnselectedBranches(run.workflow, run.state, node);
+      // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
+      // dispatchNode 覆盖 current_node_id 完成，这里不置空。
+      await commitNodeChanges(run);
+      return { nodeStatus: NodeStatus.COMPLETED };
+    }
+  }
+}
+
+/** 节点与 run 一起记为 failed 并落盘。 */
+async function failNode(
+  run: Run,
+  node: WorkflowNode,
+  error: string,
+  outputs: ArtifactOutputs,
+): Promise<NodeOutcome> {
+  markNodeFailed(run.state, node.id, error, outputs);
+  await commitRunTransition(run, { status: RunStatus.FAILED });
+  return { nodeStatus: NodeStatus.FAILED, error };
 }
 
 /** 没有待执行节点时收尾：只要有任一节点失败，整个 run 记为 failed，否则 completed。 */

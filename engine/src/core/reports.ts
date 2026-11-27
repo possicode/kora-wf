@@ -1,5 +1,5 @@
 import { NodeStatus } from "../domain.js";
-import type { AdvanceInput, NodeReport } from "../protocol.js";
+import type { AdvanceInput } from "../protocol.js";
 import { nodeState } from "../state/schema.js";
 import { nodeById } from "../workflow/graph.js";
 import type { WorkflowNode } from "../workflow/schema.js";
@@ -48,17 +48,18 @@ export function nodeAwaitingReport(run: Run, input: AdvanceInput): WorkflowNode 
   return node;
 }
 
-/** 分支节点完成时必须选择一个已声明的分支键；其他情况不读 branch，带了也忽略。 */
-export function assertReportFitsNode(node: WorkflowNode, report: NodeReport): void {
-  if (report.status !== NodeStatus.COMPLETED || !node.branch) return;
-
-  const keys = Object.keys(node.branch).join(", ");
-  if (!report.branch) {
+/**
+ * 分支节点完成时必须选择一个已声明的分支键，返回该键；只在分支节点上调用。
+ * 其他上报不读 branch，带了也忽略。
+ */
+export function requireBranch(node: WorkflowNode, branch: string | undefined): string {
+  const branches = node.branch ?? {};
+  const keys = Object.keys(branches).join(", ");
+  if (!branch) {
     throw new Error(`Node "${node.id}" must report a branch; use one of ${keys}`);
   }
-  if (!Object.hasOwn(node.branch, report.branch)) {
-    throw new Error(
-      `Unknown branch "${report.branch}" for node "${node.id}"; use one of ${keys}`,
-    );
+  if (!Object.hasOwn(branches, branch)) {
+    throw new Error(`Unknown branch "${branch}" for node "${node.id}"; use one of ${keys}`);
   }
+  return branch;
 }

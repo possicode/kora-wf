@@ -104,7 +104,9 @@ export function skipUnselectedBranches(
   state: RunState,
   branchNode: WorkflowNode,
 ): void {
-  if (!branchNode.branch) return;
+  if (!branchNode.branch) {
+    throw new Error(`Node "${branchNode.id}" is not a branch node`);
+  }
 
   const selected = selectedBranch(state, branchNode);
   const skipQueue: WorkflowNode[] = successorEdges(branchNode)

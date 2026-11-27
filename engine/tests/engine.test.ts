@@ -387,6 +387,52 @@ nodes:
     expect((await readRunState(root, first.run_id)).nodes.left?.branch).toBeUndefined();
   });
 
+  it("rejects an invalid branch before touching state even when outputs are missing", async () => {
+    const root = await createBranchFixture();
+    await writeFile(
+      workflowFilePath(root, "branch"),
+      `id: branch
+nodes:
+  - id: start
+    skill: webapp-requirements
+    next: decide
+    outputs: {}
+  - id: decide
+    skill: webapp-solution-review
+    branch:
+      approved: left
+      revise: right
+    outputs:
+      plan:
+        path: plan.md
+        type: file
+  - id: left
+    skill: webapp-build
+    outputs: {}
+  - id: right
+    skill: webapp-build
+    outputs: {}
+`,
+      "utf8",
+    );
+
+    const first = await startBranchWorkflow(root);
+    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
+    const decisionReady = await act(root, first.run_id, "start", {}, { status: "completed" });
+    if (decisionReady.action !== EngineAction.EXECUTE_NODE) {
+      throw new Error("Expected the decision node");
+    }
+
+    const runPath = path.join(root, ".workflow", "runs", first.run_id, "run.json");
+    const before = await readFile(runPath, "utf8");
+
+    // plan.md 缺失本应让节点失败，但非法分支属于调用无效，必须优先抛出且不写状态。
+    await expect(
+      act(root, first.run_id, "decide", {}, { status: "completed", branch: "missing" }),
+    ).rejects.toThrow('Unknown branch "missing"');
+    expect(await readFile(runPath, "utf8")).toBe(before);
+  });
+
   it("selects a branch through the CLI", async () => {
     const root = await createBranchFixture();
     const first = await startBranchWorkflow(root);

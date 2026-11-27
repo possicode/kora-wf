@@ -15,7 +15,7 @@ import { discardNodeDirectory } from "../state/directory.js";
 import { isRunFinished, nodeState } from "../state/schema.js";
 import { resetNode } from "../state/transitions.js";
 import { dispatchNode, recordNodeReport, settleRun } from "./dispatch.js";
-import { assertReportFitsNode, nodeAwaitingReport } from "./reports.js";
+import { nodeAwaitingReport } from "./reports.js";
 import { failureResult, finalResult, waitingResult } from "./results.js";
 import { createRun, loadRun } from "./run.js";
 import {
@@ -89,8 +89,6 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
   if (isRunFinished(run.state)) return finalResult(run.state);
 
   const node = nodeAwaitingReport(run, input);
-  assertReportFitsNode(node, input.report);
-
   const outcome = await recordNodeReport(run, node, input.report);
   switch (outcome.nodeStatus) {
     case NodeStatus.WAITING:
