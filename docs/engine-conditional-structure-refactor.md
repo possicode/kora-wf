@@ -4,6 +4,11 @@
 > 返回的 JSON、`run.json` 结构、错误文案、状态迁移均保持不变。
 >
 > 基线（改造前）：`npm run typecheck` 通过，`vitest` 67 个用例全部通过。
+>
+> **状态：已实施。** 文中的文件名与行号对应改造前的基线，之后模块已重命名，以当前代码为准：
+> `main.ts` → `cli.ts`、`core/index.ts` → `core/commands.ts`、`core/reports.ts` → `core/report-guards.ts`、
+> `workflow/definition.ts` → `workflow/loader.ts`；动作 `report_success` / `report_failure` 已改名为
+> `run_succeeded` / `run_failed`；测试已从单文件拆为 `engine/tests/` 下按主题分文件。
 
 ## 1. 背景与问题
 

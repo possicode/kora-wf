@@ -15,8 +15,8 @@ import {
 } from "./protocol.js";
 
 /**
- * CLI 边界：把命令行字符串解析成 protocol.ts 中的类型化输入，调用引擎，再把结果打印成 JSON。
- * 引擎内部不再接触任何原始字符串参数。
+ * CLI 边界：把命令行字符串解析成 protocol.ts 中的输入，调用引擎，再把结果打印成 JSON。
+ * `--param` 的值保持原字符串，由 workflow/params.ts 按参数声明的类型解析。
  */
 export async function main(args: string[], env: EngineEnv): Promise<number> {
   const run = async (command: Promise<EngineResult>): Promise<void> => {

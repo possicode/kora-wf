@@ -4,7 +4,7 @@ import type {
   EngineEnv,
   NodeContext,
   NodeReport,
-  ReportFailure,
+  RunFailed,
   RunFinished,
 } from "../protocol.js";
 import { scanOutputs } from "../state/artifacts.js";
@@ -37,7 +37,7 @@ export interface DispatchOptions {
 
 /**
  * 把节点交给 agent：组装 context、准备节点目录、节点进入 running、revision +1 并落盘。
- * 输入解析失败时节点直接记为 failed 并返回 report_failure，不抛异常。
+ * 输入解析失败时节点直接记为 failed 并返回 run_failed，不抛异常。
  */
 export async function dispatchNode(
   env: EngineEnv,
@@ -152,7 +152,7 @@ async function failDispatch(
   run: Run,
   node: WorkflowNode,
   error: string,
-): Promise<ReportFailure> {
+): Promise<RunFailed> {
   await commitNodeFailure(run, node, error, {});
   return failureResult(run, node, error);
 }

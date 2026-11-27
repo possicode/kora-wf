@@ -55,7 +55,7 @@ node "<skill-dir>/scripts/run.mjs" advance <run-id> \
   `context_path`、`output_directory`。
 - 收到 `execute_node` 必须本轮执行并 `advance`；`advance` 再返回 `execute_node` 就继续执行，
   禁止中途结束。
-- 只有 `request_input`、`report_success`、`report_failure` 或命令错误才能结束本轮。
+- 只有 `request_input`、`run_succeeded`、`run_failed` 或命令错误才能结束本轮。
   任何工具调用的完成信号都不是停止条件。
 - `--node`、`--revision` 必须原样使用最近一次 `execute_node` / `request_input` 返回的值。
 
@@ -87,11 +87,11 @@ node "<skill-dir>/scripts/run.mjs" advance <run-id> \
 展示 `question`，结束本轮等用户回答。已有产物保留在 `output_directory`。禁止代替用户回答或
 提前声称完成。拿到回答后直接重做该节点并 `advance`，不要再调 `continue`。
 
-### `report_success`
+### `run_succeeded`
 
 总结并列出 `outputs`，key 形如 `<节点>.<产物名>`。
 
-### `report_failure`
+### `run_failed`
 
 节点失败。报告 `node_id`（若有）和 `error`，结束本轮。禁止自动重试、`retry` 或切换工作流，
 重试只能由用户发起。

@@ -109,8 +109,8 @@ export enum EngineAction {
   CHOOSE_WORKFLOW = "choose_workflow",
   EXECUTE_NODE = "execute_node",
   REQUEST_INPUT = "request_input",
-  REPORT_SUCCESS = "report_success",
-  REPORT_FAILURE = "report_failure",
+  RUN_SUCCEEDED = "run_succeeded",
+  RUN_FAILED = "run_failed",
 }
 
 /** 列出可用工作流，供 agent 让用户挑选。 */
@@ -134,8 +134,8 @@ export interface RequestInput extends NodeHandoff {
 export type RunOutputs = Record<string, ArtifactState>;
 
 /** run 成功结束，汇总全部产物。 */
-export interface ReportSuccess {
-  action: EngineAction.REPORT_SUCCESS;
+export interface RunSucceeded {
+  action: EngineAction.RUN_SUCCEEDED;
   run_id: string;
   outputs: RunOutputs;
 }
@@ -143,10 +143,10 @@ export interface ReportSuccess {
 /**
  * run 失败结束，带上出错节点和错误信息。
  *
- * report_failure 是 run 状态机的一个终态输出，不是错误处理通道；异常表示这次调用没有产生
+ * run_failed 是 run 状态机的一个终态输出，不是错误处理通道；异常表示这次调用没有产生
  * 合法的状态迁移。唯一的判断标准：这个失败是不是 run 自己的状态——进程此刻退出后，continue
- * 能否仅凭 run.json 再次得出同样的 report_failure（finalResult 正是只靠 RunState 重建它）。
- * 能，才落库 failed 并返回 report_failure；不能，就抛异常、不碰状态。
+ * 能否仅凭 run.json 再次得出同样的 run_failed（finalResult 正是只靠 RunState 重建它）。
+ * 能，才落库 failed 并返回 run_failed；不能，就抛异常、不碰状态。
  *
  * 新增失败路径时按顺序三问，命中即停：
  * 1. 这次调用本身无效或过期？（--status 非法、--node / --revision 缺失或过期、分支与节点不匹配、
@@ -156,14 +156,14 @@ export interface ReportSuccess {
  *    assertRecordedArtifacts 发现产物被删、nextNodeAfter 等不变量错误、IO 错误）→ 抛异常，不写状态。
  *    没有命令能恢复，需要人介入；写 failed 要么写不进去，要么把引擎 bug 伪装成一次正常失败。
  * 3. 都不是，是 run 自己走不下去了。（agent 上报 failed；上报 completed 但声明产物缺失；
- *    派发时 inputs 解析失败）→ 节点与 run 落库 failed，返回 report_failure。
+ *    派发时 inputs 解析失败）→ 节点与 run 落库 failed，返回 run_failed。
  *    这是执行路径的合法结果，状态可信，retry 或新开 run 是合理的下一步。
  *
  * 分类看情境不看函数：loadWorkflow 在 startRun 里失败属于第 1 类，在 loadRun 里属于第 2 类。
  * 第 1、2 类对 agent 同样是 { error } + 非零退出码，不必再细分类型。
  */
-export interface ReportFailure {
-  action: EngineAction.REPORT_FAILURE;
+export interface RunFailed {
+  action: EngineAction.RUN_FAILED;
   run_id: string;
   node_id?: string;
   error: string;
@@ -171,13 +171,13 @@ export interface ReportFailure {
 }
 
 /** run 已到终态。 */
-export type RunFinished = ReportSuccess | ReportFailure;
+export type RunFinished = RunSucceeded | RunFailed;
 
 /** continue / advance 之后 run 可能处于的下一步。 */
 export type RunProgress = ExecuteNode | RequestInput | RunFinished;
 
 /** 派发节点的结果：正常交接给 agent，或派发前失败（如输入引用无法解析）。 */
-export type DispatchResult = ExecuteNode | ReportFailure;
+export type DispatchResult = ExecuteNode | RunFailed;
 
 /** 任一命令的返回值，agent 根据 action 决定下一步操作。 */
 export type EngineResult = ChooseWorkflow | RunProgress;
