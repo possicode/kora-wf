@@ -11,20 +11,13 @@ import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
 import { type ArtifactOutputs, nodeState } from "../state/schema.js";
-import {
-  commitNodeChanges,
-  commitRunTransition,
-  markNodeCompleted,
-  markNodeFailed,
-  markNodeRunning,
-  markNodeWaiting,
-} from "../state/transitions.js";
+import { type NodeChange, applyTransition, commitTransition } from "../state/transitions.js";
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
 import { requireBranch } from "./reports.js";
 import type { Run } from "./run.js";
-import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
+import { assertWorkflowSettled, unselectedBranchSkips } from "./scheduling.js";
 
 /**
  * 节点生命周期中会写状态的三个动作：
@@ -62,11 +55,9 @@ export async function dispatchNode(
   const context = nodeContext(env, run, node, resolution.inputs);
   await prepareNodeDirectory(run.dir, node.id, context, { reset: !keepOutputs });
 
-  markNodeRunning(run.state, node.id, { keepOutputs });
-  await commitRunTransition(run, {
-    status: RunStatus.RUNNING,
-    currentNodeId: node.id,
-    bumpRevision: true,
+  await commitTransition(run, {
+    nodes: [{ id: node.id, status: NodeStatus.RUNNING, keepOutputs }],
+    run: { status: RunStatus.RUNNING, currentNodeId: node.id, bumpRevision: true },
   });
   return executeResult(run, node);
 }
@@ -97,11 +88,11 @@ export async function recordNodeReport(
 
   switch (report.status) {
     case NodeStatus.WAITING:
-      markNodeWaiting(run.state, node.id, report.question, scan.outputs);
-      await commitRunTransition(run, {
-        status: RunStatus.WAITING,
-        currentNodeId: node.id,
-        bumpRevision: true,
+      await commitTransition(run, {
+        nodes: [
+          { id: node.id, status: NodeStatus.WAITING, question: report.question, outputs: scan.outputs },
+        ],
+        run: { status: RunStatus.WAITING, currentNodeId: node.id, bumpRevision: true },
       });
       return { nodeStatus: NodeStatus.WAITING };
 
@@ -114,25 +105,31 @@ export async function recordNodeReport(
       if (scan.issues.length > 0) {
         return failNode(run, node, scan.issues.join("; "), scan.outputs);
       }
-      markNodeCompleted(run.state, node.id, scan.outputs, branch);
-      if (node.branch) skipUnselectedBranches(run.workflow, run.state, node);
+      const completed: NodeChange = {
+        id: node.id,
+        status: NodeStatus.COMPLETED,
+        outputs: scan.outputs,
+        ...(branch ? { branch } : {}),
+      };
+      const skips = node.branch
+        ? unselectedBranchSkips(run.workflow, applyTransition(run.state, { nodes: [completed] }), node)
+        : [];
       // 先落盘节点结果，避免进程在此中断后重做整个节点；run 级交接由随后的
       // dispatchNode 覆盖 current_node_id 完成，这里不置空。
-      await commitNodeChanges(run);
+      await commitTransition(run, { nodes: [completed, ...skips] });
       return { nodeStatus: NodeStatus.COMPLETED };
     }
   }
 }
 
-/** 节点与 run 一起记为 failed 并落盘。 */
+/** 节点上报失败：节点与 run 一起记为 failed 并落盘。 */
 async function failNode(
   run: Run,
   node: WorkflowNode,
   error: string,
   outputs: ArtifactOutputs,
 ): Promise<NodeOutcome> {
-  markNodeFailed(run.state, node.id, error, outputs);
-  await commitRunTransition(run, { status: RunStatus.FAILED });
+  await commitNodeFailure(run, node, error, outputs);
   return { nodeStatus: NodeStatus.FAILED, error };
 }
 
@@ -143,8 +140,11 @@ export async function settleRun(run: Run): Promise<RunFinished> {
   const hasFailed = workflow.nodes.some(
     (node) => nodeState(state, node.id).status === NodeStatus.FAILED,
   );
-  await commitRunTransition(run, { status: hasFailed ? RunStatus.FAILED : RunStatus.COMPLETED });
-  return finalResult(state);
+  await commitTransition(run, {
+    run: { status: hasFailed ? RunStatus.FAILED : RunStatus.COMPLETED },
+  });
+  // 提交后 run.state 已被替换，必须读取最新值。
+  return finalResult(run.state);
 }
 
 /** 派发前失败（如输入引用无法解析）：节点与 run 都记为 failed，不进入 running。 */
@@ -153,9 +153,21 @@ async function failDispatch(
   node: WorkflowNode,
   error: string,
 ): Promise<ReportFailure> {
-  markNodeFailed(run.state, node.id, error, {});
-  await commitRunTransition(run, { status: RunStatus.FAILED });
+  await commitNodeFailure(run, node, error, {});
   return failureResult(run, node, error);
+}
+
+/** 节点与 run 一起记为 failed；run 进入终态，不再有当前节点。 */
+async function commitNodeFailure(
+  run: Run,
+  node: WorkflowNode,
+  error: string,
+  outputs: ArtifactOutputs,
+): Promise<void> {
+  await commitTransition(run, {
+    nodes: [{ id: node.id, status: NodeStatus.FAILED, error, outputs }],
+    run: { status: RunStatus.FAILED },
+  });
 }
 
 /** 组装写入 context.yaml 的内容；输出目录位置由 state/layout 决定。 */

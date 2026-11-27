@@ -1,6 +1,6 @@
 import { NodeStatus, isNodeUnfinished } from "../domain.js";
 import { type RunState, nodeState } from "../state/schema.js";
-import { markNodeSkipped } from "../state/transitions.js";
+import { type NodeChange, applyTransition } from "../state/transitions.js";
 import {
   type IncomingEdge,
   incomingEdges,
@@ -11,7 +11,7 @@ import type { Workflow, WorkflowNode } from "../workflow/schema.js";
 
 /**
  * 调度：根据控制图和节点状态决定「下一个执行谁」。
- * 这里只读状态，唯一的写操作是分支完成后的 skip 级联。
+ * 这里只读状态，不写状态；分支完成后的 skip 级联只返回变更，由调用方提交。
  */
 
 enum EdgeStatus {
@@ -71,16 +71,18 @@ export function nextNodeAfter(
 }
 
 /**
- * 分支完成后，只从未选中的分支入口开始做 skip 级联。
+ * 分支完成后，计算未选中分支上需要跳过的节点；只计算，不修改 `state`。
+ * `state` 必须已经包含该分支节点的完成结果（含选中的分支键）。
  *
- * 一个节点只有在其全部入边都已确定为 dead 时才跳过；因此两条未选分支汇合时，
- * 较晚变成 dead 的那条路径会再次触发该汇合节点的判定。局部队列不需要扫描整张图。
+ * 只从未选中的分支入口开始做 skip 级联。一个节点只有在其全部入边都已确定为 dead 时
+ * 才跳过；因此两条未选分支汇合时，较晚变成 dead 的那条路径会再次触发该汇合节点的判定。
+ * 局部队列不需要扫描整张图。
  */
-export function skipUnselectedBranches(
+export function unselectedBranchSkips(
   workflow: Workflow,
   state: RunState,
   branchNode: WorkflowNode,
-): void {
+): NodeChange[] {
   if (!branchNode.branch) {
     throw new Error(`Node "${branchNode.id}" is not a branch node`);
   }
@@ -90,17 +92,23 @@ export function skipUnselectedBranches(
     .filter((edge) => edge.branchKey !== selected)
     .map((edge) => nodeById(workflow, edge.target));
 
+  // 级联判定依赖前面已经跳过的节点，因此在局部推演状态上逐个应用。
+  let working = state;
+  const skips: NodeChange[] = [];
   for (let index = 0; index < skipQueue.length; index += 1) {
     const node = skipQueue[index];
     if (!node) continue;
-    if (nodeState(state, node.id).status !== NodeStatus.PENDING) continue;
-    if (nodeReadiness(workflow, state, node) !== NodeReadiness.SKIP) continue;
+    if (nodeState(working, node.id).status !== NodeStatus.PENDING) continue;
+    if (nodeReadiness(workflow, working, node) !== NodeReadiness.SKIP) continue;
 
-    markNodeSkipped(state, node.id);
+    const skip: NodeChange = { id: node.id, status: NodeStatus.SKIPPED };
+    skips.push(skip);
+    working = applyTransition(working, { nodes: [skip] });
     for (const edge of successorEdges(node)) {
       skipQueue.push(nodeById(workflow, edge.target));
     }
   }
+  return skips;
 }
 
 /** 无节点可继续时，确认没有遗留的 pending / running / waiting 节点。 */

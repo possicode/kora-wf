@@ -10,20 +10,38 @@ import { type StoredRun, writeRun } from "./store.js";
 /**
  * run.json 的唯一写入口。
  *
- * - 节点级迁移（markNode*）只改内存，每次整体替换节点状态对象，
- *   因此每种状态携带哪些字段在函数里一眼可见，也不会遗留上一个状态的字段；
- * - 落盘只有两种方式：
- *   - commitRunTransition：同时改 run 级字段（status / current_node_id / revision）；
- *   - commitNodeChanges：run 级字段不变，只把节点级修改写入。
+ * - 一次迁移用数据描述（{@link Transition}）：若干节点变更 + 可选的 run 级变更；
+ * - {@link applyTransition} 是纯函数，返回新状态、不修改入参，可用于预演（例如先算出
+ *   分支完成后的状态，再据此决定哪些节点要跳过）；
+ * - {@link commitTransition} 是唯一的落盘方式：先算出新状态并写盘，成功后才替换
+ *   `run.state`，因此不会出现「内存已改、磁盘未写」的半成品状态，也不存在只改不写的调用。
+ *
+ * 节点每次迁移都整体替换节点状态对象，因此每种状态携带哪些字段在这里一眼可见，
+ * 也不会遗留上一个状态的字段。
  */
 
-// ─── 落盘 ───────────────────────────────────────────────────────────────────
+/** 单个节点的状态变更。 */
+export type NodeChange =
+  /** 开始（或重新开始）一次执行：attempt +1，记录开始时间。 */
+  | { id: string; status: NodeStatus.RUNNING; keepOutputs: boolean }
+  /** 暂停等待用户回答；保留已经产出的部分产物。 */
+  | { id: string; status: NodeStatus.WAITING; question: string; outputs: ArtifactOutputs }
+  /** 失败；保留已经产出的部分产物供排查。 */
+  | { id: string; status: NodeStatus.FAILED; error: string; outputs: ArtifactOutputs }
+  /** 完成；分支节点同时记录选中的分支键。 */
+  | { id: string; status: NodeStatus.COMPLETED; outputs: ArtifactOutputs; branch?: string }
+  /** 位于未选中的分支上，不会执行。 */
+  | { id: string; status: NodeStatus.SKIPPED }
+  /** 重试时恢复为未执行；attempt 作为累计执行次数保留。 */
+  | { id: string; status: NodeStatus.PENDING };
 
-export interface RunTransition {
+/** run 级变更。 */
+export interface RunChange {
   status: RunState["status"];
   /**
    * 交接目标：下一个节点，或仍在进行中的同一个节点。
    * 缺省表示没有节点在跑（只有终态会这样写）。
+   * 节点之间交接时直接覆盖，不存在「先置空、再赋值」的中间态。
    */
   currentNodeId?: string;
   /** 是否产生了对外的新动作（execute_node / request_input）；是则递增 revision。 */
@@ -31,97 +49,79 @@ export interface RunTransition {
 }
 
 /**
- * 应用 run 级迁移并落盘：
- * - 节点之间交接时直接覆盖 `current_node_id`，不存在「先置空、再赋值」的中间态；
- * - 只有终止（completed / failed）才把它写成「没有节点」。
+ * 一次原子迁移。节点变更按顺序应用；省略 `run` 表示 run 级字段不变
+ * （例如节点完成、但下一个节点尚未交接）。
  */
-export async function commitRunTransition(
-  run: StoredRun,
-  transition: RunTransition,
-): Promise<void> {
-  const { state } = run;
-  state.status = transition.status;
-  if (transition.currentNodeId === undefined) {
-    delete state.current_node_id;
-  } else {
-    state.current_node_id = transition.currentNodeId;
+export interface Transition {
+  nodes?: readonly NodeChange[];
+  run?: RunChange;
+}
+
+/** 应用迁移并落盘；写盘成功后才替换 `run.state`。 */
+export async function commitTransition(run: StoredRun, transition: Transition): Promise<void> {
+  const state = applyTransition(run.state, transition);
+  await writeRun({ ...run, state });
+  run.state = state;
+}
+
+/** 纯函数：返回应用迁移后的新状态，不修改 `state`。 */
+export function applyTransition(state: RunState, transition: Transition): RunState {
+  const nodes = { ...state.nodes };
+  const draft: RunState = { ...state, nodes };
+  for (const change of transition.nodes ?? []) {
+    nodes[change.id] = nextNodeState(draft, change);
   }
-  if (transition.bumpRevision) state.revision += 1;
-  await writeRun(run);
+  return transition.run ? withRunChange(draft, transition.run) : draft;
 }
 
-/** 只落盘节点级修改（例如节点完成、但下一个节点尚未交接）。 */
-export async function commitNodeChanges(run: StoredRun): Promise<void> {
-  await writeRun(run);
-}
-
-// ─── 节点级 ─────────────────────────────────────────────────────────────────
-
-/** 开始（或重新开始）一次执行：attempt +1，记录开始时间。 */
-export function markNodeRunning(
-  state: RunState,
-  nodeId: string,
-  options: { keepOutputs: boolean },
-): void {
-  const previous = nodeState(state, nodeId);
-  state.nodes[nodeId] = {
-    status: NodeStatus.RUNNING,
-    attempt: previous.attempt + 1,
-    started_at: now(),
-    outputs: options.keepOutputs ? previous.outputs : {},
+function withRunChange(state: RunState, change: RunChange): RunState {
+  const { current_node_id: _previous, ...rest } = state;
+  return {
+    ...rest,
+    status: change.status,
+    revision: change.bumpRevision ? state.revision + 1 : state.revision,
+    ...(change.currentNodeId !== undefined ? { current_node_id: change.currentNodeId } : {}),
   };
 }
 
-/** 节点暂停等待用户回答；保留已经产出的部分产物。 */
-export function markNodeWaiting(
-  state: RunState,
-  nodeId: string,
-  question: string,
-  outputs: ArtifactOutputs,
-): void {
-  state.nodes[nodeId] = { ...sameAttempt(state, nodeId), status: NodeStatus.WAITING, outputs, question };
-}
-
-/** 节点失败；保留已经产出的部分产物供排查。 */
-export function markNodeFailed(
-  state: RunState,
-  nodeId: string,
-  error: string,
-  outputs: ArtifactOutputs,
-): void {
-  state.nodes[nodeId] = {
-    ...sameAttempt(state, nodeId),
-    status: NodeStatus.FAILED,
-    finished_at: now(),
-    outputs,
-    error,
-  };
-}
-
-/** 节点完成；分支节点同时记录选中的分支键。 */
-export function markNodeCompleted(
-  state: RunState,
-  nodeId: string,
-  outputs: ArtifactOutputs,
-  branch: string | undefined,
-): void {
-  state.nodes[nodeId] = {
-    ...sameAttempt(state, nodeId),
-    status: NodeStatus.COMPLETED,
-    finished_at: now(),
-    outputs,
-    ...(branch ? { branch } : {}),
-  };
-}
-
-/** 节点位于未选中的分支上，不会执行。 */
-export function markNodeSkipped(state: RunState, nodeId: string): void {
-  state.nodes[nodeId] = { status: NodeStatus.SKIPPED, attempt: nodeState(state, nodeId).attempt, outputs: {} };
-}
-
-/** 重试时把节点恢复为未执行；attempt 作为累计执行次数保留。 */
-export function resetNode(state: RunState, nodeId: string): void {
-  state.nodes[nodeId] = { status: NodeStatus.PENDING, attempt: nodeState(state, nodeId).attempt, outputs: {} };
+function nextNodeState(state: RunState, change: NodeChange): NodeRunState {
+  switch (change.status) {
+    case NodeStatus.RUNNING: {
+      const previous = nodeState(state, change.id);
+      return {
+        status: NodeStatus.RUNNING,
+        attempt: previous.attempt + 1,
+        started_at: now(),
+        outputs: change.keepOutputs ? previous.outputs : {},
+      };
+    }
+    case NodeStatus.WAITING:
+      return {
+        ...sameAttempt(state, change.id),
+        status: NodeStatus.WAITING,
+        outputs: change.outputs,
+        question: change.question,
+      };
+    case NodeStatus.FAILED:
+      return {
+        ...sameAttempt(state, change.id),
+        status: NodeStatus.FAILED,
+        finished_at: now(),
+        outputs: change.outputs,
+        error: change.error,
+      };
+    case NodeStatus.COMPLETED:
+      return {
+        ...sameAttempt(state, change.id),
+        status: NodeStatus.COMPLETED,
+        finished_at: now(),
+        outputs: change.outputs,
+        ...(change.branch ? { branch: change.branch } : {}),
+      };
+    case NodeStatus.SKIPPED:
+    case NodeStatus.PENDING:
+      return { status: change.status, attempt: nodeState(state, change.id).attempt, outputs: {} };
+  }
 }
 
 /** 同一次执行内的状态变化（running → waiting / failed / completed）沿用 attempt 与开始时间。 */

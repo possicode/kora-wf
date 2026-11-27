@@ -13,7 +13,7 @@ import {
 import { assertRecordedArtifacts } from "../state/artifacts.js";
 import { discardNodeDirectory } from "../state/directory.js";
 import { isRunFinished, nodeState } from "../state/schema.js";
-import { resetNode } from "../state/transitions.js";
+import { commitTransition } from "../state/transitions.js";
 import { dispatchNode, recordNodeReport, settleRun } from "./dispatch.js";
 import { nodeAwaitingReport } from "./reports.js";
 import { failureResult, finalResult, waitingResult } from "./results.js";
@@ -147,8 +147,11 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<Dispa
   await assertRecordedArtifacts(run.state, new Set(regenerated.map((candidate) => candidate.id)));
 
   // 目标节点也要先重置：派发时解析输入不能读到它自己即将被删除的旧产物。
+  // 先落盘重置再删目录，保证 run.json 不会指向已被删除的产物。
+  await commitTransition(run, {
+    nodes: regenerated.map((candidate) => ({ id: candidate.id, status: NodeStatus.PENDING })),
+  });
   for (const candidate of regenerated) {
-    resetNode(run.state, candidate.id);
     await discardNodeDirectory(run.dir, candidate.id);
   }
   return dispatchNode(env, run, node, { outputs: "reset" });
