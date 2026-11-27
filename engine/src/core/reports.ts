@@ -1,9 +1,9 @@
 import { NodeStatus } from "../domain.js";
 import type { AdvanceInput, NodeReport } from "../protocol.js";
 import { nodeState } from "../state/schema.js";
-import type { Run } from "../state/store.js";
 import { nodeById } from "../workflow/graph.js";
 import type { WorkflowNode } from "../workflow/schema.js";
+import type { Run } from "./run.js";
 
 /**
  * advance 的入口校验：找到正在等结果的节点，并确认这份回执针对的正是它。

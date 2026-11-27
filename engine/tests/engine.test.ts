@@ -10,13 +10,8 @@ import {
   retryRun,
   startRun,
 } from "../src/core/index.js";
-import { main } from "../src/main.js";
-import {
-  EngineAction,
-  type EngineEnv,
-  nodeReportStatuses,
-  parseNodeReport,
-} from "../src/protocol.js";
+import { main, parseNodeReport } from "../src/main.js";
+import { EngineAction, type EngineEnv, nodeReportStatuses } from "../src/protocol.js";
 import { artifactStateSchema, type RunState } from "../src/state/schema.js";
 import { resolveInputs } from "../src/workflow/inputs.js";
 

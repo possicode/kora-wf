@@ -13,11 +13,11 @@ import {
 import { assertRecordedArtifacts } from "../state/artifacts.js";
 import { discardNodeDirectory } from "../state/directory.js";
 import { isRunFinished, nodeState } from "../state/schema.js";
-import { createRun, loadRun } from "../state/store.js";
 import { resetNode } from "../state/transitions.js";
 import { dispatchNode, recordNodeReport, settleRun } from "./dispatch.js";
 import { assertReportFitsNode, nodeAwaitingReport } from "./reports.js";
 import { failureResult, finalResult, waitingResult } from "./results.js";
+import { createRun, loadRun } from "./run.js";
 import {
   assertNodeCanRetry,
   entryNode,

@@ -5,7 +5,7 @@ import {
   type RunState,
   nodeState,
 } from "./schema.js";
-import { type Run, saveRun } from "./store.js";
+import { type StoredRun, writeRun } from "./store.js";
 
 /**
  * run.json 的唯一写入口。
@@ -35,7 +35,10 @@ export interface RunTransition {
  * - 节点之间交接时直接覆盖 `current_node_id`，不存在「先置空、再赋值」的中间态；
  * - 只有终止（completed / failed）才把它写成「没有节点」。
  */
-export async function commitRunTransition(run: Run, transition: RunTransition): Promise<void> {
+export async function commitRunTransition(
+  run: StoredRun,
+  transition: RunTransition,
+): Promise<void> {
   const { state } = run;
   state.status = transition.status;
   if (transition.currentNodeId === undefined) {
@@ -44,12 +47,12 @@ export async function commitRunTransition(run: Run, transition: RunTransition): 
     state.current_node_id = transition.currentNodeId;
   }
   if (transition.bumpRevision) state.revision += 1;
-  await saveRun(run);
+  await writeRun(run);
 }
 
 /** 只落盘节点级修改（例如节点完成、但下一个节点尚未交接）。 */
-export async function commitNodeChanges(run: Run): Promise<void> {
-  await saveRun(run);
+export async function commitNodeChanges(run: StoredRun): Promise<void> {
+  await writeRun(run);
 }
 
 // ─── 节点级 ─────────────────────────────────────────────────────────────────

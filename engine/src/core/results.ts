@@ -10,8 +10,8 @@ import {
 } from "../protocol.js";
 import { nodePaths } from "../state/layout.js";
 import { type RunState, nodeState } from "../state/schema.js";
-import type { Run } from "../state/store.js";
 import type { WorkflowNode } from "../workflow/schema.js";
+import type { Run } from "./run.js";
 
 /**
  * 把 run 状态翻译成对外返回值。这里只读状态，不做任何迁移。

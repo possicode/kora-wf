@@ -11,7 +11,6 @@ import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
 import { nodeState } from "../state/schema.js";
-import type { Run } from "../state/store.js";
 import {
   commitNodeChanges,
   commitRunTransition,
@@ -23,6 +22,7 @@ import {
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
+import type { Run } from "./run.js";
 import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
 
 /**

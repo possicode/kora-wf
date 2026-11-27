@@ -6,13 +6,13 @@ import {
   retryRun,
   startRun,
 } from "./core/index.js";
+import { type JsonObject, NodeStatus } from "./domain.js";
 import {
   type EngineEnv,
   type EngineResult,
+  type NodeReport,
   nodeReportStatuses,
-  parseNodeReport,
 } from "./protocol.js";
-import type { JsonObject } from "./domain.js";
 
 /**
  * CLI 边界：把命令行字符串解析成 protocol.ts 中的类型化输入，调用引擎，再把结果打印成 JSON。
@@ -144,4 +144,52 @@ function parseRevision(value: string): number {
     throw new Error(`Invalid revision "${value}"; use a non-negative integer`);
   }
   return revision;
+}
+
+/** CLI 收到的原始上报字段，尚未校验。 */
+export interface RawNodeReport {
+  status?: string | undefined;
+  branch?: string | undefined;
+  question?: string | undefined;
+  error?: string | undefined;
+}
+
+/**
+ * 把原始字段解析成 NodeReport，只做与工作流无关的校验；
+ * 分支键是否属于当前节点由引擎在拿到节点定义后再校验。
+ */
+export function parseNodeReport(raw: RawNodeReport): NodeReport {
+  const { status } = raw;
+  if (!isReportStatus(status)) {
+    throw new Error(
+      `Invalid report status "${status ?? ""}"; use one of ${nodeReportStatuses.join(", ")}`,
+    );
+  }
+
+  if (status === NodeStatus.COMPLETED) {
+    const branch = raw.branch?.trim();
+    return branch ? { status, branch } : { status };
+  }
+
+  if (raw.branch !== undefined) {
+    throw new Error(
+      `Only "${NodeStatus.COMPLETED}" reports may select a branch; cannot report a branch with status "${status}"`,
+    );
+  }
+
+  if (status === NodeStatus.WAITING) {
+    const question = raw.question?.trim() ?? "";
+    if (question === "")
+      throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
+    return { status, question };
+  }
+
+  const error = raw.error ?? "";
+  if (error.trim() === "")
+    throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
+  return { status, error };
+}
+
+function isReportStatus(value: string | undefined): value is NodeReport["status"] {
+  return (nodeReportStatuses as readonly (string | undefined)[]).includes(value);
 }

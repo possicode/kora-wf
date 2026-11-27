@@ -71,58 +71,6 @@ export type NodeReport =
   | { status: NodeStatus.WAITING; question: string }
   | { status: NodeStatus.FAILED; error: string };
 
-/** CLI 收到的原始上报字段，尚未校验。 */
-export interface RawNodeReport {
-  status?: string | undefined;
-  branch?: string | undefined;
-  question?: string | undefined;
-  error?: string | undefined;
-}
-
-/**
- * 把原始字段解析成 NodeReport，只做与工作流无关的校验；
- * 分支键是否属于当前节点由引擎在拿到节点定义后再校验。
- */
-export function parseNodeReport(raw: RawNodeReport): NodeReport {
-  const { status } = raw;
-  if (!isReportStatus(status)) {
-    throw new Error(
-      `Invalid report status "${status ?? ""}"; use one of ${nodeReportStatuses.join(", ")}`,
-    );
-  }
-
-  if (status === NodeStatus.COMPLETED) {
-    const branch = raw.branch?.trim();
-    return branch ? { status, branch } : { status };
-  }
-
-  if (raw.branch !== undefined) {
-    throw new Error(
-      `Only "${NodeStatus.COMPLETED}" reports may select a branch; cannot report a branch with status "${status}"`,
-    );
-  }
-
-  if (status === NodeStatus.WAITING) {
-    const question = raw.question?.trim() ?? "";
-    if (question === "")
-      throw new Error(`Cannot report "${NodeStatus.WAITING}" without a question`);
-    return { status, question };
-  }
-
-  const error = raw.error ?? "";
-  if (error.trim() === "")
-    throw new Error(`Cannot report "${NodeStatus.FAILED}" without an error`);
-  return { status, error };
-}
-
-function isReportStatus(
-  value: string | undefined,
-): value is NodeReport["status"] {
-  return (nodeReportStatuses as readonly (string | undefined)[]).includes(
-    value,
-  );
-}
-
 // ─── 节点上下文（context.yaml） ─────────────────────────────────────────────
 
 /** 写入 context.yaml 的节点执行上下文，是 Engine 与节点技能之间的输入协议。 */
