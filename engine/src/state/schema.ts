@@ -1,11 +1,10 @@
 import path from "node:path";
 import { z } from "zod";
-import { ArtifactType, NodeStatus } from "../protocol.js";
-import { jsonObjectSchema } from "../workflow/values.js";
+import { ArtifactType, NodeStatus, RunStatus, jsonObjectSchema } from "../domain.js";
 
 /**
  * run.json 的结构定义：一次 run 的全部持久化状态。
- * 只有 `run/transitions.ts` 会修改这些字段，其他模块只读。
+ * 只有 `state/transitions.ts` 会修改这些字段，其他模块只读。
  */
 
 /** run.json 中已收集产物的绝对路径和类型，用于断点续跑和下游输入解析。 */
@@ -13,14 +12,6 @@ export const artifactStateSchema = z.object({
   path: z.string().refine((value) => path.isAbsolute(value), "Artifact path must be absolute"),
   type: z.enum(ArtifactType),
 });
-
-/** run 级状态；COMPLETED / FAILED 为终态。 */
-export enum RunStatus {
-  RUNNING = "running",
-  WAITING = "waiting",
-  COMPLETED = "completed",
-  FAILED = "failed",
-}
 
 /** run.json 中单个节点的持久化状态，包括执行轮次、时间、产物、等待问题和错误。 */
 export const nodeRunStateSchema = z.object({
@@ -50,7 +41,7 @@ export const runStateSchema = z.object({
 export type ArtifactState = z.infer<typeof artifactStateSchema>;
 /** run.json 中单个节点的运行状态。 */
 export type NodeRunState = z.infer<typeof nodeRunStateSchema>;
-/** 节点产物映射：键名由工作流定义，值为已记录的产物。 */
+/** 节点产物映射：键名为工作流声明的产物名，值为已记录的产物。 */
 export type ArtifactOutputs = NodeRunState["outputs"];
 /** run.json 中整条工作流运行实例的状态。 */
 export type RunState = z.infer<typeof runStateSchema>;
@@ -58,13 +49,6 @@ export type RunState = z.infer<typeof runStateSchema>;
 /** run 是否已到终态（completed / failed）。 */
 export function isRunFinished(state: RunState): boolean {
   return state.status === RunStatus.COMPLETED || state.status === RunStatus.FAILED;
-}
-
-/** 节点是否还没有定论（pending / running / waiting）。 */
-export function isNodeUnfinished(status: NodeStatus): boolean {
-  return (
-    status === NodeStatus.PENDING || status === NodeStatus.RUNNING || status === NodeStatus.WAITING
-  );
 }
 
 /** 读取单个节点的运行状态；节点不存在说明 run.json 与工作流不一致。 */

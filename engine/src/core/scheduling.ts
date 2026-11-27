@@ -1,9 +1,5 @@
-import { NodeStatus } from "../protocol.js";
-import {
-  type RunState,
-  isNodeUnfinished,
-  nodeState,
-} from "../state/schema.js";
+import { NodeStatus, isNodeUnfinished } from "../domain.js";
+import { type RunState, nodeState } from "../state/schema.js";
 import { markNodeSkipped } from "../state/transitions.js";
 import {
   type IncomingEdge,

@@ -1,16 +1,16 @@
-import {
-  type DispatchResult,
-  type EngineEnv,
-  type NodeContext,
-  type NodeReport,
-  NodeStatus,
-  type ReportFailure,
-  type RunFinished,
+import { type JsonObject, NodeStatus, RunStatus } from "../domain.js";
+import type {
+  DispatchResult,
+  EngineEnv,
+  NodeContext,
+  NodeReport,
+  ReportFailure,
+  RunFinished,
 } from "../protocol.js";
 import { scanOutputs } from "../state/artifacts.js";
 import { nodePaths } from "../state/layout.js";
 import { prepareNodeDirectory } from "../state/directory.js";
-import { RunStatus, nodeState } from "../state/schema.js";
+import { nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import {
   commitNodeChanges,
@@ -22,7 +22,6 @@ import {
 } from "../state/transitions.js";
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
-import type { JsonObject } from "../workflow/values.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
 import { assertWorkflowSettled, skipUnselectedBranches } from "./scheduling.js";
 

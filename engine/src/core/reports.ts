@@ -1,4 +1,5 @@
-import { type AdvanceInput, type NodeReport, NodeStatus } from "../protocol.js";
+import { NodeStatus } from "../domain.js";
+import type { AdvanceInput, NodeReport } from "../protocol.js";
 import { nodeState } from "../state/schema.js";
 import type { Run } from "../state/store.js";
 import { nodeById } from "../workflow/graph.js";

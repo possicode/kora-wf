@@ -14,7 +14,6 @@ import { main } from "../src/main.js";
 import {
   EngineAction,
   type EngineEnv,
-  engineActions,
   nodeReportStatuses,
   parseNodeReport,
 } from "../src/protocol.js";
@@ -44,7 +43,7 @@ interface ReportInput {
 describe("workflow engine", () => {
   it("keeps node statuses to one word and engine actions to two words", () => {
     expect(nodeReportStatuses.every((status) => /^[a-z]+$/.test(status))).toBe(true);
-    expect(engineActions.every((action) => /^[a-z]+_[a-z]+$/.test(action))).toBe(true);
+    expect(Object.values(EngineAction).every((action) => /^[a-z]+_[a-z]+$/.test(action))).toBe(true);
   });
 
   it("requires stored artifact paths to be absolute", () => {

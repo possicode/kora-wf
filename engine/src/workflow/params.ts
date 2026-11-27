@@ -1,10 +1,6 @@
 import YAML from "yaml";
+import { type JsonObject, type JsonValue, jsonValueSchema } from "../domain.js";
 import type { ParamSpec, Workflow } from "./schema.js";
-import {
-  type JsonObject,
-  type JsonValue,
-  jsonValueSchema,
-} from "./values.js";
 
 export function resolveWorkflowParams(
   workflow: Workflow,

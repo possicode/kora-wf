@@ -12,7 +12,7 @@ import {
   nodeReportStatuses,
   parseNodeReport,
 } from "./protocol.js";
-import type { JsonObject } from "./workflow/values.js";
+import type { JsonObject } from "./domain.js";
 
 /**
  * CLI 边界：把命令行字符串解析成 protocol.ts 中的类型化输入，调用引擎，再把结果打印成 JSON。

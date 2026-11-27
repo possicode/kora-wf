@@ -1,10 +1,5 @@
-import { NodeStatus } from "../protocol.js";
+import { type JsonObject, type JsonValue, NodeStatus, isJsonObject } from "../domain.js";
 import { IDENTIFIER_SOURCE } from "./schema.js";
-import {
-  type JsonObject,
-  type JsonValue,
-  isJsonObject,
-} from "./values.js";
 
 /**
  * 解析模板所需的取值来源。只声明用到的字段，避免 workflow/ 反向依赖 state/；

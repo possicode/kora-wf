@@ -1,3 +1,4 @@
+import { NodeStatus } from "../domain.js";
 import {
   type AdvanceInput,
   type ChooseWorkflow,
@@ -5,7 +6,6 @@ import {
   type DispatchResult,
   EngineAction,
   type EngineEnv,
-  NodeStatus,
   type RetryInput,
   type RunProgress,
   type StartInput,
@@ -36,7 +36,7 @@ import { resolveWorkflowParams } from "../workflow/params.js";
  * 2. agent 执行完用 `advance` 上报结果；
  * 3. 引擎判定成功 / 失败 / 等待，再推进下一节点。
  *
- * 每个命令的输入输出见 `protocol.ts`；本文件只保留命令编排，执行细节位于 `runtime/` 与 `run/`。
+ * 每个命令的输入输出见 `protocol.ts`；本文件只保留命令编排，执行细节位于同目录的其他模块与 `state/`。
  */
 
 /** 列出所有可用工作流，供 agent 让用户挑选后再 start；没有工作流时返回空清单。 */

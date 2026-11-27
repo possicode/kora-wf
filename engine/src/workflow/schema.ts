@@ -1,7 +1,6 @@
-import { ArtifactType } from "../protocol.js";
 import path from "node:path";
 import { z } from "zod";
-import { jsonObjectSchema, jsonValueSchema } from "./values.js";
+import { ArtifactType, jsonObjectSchema, jsonValueSchema } from "../domain.js";
 
 /**
  * Workflow YAML 的结构定义。这是工作流作者面对的契约：

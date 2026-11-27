@@ -1,4 +1,4 @@
-import { NodeStatus } from "../protocol.js";
+import { NodeStatus } from "../domain.js";
 import {
   type ArtifactOutputs,
   type NodeRunState,

@@ -1,6 +1,6 @@
+import { type JsonObject, NodeStatus } from "./domain.js";
+import type { ArtifactState } from "./state/schema.js";
 import type { NodeOutputs, WorkflowSummary } from "./workflow/schema.js";
-import type { JsonObject } from "./workflow/values.js";
-import type { ArtifactOutputs } from "./state/schema.js";
 
 /**
  * Agent ↔ Engine 协议：每个命令收什么、回什么，全部定义在这一个文件里。
@@ -56,25 +56,7 @@ export interface AdvanceInput {
   report: NodeReport;
 }
 
-// ─── 产物 ───────────────────────────────────────────────────────────────────
-
-/** 节点产物类型，工作流 YAML 声明、context.yaml 下发、run.json 记录共用。 */
-export enum ArtifactType {
-  FILE = "file",
-  DIRECTORY = "directory",
-}
-
 // ─── 节点上报 ────────────────────────────────────────────────────────────────
-
-/** 节点生命周期状态，持久化在 run.json 中。 */
-export enum NodeStatus {
-  PENDING = "pending",
-  RUNNING = "running",
-  WAITING = "waiting",
-  COMPLETED = "completed",
-  FAILED = "failed",
-  SKIPPED = "skipped",
-}
 
 /** Agent 通过 advance 提交的节点结果状态。 */
 export const nodeReportStatuses = [
@@ -198,11 +180,14 @@ export interface RequestInput extends NodeHandoff {
   question: string;
 }
 
-/** run 成功结束，汇总全部产物（键为 "<节点id>.<产物名>"）。 */
+/** run 结束时汇总的全部产物，键为 "<节点id>.<产物名>"，值包含绝对路径和类型。 */
+export type RunOutputs = Record<string, ArtifactState>;
+
+/** run 成功结束，汇总全部产物。 */
 export interface ReportSuccess {
   action: EngineAction.REPORT_SUCCESS;
   run_id: string;
-  outputs: ArtifactOutputs;
+  outputs: RunOutputs;
 }
 
 /**
@@ -232,7 +217,7 @@ export interface ReportFailure {
   run_id: string;
   node_id?: string;
   error: string;
-  outputs: ArtifactOutputs;
+  outputs: RunOutputs;
 }
 
 /** run 已到终态。 */
@@ -246,6 +231,3 @@ export type DispatchResult = ExecuteNode | ReportFailure;
 
 /** 任一命令的返回值，agent 根据 action 决定下一步操作。 */
 export type EngineResult = ChooseWorkflow | RunProgress;
-
-/** Engine 返回给 Agent 的全部动作类型。 */
-export const engineActions = Object.values(EngineAction);

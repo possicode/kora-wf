@@ -1,6 +1,6 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import path from "node:path";
-import { ArtifactType } from "../protocol.js";
+import { ArtifactType } from "../domain.js";
 import type { NodeOutputs, OutputSpec } from "../workflow/schema.js";
 import type { ArtifactOutputs, ArtifactState, RunState } from "./schema.js";
 

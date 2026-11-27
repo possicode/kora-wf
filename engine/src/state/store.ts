@@ -1,15 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { NodeStatus } from "../protocol.js";
+import { type JsonObject, NodeStatus, RunStatus } from "../domain.js";
 import {
   loadWorkflow,
   WORKFLOW_DIRECTORY_LABEL,
 } from "../workflow/definition.js";
 import type { Workflow } from "../workflow/schema.js";
-import type { JsonObject } from "../workflow/values.js";
 import { runDirectory, runFilePath } from "./layout.js";
-import { type RunState, RunStatus, runStateSchema } from "./schema.js";
+import { type RunState, runStateSchema } from "./schema.js";
 
 /** 一次 run 的完整上下文：工作流定义 + 持久化状态 + 所在目录。引擎内部统一传它。 */
 export interface Run {
