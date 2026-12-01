@@ -16,9 +16,9 @@ description: 在 webapp 工作流的需求节点中，把用户碎片化描述�
 
 ### 输出
 
-- `requirements`（`requirements.md`，file）：产品范围、目标和已知约束。
-- `fragments`（`fragments`，directory）：逐项需求，必须包含意图、行为、优先级和验收标准。
-- `open_questions`（`open-questions.md`，file）：未解决问题；无问题时必须写 `无`。
+- `requirements`：产品范围、目标和已知约束。
+- `fragments`：逐项需求，每项一个文件，必须包含意图、行为、优先级和验收标准。
+- `open_questions`：未解决问题；没有未解决问题时不产出。
 
 ## 执行要求
 

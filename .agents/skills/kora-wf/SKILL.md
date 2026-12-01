@@ -1,6 +1,6 @@
 ---
 name: kora-wf
-description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action 调度：choose、start、continue、retry、advance；节点内容由节点 skill 决定。
+description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action 调度：choose、start、continue、advance、answer、retry；节点内容由节点 skill 决定。
 ---
 
 # 工作流
@@ -18,16 +18,18 @@ node "<skill-dir>/scripts/run.mjs" choose
 # 开新 run；--param 可重复，未传的用工作流默认值
 node "<skill-dir>/scripts/run.mjs" start <workflow-name> [--param key=value]...
 
-# 继续 run
+# 查看 run 当前状态：执行中的节点、等待中的问题或终态结果
 node "<skill-dir>/scripts/run.mjs" continue <run-id>
 
-# 从指定节点重试：清除该节点及其下游节点的产物和状态后重跑
-node "<skill-dir>/scripts/run.mjs" retry <run-id> --node <node-id>
-
 # 提交当前节点结果并推进
-node "<skill-dir>/scripts/run.mjs" advance <run-id> \
-  --node <node-id> --revision <revision> --status <completed|waiting|failed> \
-  [--branch <branch-key>] [--question "..."] [--error "..."]
+node "<skill-dir>/scripts/run.mjs" advance <run-id> --ticket <ticket> \
+  --status <completed|waiting|failed> [--branch <branch-key>] [--question "..."] [--error "..."]
+
+# 提交用户对等待中问题的回答
+node "<skill-dir>/scripts/run.mjs" answer <run-id> --ticket <ticket> --text "..."
+
+# 从指定节点重试：回到它最近一次执行之前重新执行，之后的执行记录作废
+node "<skill-dir>/scripts/run.mjs" retry <run-id> --node <node-id>
 ```
 
 ## 分流
@@ -51,19 +53,19 @@ node "<skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ## 推进规则
 
-- 收到 `execute_node` 或 `request_input`，立即记下 `run_id`、`node_id`、`revision`、
+- 收到 `execute_node` 或 `request_input`，立即记下 `run_id`、`node_id`、`ticket`、
   `context_path`、`output_directory`。
 - 收到 `execute_node` 必须本轮执行并 `advance`；`advance` 再返回 `execute_node` 就继续执行，
   禁止中途结束。
 - 只有 `request_input`、`run_succeeded`、`run_failed` 或命令错误才能结束本轮。
   任何工具调用的完成信号都不是停止条件。
-- `--node`、`--revision` 必须原样使用最近一次 `execute_node` / `request_input` 返回的值。
+- `--ticket` 必须原样使用最近一次 `execute_node` / `request_input` 返回的值。
 
 ### 节点结果
 
 节点做完或需要用户回答时 `advance`，`--status` 三选一：
 
-- `completed`：全部声明产物已写入 `output_directory`；`branches` 非空时必须且只能选一个 `--branch`
+- `completed`：必需产物已写入 `output_directory`；`branches` 非空时必须且只能选一个 `--branch`
 - `waiting`：`--question` 写一段用户可读的问题
 - `failed`：`--error` 写明原因
 
@@ -78,14 +80,16 @@ node "<skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ### `execute_node`
 
-1. 读 `context_path`，用 `skill` 指定的节点 skill 按 `inputs` 执行且仅执行本节点；`branches` 是可选分支键。
-2. 声明的 `outputs` 写入 `output_directory`，禁止改无关文件。
+1. 读 `context_path`，用 `skill` 指定的节点 skill 按 `inputs` 执行且仅执行本节点。
+   `inputs` 中值为 `null` 的是暂无内容的可选输入；`interactions` 是本节点已发生的问答；
+   `branches` 是可选分支键。
+2. 产物写入 `output_directory`，路径与类型以 `outputs` 为准，禁止改无关文件。
 3. 按「节点结果」`advance`。
 
 ### `request_input`
 
-展示 `question`，结束本轮等用户回答。已有产物保留在 `output_directory`。禁止代替用户回答或
-提前声称完成。拿到回答后直接重做该节点并 `advance`，不要再调 `continue`。
+展示 `question`，结束本轮等用户回答。禁止代替用户回答或提前声称完成。
+用户回答后调用 `answer`，把用户原话作为 `--text`，再按返回的 `execute_node` 继续执行该节点。
 
 ### `run_succeeded`
 
@@ -93,13 +97,13 @@ node "<skill-dir>/scripts/run.mjs" advance <run-id> \
 
 ### `run_failed`
 
-节点失败。报告 `node_id`（若有）和 `error`，结束本轮。禁止自动重试、`retry` 或切换工作流，
+节点失败。报告 `node_id` 和 `error`，结束本轮。禁止自动重试、`retry` 或切换工作流，
 重试只能由用户发起。
 
 ## 命令错误
 
-输出只有 `error` 没有 `action` 的是命令错误，不是节点失败：原样展示并结束本轮。禁止补充
-处理建议、自动重试、调 `continue` 或重试旧参数。
+输出只有 `error` 没有 `action` 的是命令错误，不是节点失败：原样展示 `error.code` 与
+`error.message` 并结束本轮。禁止补充处理建议、自动重试、调 `continue` 或重试旧参数。
 
 ## 边界
 

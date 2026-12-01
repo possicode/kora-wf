@@ -1,0 +1,89 @@
+import type { WorkflowNode } from "../definition/schema.js";
+import { verifyArtifact } from "../artifacts/scan.js";
+import type { Interaction, NodeContext } from "../protocol/context.js";
+import { EngineError, ErrorCode } from "../protocol/errors.js";
+import type { JsonObject } from "../protocol/json.js";
+import type { RunEvent } from "../run/events.js";
+import { stepPaths } from "../run/layout.js";
+import { type ReferencedArtifact, resolveInputs } from "./inputs.js";
+import type { Run, StepWrite } from "./run.js";
+
+/**
+ * 派发规划（start / advance / retry 共用）：把一个节点变成「追加什么事件、写什么 step 目录」。
+ * 不落盘；由命令连同其他事件一起提交。
+ */
+
+export interface DispatchPlan {
+  events: RunEvent[];
+  step?: StepWrite;
+}
+
+/**
+ * - 必需输入无法解析 → 追加一个 failed step（run 自己走不下去）；
+ * - 被引用的已记录产物不在了 → RUN_CORRUPTED（状态不可信，可 retry 产出它的节点）；
+ * - 否则追加一个 running step，并准备它的 context.yaml。
+ *
+ * `run.state` 必须已包含本命令此前的事件（如刚完成的节点、重试回退）。
+ */
+export async function planDispatch(run: Run, node: WorkflowNode, at: string): Promise<DispatchPlan> {
+  const resolution = resolveInputs(node, run.state);
+  if (resolution.issues.length > 0) {
+    return {
+      events: [{ type: "step_rejected", node: node.id, error: resolution.issues.join("; "), at }],
+    };
+  }
+  await assertArtifactsIntact(run, node, resolution.artifacts);
+
+  const seq = run.state.steps.length + 1;
+  const paths = stepPaths(run.paths.dir, { seq, node: node.id });
+  return {
+    events: [{ type: "step_started", node: node.id, at }],
+    step: {
+      paths,
+      context: buildContext(run, node, { seq, outputDir: paths.outputDir }, resolution.inputs, []),
+      fresh: true,
+    },
+  };
+}
+
+/** 组装 context.yaml 的内容。 */
+export function buildContext(
+  run: Run,
+  node: WorkflowNode,
+  step: { seq: number; outputDir: string },
+  inputs: JsonObject,
+  interactions: Interaction[],
+): NodeContext {
+  return {
+    run_id: run.state.run_id,
+    workflow: run.workflow.id,
+    node: {
+      id: node.id,
+      ...(node.name !== undefined ? { name: node.name } : {}),
+      skill: node.skill,
+    },
+    step: step.seq,
+    workspace_root: run.state.workspace_root,
+    output_directory: step.outputDir,
+    inputs,
+    outputs: node.outputs,
+    branches: node.branch ? Object.keys(node.branch) : [],
+    interactions,
+  };
+}
+
+async function assertArtifactsIntact(
+  run: Run,
+  node: WorkflowNode,
+  artifacts: readonly ReferencedArtifact[],
+): Promise<void> {
+  for (const artifact of artifacts) {
+    const issue = await verifyArtifact(artifact.record);
+    if (!issue) continue;
+    throw new EngineError(
+      ErrorCode.RUN_CORRUPTED,
+      `Run "${run.state.run_id}": input \${${artifact.expression}} of node "${node.id}" at ` +
+        `${artifact.record.path} ${issue}; retry node "${artifact.node}" to regenerate it`,
+    );
+  }
+}

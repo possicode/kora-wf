@@ -1,173 +1,109 @@
-import { describe, expect, it, vi } from "vitest";
-import { readFile } from "node:fs/promises";
-import { main, parseNodeReport } from "../src/cli.js";
-import { EngineAction } from "../src/protocol.js";
-import { act, envFor, start, advance, readRevision, createFixture, startBranchWorkflow, createBranchFixture } from "./fixture.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { main } from "../src/cli/main.js";
+import { parseNodeReport, parseParams } from "../src/cli/parse.js";
+import { EngineAction, ReportStatus } from "../src/protocol/commands.js";
+import { ErrorCode } from "../src/protocol/errors.js";
+import { BRANCH, LINEAR, createRoot, envFor, writeOutputs } from "./fixture.js";
 
-describe("engine cli", () => {
-  it("selects a branch through the CLI", async () => {
-    const root = await createBranchFixture();
-    const first = await startBranchWorkflow(root);
-    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the start node");
-    const decisionReady = await act(root, first.run_id, "start", { "seed.md": "# Seed\n" }, {
-      status: "completed",
+let stdout = "";
+
+beforeEach(() => {
+  stdout = "";
+  vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+    stdout += String(chunk);
+    return true;
+  });
+  vi.spyOn(process.stderr, "write").mockReturnValue(true);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+async function cli(root: string, ...args: string[]) {
+  stdout = "";
+  const code = await main(args, envFor(root));
+  return { code, output: JSON.parse(stdout) as Record<string, unknown> };
+}
+
+describe("cli", () => {
+  it("drives a run through start, advance and continue", async () => {
+    const root = await createRoot({ branch: BRANCH });
+    const started = await cli(root, "start", "branch");
+    expect(started).toMatchObject({ code: 0, output: { action: EngineAction.EXECUTE_NODE } });
+    const handoff = started.output as { run_id: string; ticket: string; output_directory: string };
+
+    await writeOutputs(handoff, { "decision.md": "x" });
+    const advanced = await cli(
+      root,
+      "advance",
+      handoff.run_id,
+      "--ticket",
+      handoff.ticket,
+      "--status",
+      "completed",
+      "--branch",
+      "left",
+    );
+    expect(advanced.output).toMatchObject({ action: EngineAction.EXECUTE_NODE, node_id: "left" });
+
+    const continued = await cli(root, "continue", handoff.run_id);
+    expect(continued.output).toEqual(advanced.output);
+  });
+
+  it("ignores unknown options and extra arguments", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const result = await cli(root, "start", "linear", "extra", "--unknown", "value", "--param", "project_dir=./web");
+    expect(result.code).toBe(0);
+    expect(result.output.action).toBe(EngineAction.EXECUTE_NODE);
+  });
+
+  it("prints coded errors and exits with 1", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    expect(await cli(root, "start", "ghost")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.NOT_FOUND } },
     });
-    if (decisionReady.action !== EngineAction.EXECUTE_NODE) {
-      throw new Error("Expected the decision node");
-    }
-
-    let stdout = "";
-    const stdoutSpy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        stdout += String(chunk);
-        return true;
-      });
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    try {
-      const exitCode = await main(
-        [
-          "advance",
-          first.run_id,
-          "--node",
-          "decide",
-          "--revision",
-          String(await readRevision(root, first.run_id)),
-          "--status",
-          "completed",
-          "--branch",
-          "approved",
-        ],
-        envFor(root),
-      );
-      expect(exitCode).toBe(0);
-      const result = JSON.parse(stdout) as { action: string; node_id: string };
-      expect(result.action).toBe(EngineAction.EXECUTE_NODE);
-      expect(result.node_id).toBe("left");
-    } finally {
-      stdoutSpy.mockRestore();
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("ignores extra arguments and unknown options in CLI commands", async () => {
-    const root = await createFixture();
-    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
-    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-
-    try {
-      const exitCode = await main(
-        ["start", "test", "project_dir=./app", "--unknown", "value"],
-        envFor(root),
-      );
-      expect(exitCode).toBe(0);
-      expect(await main(["bogus"], envFor(root)))
-        .toBe(1);
-    } finally {
-      stdout.mockRestore();
-      stderr.mockRestore();
-    }
-  });
-
-  it("accepts parameter overrides through the start command", async () => {
-    const root = await createFixture();
-    let stdout = "";
-    const stdoutSpy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        stdout += String(chunk);
-        return true;
-      });
-    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-
-    try {
-      const exitCode = await main(
-        ["start", "test", "--param", "project_dir=./cli-app"],
-        envFor(root),
-      );
-      expect(exitCode).toBe(0);
-
-      const first = JSON.parse(stdout) as { action: string; context_path: string };
-      expect(first.action).toBe(EngineAction.EXECUTE_NODE);
-      expect(await readFile(first.context_path, "utf8")).toContain(
-        "project_dir: ./cli-app",
-      );
-    } finally {
-      stdoutSpy.mockRestore();
-      stderr.mockRestore();
-    }
-  });
-
-  it("exposes retry through the CLI", async () => {
-    const root = await createFixture();
-    const first = await start(root);
-    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
-
-    let stdout = "";
-    const stdoutSpy = vi
-      .spyOn(process.stdout, "write")
-      .mockImplementation((chunk) => {
-        stdout += String(chunk);
-        return true;
-      });
-
-    try {
-      const exitCode = await main(
-        ["retry", first.run_id, "--node", "requirements"],
-        envFor(root),
-      );
-      expect(exitCode).toBe(0);
-
-      const retry = JSON.parse(stdout) as { action: string; node_id: string };
-      expect(retry.action).toBe(EngineAction.EXECUTE_NODE);
-      expect(retry.node_id).toBe("requirements");
-    } finally {
-      stdoutSpy.mockRestore();
-    }
-  });
-
-  it("rejects unknown report status values", async () => {
-    const root = await createFixture();
-    const first = await start(root);
-    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
-
-    await expect(
-      advance(root, first.run_id, { status: "success" }),
-    ).rejects.toThrow("Invalid report status");
-  });
-
-  it("validates the report carried by advance", async () => {
-    const root = await createFixture();
-    const first = await start(root);
-    if (first.action !== EngineAction.EXECUTE_NODE) throw new Error("Expected the requirements node");
-
-    await expect(
-      advance(root, first.run_id, { status: "waiting" }),
-    ).rejects.toThrow("without a question");
-    await expect(
-      advance(root, first.run_id, { status: "failed" }),
-    ).rejects.toThrow("without an error");
-  });
-
-  it("parses each report status by its own required field and ignores the rest", () => {
-    expect(parseNodeReport({ status: "completed", question: "q", error: "e" })).toEqual({
-      status: "completed",
+    expect(await cli(root, "advance", "run-1")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.INVALID_INPUT } },
     });
-    expect(parseNodeReport({ status: "completed", branch: "  fast  " })).toEqual({
-      status: "completed",
-      branch: "fast",
+    expect(await cli(root, "advance", "run-1", "--status", "waiting")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.INVALID_INPUT, message: expect.stringMatching(/--question/) } },
     });
-    expect(parseNodeReport({ status: "completed", branch: "  " })).toEqual({ status: "completed" });
-    expect(parseNodeReport({ status: "waiting", question: " why? ", branch: "x", error: "e" })).toEqual({
-      status: "waiting",
-      question: "why?",
+    expect(await cli(root, "answer", "run-1", "--text", "  ")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.INVALID_INPUT } },
     });
-    expect(parseNodeReport({ status: "failed", error: " boom ", branch: "x", question: "q" })).toEqual({
-      status: "failed",
-      error: "boom",
+  });
+
+  it("lists workflows", async () => {
+    const root = await createRoot({ linear: LINEAR, branch: BRANCH });
+    const result = await cli(root, "choose");
+    expect(result.output).toMatchObject({
+      action: EngineAction.CHOOSE_WORKFLOW,
+      workflows: [{ id: "branch" }, { id: "linear", params: { project_dir: { default: "./app" } } }],
     });
-    expect(() => parseNodeReport({ status: "waiting", question: "  " })).toThrow("without a question");
-    expect(() => parseNodeReport({ status: "failed", error: "  " })).toThrow("without an error");
-    expect(() => parseNodeReport({})).toThrow('Invalid report status ""');
+  });
+});
+
+describe("cli parsing", () => {
+  it("reads only the fields each status needs", () => {
+    expect(parseNodeReport({ status: "completed", question: "ignored", branch: " left " })).toEqual({
+      status: ReportStatus.COMPLETED,
+      branch: "left",
+    });
+    expect(parseNodeReport({ status: "failed", error: "x", branch: "ignored" })).toEqual({
+      status: ReportStatus.FAILED,
+      error: "x",
+    });
+    expect(() => parseNodeReport({ status: "done" })).toThrow(/Invalid report status/);
+  });
+
+  it("parses key=value params and rejects duplicates", () => {
+    expect(parseParams(["a=1", "b=x=y"])).toEqual({ a: "1", b: "x=y" });
+    expect(() => parseParams(["a=1", "a=2"])).toThrow(/Duplicate/);
+    expect(() => parseParams(["=1"])).toThrow(/key=value/);
   });
 });

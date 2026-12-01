@@ -4,94 +4,69 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { nodeReportStatuses } from "../src/protocol.js";
-import { validateWorkflowGraph } from "../src/workflow/graph.js";
-import { workflowSchema } from "../src/workflow/schema.js";
+import type { Workflow } from "../src/definition/schema.js";
+import { parseWorkflow } from "../src/definition/source.js";
+import { reportStatuses } from "../src/protocol/commands.js";
 
-const repositoryRoot = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
 const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
-const templatePath = path.join(
-  repositoryRoot,
-  "templates",
-  "node-skill-template",
-  "SKILL.md",
-);
-const allowedStatuses = new Set<string>(nodeReportStatuses);
+const templatePath = path.join(repositoryRoot, "templates", "node-skill-template", "SKILL.md");
+const allowedStatuses = new Set<string>(reportStatuses);
 
-describe("workflow node skill contract", () => {
-  it("routes the webapp through backend before frontend when backend is needed", async () => {
-    const workflow = workflowSchema.parse(
-      YAML.parse(
-        await readFile(path.join(workflowsRoot, "webapp.yaml"), "utf8"),
-      ),
-    );
-    validateWorkflowGraph(workflow);
+async function bundledWorkflows(): Promise<Workflow[]> {
+  const files = (await readdir(workflowsRoot)).filter((file) => file.endsWith(".yaml")).sort();
+  return Promise.all(
+    files.map(async (file) => {
+      const source = path.join(workflowsRoot, file);
+      return parseWorkflow(YAML.parse(await readFile(source, "utf8")), source);
+    }),
+  );
+}
 
-    const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
-    expect(nodes.get("webapp-solution-review")?.branch).toEqual({
-      frontend: "webapp-frontend-implementation",
-      backend: "webapp-backend-implementation",
-    });
-    expect(nodes.get("webapp-backend-implementation")?.next).toBe(
-      "webapp-frontend-implementation",
-    );
-    expect(nodes.get("webapp-frontend-implementation")?.next).toBe(
-      "webapp-verify",
-    );
-    expect(nodes.has("build")).toBe(false);
+describe("bundled workflows and node skills", () => {
+  it("routes the webapp through an optional backend and a verification rework loop", async () => {
+    const webapp = (await bundledWorkflows()).find((workflow) => workflow.id === "webapp");
+    const nodes = new Map(webapp?.nodes.map((node) => [node.id, node]));
+    expect(nodes.get("solution")?.branch).toEqual({ frontend: "frontend", backend: "backend" });
+    expect(nodes.get("backend")?.next).toBe("frontend");
+    expect(nodes.get("verify")?.branch).toEqual({ passed: "$end", rework: "frontend" });
   });
 
-  it("requires every workflow node skill to declare its I/O and result rules", async () => {
-    const workflowFiles = (await readdir(workflowsRoot))
-      .filter((fileName) => fileName.endsWith(".yaml"))
-      .sort();
-    expect(workflowFiles.length).toBeGreaterThan(0);
+  it("requires every node skill to match its I/O names and result rules", async () => {
+    const workflows = await bundledWorkflows();
+    expect(workflows.length).toBeGreaterThan(0);
 
-    for (const fileName of workflowFiles) {
-      const workflowPath = path.join(workflowsRoot, fileName);
-      const workflow = workflowSchema.parse(
-        YAML.parse(await readFile(workflowPath, "utf8")),
-      );
-
+    for (const workflow of workflows) {
       for (const node of workflow.nodes) {
-        expect(node.id, `node "${node.id}" must share its skill name`).toBe(
-          node.skill,
-        );
         const skillPath = path.join(skillsRoot, node.skill, "SKILL.md");
         expect(existsSync(skillPath), `${node.skill} must have SKILL.md`).toBe(true);
-
         const skill = await readFile(skillPath, "utf8");
+
         expectSkillContract(skill, node.skill);
         expect(readFrontmatter(skill).name).toBe(node.skill);
 
-        const ioSection = markdownSection(skill, "输入与输出");
-        for (const inputName of Object.keys(node.inputs)) {
-          expect(
-            ioSection,
-            `${node.skill} must declare input "${inputName}"`,
-          ).toContain(`\`${inputName}\``);
+        const io = markdownSection(skill, "输入与输出");
+        for (const name of [...Object.keys(node.inputs), ...Object.keys(node.outputs)]) {
+          expect(io, `${node.skill} must declare "${name}"`).toContain(`\`${name}\``);
         }
-        for (const outputName of Object.keys(node.outputs)) {
-          expect(
-            ioSection,
-            `${node.skill} must declare output "${outputName}"`,
-          ).toContain(`\`${outputName}\``);
+        for (const output of Object.values(node.outputs)) {
+          if (!/[./]/.test(output.path)) continue;
+          expect(skill, `${node.skill} must not mention output path ${output.path}`).not.toContain(
+            output.path,
+          );
         }
 
-        const resultSection = markdownSection(skill, "节点结果判定");
-        expect(resultSection).toContain("`completed`");
-        for (const status of declaredStatuses(resultSection)) {
-          expect(
-            allowedStatuses.has(status),
-            `${node.skill} declares unsupported status "${status}"`,
-          ).toBe(true);
+        const results = markdownSection(skill, "节点结果判定");
+        expect(results).toContain("`completed`");
+        for (const status of declaredStatuses(results)) {
+          expect(allowedStatuses.has(status), `${node.skill} declares "${status}"`).toBe(true);
+        }
+        for (const branch of Object.keys(node.branch ?? {})) {
+          expect(results, `${node.skill} must explain branch "${branch}"`).toContain(`\`${branch}\``);
         }
 
-        expect(skill).not.toMatch(/context\.yaml|output_directory|run\.json/);
+        expect(skill).not.toMatch(/context\.yaml|output_directory|run\.json|ticket/);
       }
     }
   });
@@ -115,13 +90,9 @@ function markdownSection(markdown: string, heading: string): string {
   const marker = `## ${heading}\n`;
   const start = markdown.indexOf(marker);
   expect(start, `Missing section "## ${heading}"`).toBeGreaterThanOrEqual(0);
-
   const contentStart = start + marker.length;
   const nextSection = markdown.indexOf("\n## ", contentStart);
-  return markdown.slice(
-    contentStart,
-    nextSection === -1 ? markdown.length : nextSection,
-  );
+  return markdown.slice(contentStart, nextSection === -1 ? markdown.length : nextSection);
 }
 
 function readFrontmatter(markdown: string): Record<string, unknown> {
@@ -131,8 +102,5 @@ function readFrontmatter(markdown: string): Record<string, unknown> {
 }
 
 function declaredStatuses(markdown: string): string[] {
-  return Array.from(
-    markdown.matchAll(/^\s*-\s+`([a-z_]+)`\s*[：:]/gm),
-    (match) => match[1] ?? "",
-  );
+  return Array.from(markdown.matchAll(/^-\s+`([a-z_]+)`\s*[：:]/gm), (match) => match[1] ?? "");
 }

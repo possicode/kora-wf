@@ -18,7 +18,7 @@ description: 根据已确认需求和验收标准验证已构建的 WebApp，给
 
 ### 输出
 
-- `verification`（`verification.md`，file）：逐项验收证据表、执行过的命令和最终结论。
+- `verification`：逐项验收证据表、执行过的命令和最终结论。
 
 ## 验收
 
@@ -33,10 +33,14 @@ description: 根据已确认需求和验收标准验证已构建的 WebApp，给
 浏览器行为优先使用项目内可自动化的 Playwright/E2E 或等价命令行检查；只有自动化无法覆盖的
 视觉或设备场景才使用交互式浏览器。
 
-写入 `verification.md`，包含简洁的证据表和已执行命令。优先说明逻辑和行为问题，其次
+写入 `verification`，包含简洁的证据表和已执行命令。优先说明逻辑和行为问题，其次
 才是视觉细节。
 
 ## 节点结果判定
 
-- `completed`：仅当所有必需验收标准均为 `PASS`。
-- `failed`：任一必需标准为 `FAIL` 或 `UNVERIFIED`；`error` 必须列出主要不符合项。
+- `completed`：`verification` 已写入且给出结论后完成，并选择分支：
+  - 所有必需验收标准均为 `PASS` → 选择 `passed` 分支；
+  - 存在 `FAIL` 或 `UNVERIFIED`，且可以通过修改前端实现解决 → 选择 `rework` 分支，
+    `verification` 中逐项写明需要修复的内容。
+- `failed`：无法执行验收（环境或依赖无法运行），或不符合项源于后端、需求或方案本身；
+  `error` 必须列出主要不符合项。

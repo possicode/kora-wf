@@ -31,11 +31,12 @@ description: 根据已确认的需求和方案，用 Vite + React + TypeScript �
 - `requirements`：已确认需求，定义业务范围和验收标准。
 - `solution`：已确认方案，定义页面、路由、交互和后端接口约定。
 - `project_dir`：WebApp 项目根目录；相对路径以当前项目根目录为基准。
+- `verification`：上一轮验收报告；首次实现时为空，验收要求返工时列出未通过项。
 
 ### 输出
 
-- `frontend_report`（`frontend-report.md`，file）：目标目录、已实现页面与路由、前后端集成、
-  命令及结果和遗留限制。
+- `frontend_report`：目标目录、已实现页面与路由、前后端集成、命令及结果和遗留限制；
+  返工轮次还要逐项说明对上一轮未通过项的处理。
 
 ## 执行要求
 
@@ -53,12 +54,15 @@ description: 根据已确认的需求和方案，用 Vite + React + TypeScript �
 只写入 `<project_dir>/web`。目标目录已有内容时保留无关文件；不得添加方案之外的功能，也不得
 把后端接口改写成浏览器内持久化实现。
 
-执行 `npm install` 和 `npm run build`，修复范围内的错误。写入 `frontend-report.md`，记录目标
+`verification` 非空时是返工轮次：在现有代码上逐项修复其中的 `FAIL` 和 `UNVERIFIED` 项，
+不重写已通过的部分。未通过项的原因在后端、需求或方案时不得在前端绕过，直接返回失败。
+
+执行 `npm install` 和 `npm run build`，修复范围内的错误。写入 `frontend_report`，记录目标
 目录、路由与页面、调用的后端接口、前后端集成验证、执行过的命令、结果和遗留限制。
 
 ## 节点结果判定
 
 - `completed`：仅当前端实现范围符合已确认方案；端范围为 `backend` 时已对接上游后端；依赖
   安装成功且 `npm run build` 通过。
-- `failed`：方案与端范围不一致、后端未就绪或接口不兼容、无法按方案实现，或构建失败；
-  `error` 必须说明原因。
+- `failed`：方案与端范围不一致、后端未就绪或接口不兼容、无法按方案实现、返工项不属于前端
+  范围，或构建失败；`error` 必须说明原因。

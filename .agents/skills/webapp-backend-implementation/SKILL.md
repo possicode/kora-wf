@@ -34,7 +34,7 @@ description: 根据已确认的需求和方案，用 Express + SQLite 精简实�
 
 ### 输出
 
-- `backend_report`（`backend-report.md`，file）：目标目录、API 与数据实现范围、启动命令、
+- `backend_report`：目标目录、API 与数据实现范围、启动命令、
   前端联调约定和遗留限制。
 
 ## 执行要求
@@ -52,7 +52,7 @@ description: 根据已确认的需求和方案，用 Express + SQLite 精简实�
 也不得用静态假数据替代方案要求的服务端行为。
 
 执行 `npm install` 和启动命令，确认服务能启动，并用 curl 或等价方式验证核心接口，修复范围内
-的错误。写入 `backend-report.md`，记录目标目录、已实现 API、数据表、前端调用所需的信息、
+的错误。写入 `backend_report`，记录目标目录、已实现 API、数据表、前端调用所需的信息、
 执行过的命令、结果和遗留限制。
 
 ## 节点结果判定

@@ -1,0 +1,117 @@
+import type { JsonObject } from "../protocol/json.js";
+import type { RunEvent } from "./events.js";
+import { head } from "./query.js";
+import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./schema.js";
+
+/**
+ * 时间线的唯一修改方式：reduce(state, event) → 新状态。纯函数，不修改入参。
+ */
+
+export interface NewRun {
+  runId: string;
+  workflowId: string;
+  workspaceRoot: string;
+  params: JsonObject;
+  at: string;
+}
+
+export function initialState(run: NewRun): RunState {
+  return {
+    schema: RUN_SCHEMA_VERSION,
+    run_id: run.runId,
+    workflow_id: run.workflowId,
+    workspace_root: run.workspaceRoot,
+    params: run.params,
+    created_at: run.at,
+    steps: [],
+  };
+}
+
+export function reduceAll(state: RunState, events: readonly RunEvent[]): RunState {
+  return events.reduce(reduce, state);
+}
+
+export function reduce(state: RunState, event: RunEvent): RunState {
+  switch (event.type) {
+    case "step_started":
+      return appendStep(state, {
+        seq: nextSeq(state),
+        node: event.node,
+        status: StepStatus.RUNNING,
+        started_at: event.at,
+        interactions: [],
+      });
+
+    case "step_rejected":
+      return appendStep(state, {
+        seq: nextSeq(state),
+        node: event.node,
+        status: StepStatus.FAILED,
+        started_at: event.at,
+        finished_at: event.at,
+        interactions: [],
+        error: event.error,
+      });
+
+    case "step_waiting":
+      return updateHead(state, (step) => ({
+        ...step,
+        status: StepStatus.WAITING,
+        interactions: [...step.interactions, { question: event.question }],
+      }));
+
+    case "step_answered":
+      return updateHead(state, (step) => ({
+        ...step,
+        status: StepStatus.RUNNING,
+        interactions: step.interactions.map((item, index) =>
+          index === step.interactions.length - 1 ? { ...item, answer: event.answer } : item,
+        ),
+      }));
+
+    case "step_completed":
+      return updateHead(state, (step) => ({
+        ...step,
+        status: StepStatus.COMPLETED,
+        finished_at: event.at,
+        outputs: event.outputs,
+        ...(event.branch !== undefined ? { branch: event.branch } : {}),
+      }));
+
+    case "step_failed":
+      return updateHead(state, (step) => ({
+        ...step,
+        status: StepStatus.FAILED,
+        finished_at: event.at,
+        error: event.error,
+      }));
+
+    case "rewound": {
+      const supersededBy = nextSeq(state);
+      return {
+        ...state,
+        steps: state.steps.map((step) =>
+          step.seq >= event.fromSeq && step.superseded_by === undefined
+            ? { ...step, superseded_by: supersededBy }
+            : step,
+        ),
+      };
+    }
+  }
+}
+
+function nextSeq(state: RunState): number {
+  return state.steps.length + 1;
+}
+
+function appendStep(state: RunState, step: Step): RunState {
+  return { ...state, steps: [...state.steps, step] };
+}
+
+function updateHead(state: RunState, update: (step: Step) => Step): RunState {
+  const { seq } = head(state);
+  return {
+    ...state,
+    steps: state.steps.map((step) => (step.seq === seq ? update(step) : step)),
+  };
+}

@@ -1,0 +1,147 @@
+import path from "node:path";
+import { z } from "zod";
+import { ArtifactType } from "../protocol/context.js";
+import { jsonObjectSchema, jsonValueSchema } from "../protocol/json.js";
+
+/**
+ * Workflow YAML 的结构契约。只做结构与字段级校验；图与引用的校验在 validate.ts。
+ */
+
+/** 节点 id、分支键、产物名共用的标识符；模板 `${nodes.<id>.outputs.<name>}` 依赖它。 */
+export const IDENTIFIER_SOURCE = "[a-z][a-z0-9_-]*";
+const IDENTIFIER = new RegExp(`^${IDENTIFIER_SOURCE}$`);
+
+/** 工作流 id，与文件名一致。 */
+export const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
+
+/** 分支的保留目标：选择该分支即结束 run。 */
+export const END = "$end";
+
+// ─── 产物 ───────────────────────────────────────────────────────────────────
+
+/** 统一分隔符、折叠 `.` / `..`、去掉末尾斜杠，便于比较产物路径。 */
+function normalizeOutputPath(value: string): string {
+  const normalized = path.posix.normalize(value.replaceAll("\\", "/"));
+  return normalized.length > 1 ? normalized.replace(/\/+$/, "") : normalized;
+}
+
+/** 产物路径必须是节点输出目录内的相对路径。 */
+const outputPathSchema = z
+  .string()
+  .min(1)
+  .superRefine((value, context) => {
+    const normalized = normalizeOutputPath(value);
+    if (path.posix.isAbsolute(normalized) || path.win32.isAbsolute(value)) {
+      context.addIssue({ code: "custom", message: `Output path must be relative: ${value}` });
+    } else if (normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+      context.addIssue({
+        code: "custom",
+        message: `Output path must stay inside the node output directory: ${value}`,
+      });
+    }
+  });
+
+export const outputSpecSchema = z.strictObject({
+  path: outputPathSchema,
+  type: z.enum(ArtifactType).default(ArtifactType.FILE),
+  required: z.boolean().default(true),
+});
+
+/** 同一节点内产物路径不能重复，也不能互相嵌套。 */
+function checkDistinctOutputPaths(
+  nodeId: string,
+  outputs: Record<string, { path: string }>,
+  context: z.RefinementCtx,
+): void {
+  const seen: Array<{ name: string; normalized: string }> = [];
+  for (const [name, spec] of Object.entries(outputs)) {
+    const normalized = normalizeOutputPath(spec.path);
+    const clash = seen.find(
+      (other) =>
+        other.normalized === normalized ||
+        normalized.startsWith(`${other.normalized}/`) ||
+        other.normalized.startsWith(`${normalized}/`),
+    );
+    if (clash) {
+      context.addIssue({
+        code: "custom",
+        message: `Node "${nodeId}" outputs "${clash.name}" and "${name}" have overlapping paths`,
+      });
+    }
+    seen.push({ name, normalized });
+  }
+}
+
+// ─── 参数 ───────────────────────────────────────────────────────────────────
+
+/** 工作流参数：default 与 required: true 互斥。 */
+export const paramSpecSchema = z
+  .strictObject({
+    default: jsonValueSchema.optional(),
+    required: z.boolean().optional(),
+    description: z.string().optional(),
+  })
+  .superRefine((value, context) => {
+    if (Object.hasOwn(value, "default") && value.required === true) {
+      context.addIssue({
+        code: "custom",
+        message: "Parameter cannot declare both default and required",
+      });
+    }
+  });
+
+// ─── 节点 ───────────────────────────────────────────────────────────────────
+
+const nodeIdSchema = z.string().regex(IDENTIFIER, `Node id must match ^${IDENTIFIER_SOURCE}$`);
+
+/** 分支键 → 目标节点或 $end，至少两项。 */
+const branchSchema = z
+  .record(z.string().regex(IDENTIFIER), z.union([z.literal(END), nodeIdSchema]))
+  .refine((value) => Object.keys(value).length >= 2, {
+    message: "Node branch must declare at least two targets",
+  });
+
+/** 节点定义。next 与 branch 互斥，都不写即终点；第一个节点是入口。 */
+export const nodeSchema = z
+  .strictObject({
+    id: nodeIdSchema,
+    name: z.string().optional(),
+    /** 执行者名称，对 engine 不透明。 */
+    skill: z.string().min(1),
+    next: z
+      .string()
+      .regex(IDENTIFIER, "next must be a node id; omit next to end the run")
+      .optional(),
+    branch: branchSchema.optional(),
+    inputs: jsonObjectSchema.default({}),
+    outputs: z.record(z.string().regex(IDENTIFIER), outputSpecSchema).default({}),
+  })
+  .superRefine((node, context) => {
+    if (node.next !== undefined && node.branch !== undefined) {
+      context.addIssue({
+        code: "custom",
+        message: `Node "${node.id}" must declare at most one of next / branch`,
+      });
+    }
+    checkDistinctOutputPaths(node.id, node.outputs, context);
+  });
+
+// ─── 工作流 ─────────────────────────────────────────────────────────────────
+
+export const workflowSchema = z.strictObject({
+  id: z.string().regex(WORKFLOW_NAME),
+  description: z.string().optional(),
+  params: z.record(z.string(), paramSpecSchema).default({}),
+  nodes: z.array(nodeSchema).min(1),
+});
+
+/** 工作流清单只解析根上的摘要字段，不校验节点。 */
+export const workflowSummarySchema = z.object({
+  id: workflowSchema.shape.id,
+  description: workflowSchema.shape.description,
+  params: workflowSchema.shape.params,
+});
+
+export type Workflow = z.output<typeof workflowSchema>;
+export type WorkflowNode = z.output<typeof nodeSchema>;
+export type ParamSpec = z.output<typeof paramSpecSchema>;

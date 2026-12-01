@@ -1,329 +1,200 @@
-import { afterEach } from "vitest";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { advanceRun, continueRun, retryRun, startRun } from "../src/core/commands.js";
-import { parseNodeReport } from "../src/cli.js";
-import type { EngineEnv } from "../src/protocol.js";
-import type { RunState } from "../src/state/schema.js";
+import { fileURLToPath } from "node:url";
+import { afterEach, expect } from "vitest";
+import { parseNodeReport, type RawNodeReport } from "../src/cli/parse.js";
+import { advanceRun } from "../src/engine/commands/advance.js";
+import { answerRun } from "../src/engine/commands/answer.js";
+import { continueRun } from "../src/engine/commands/continue.js";
+import { retryRun } from "../src/engine/commands/retry.js";
+import { startRun } from "../src/engine/commands/start.js";
+import {
+  EngineAction,
+  type EngineEnv,
+  type ExecuteNode,
+  type RequestInput,
+  type RunProgress,
+} from "../src/protocol/commands.js";
+import type { RunState } from "../src/run/schema.js";
 
-export const temporaryRoots: string[] = [];
-
-export const workflowFilePath = (root: string, name: string): string =>
-  path.join(root, ".agents", "skills", "kora-wf", "workflows", `${name}.yaml`);
-
-export const workflowSkillRoot = (root: string): string =>
-  path.join(root, ".agents", "skills", "kora-wf");
+/** 临时目录放在仓库内（已被 git 忽略），避免依赖系统临时目录。 */
+const TEMP_ROOT = fileURLToPath(new URL("../../.workflow/test-tmp/", import.meta.url));
+const created: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
+  await Promise.all(created.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-export interface ReportInput {
-  status: string;
-  error?: string;
-  question?: string;
-  branch?: string;
-}
-
-export async function act(
-  root: string,
-  runId: string,
-  nodeId: string,
-  files: Record<string, string>,
-  outcome: ReportInput,
-) {
-  const outputDir = path.join(root, ".workflow", "runs", runId, "nodes", nodeId, "output");
-  await mkdir(outputDir, { recursive: true });
-
-  for (const [relativePath, content] of Object.entries(files)) {
-    const absolutePath = path.join(outputDir, relativePath);
-    await mkdir(path.dirname(absolutePath), { recursive: true });
-    await writeFile(absolutePath, content, "utf8");
+/** 新建一个测试根目录，workflows/ 下写入给定工作流。 */
+export async function createRoot(workflows: Record<string, string> = {}): Promise<string> {
+  await mkdir(TEMP_ROOT, { recursive: true });
+  const root = await mkdtemp(path.join(TEMP_ROOT, "engine-"));
+  created.push(root);
+  await mkdir(path.join(root, "workflows"), { recursive: true });
+  for (const [name, yaml] of Object.entries(workflows)) {
+    await writeWorkflow(root, name, yaml);
   }
-
-  return advance(root, runId, outcome, nodeId, await readRevision(root, runId));
+  return root;
 }
 
-/** run 状态与产物统一放在 root/.workflow 下，与工作区、资源目录隔离。 */
+export async function writeWorkflow(root: string, name: string, yaml: string): Promise<void> {
+  await writeFile(path.join(root, "workflows", `${name}.yaml`), yaml, "utf8");
+}
+
 export function envFor(root: string): EngineEnv {
   return {
     workspaceRoot: root,
-    skillRoot: workflowSkillRoot(root),
-    dataDir: path.join(root, ".workflow"),
+    dataDir: path.join(root, "home"),
+    workflowDirs: [path.join(root, "workflows")],
   };
 }
 
-export function start(root: string) {
-  return startRun(envFor(root), { workflow: "test" });
+export function start(root: string, workflow: string, params?: Record<string, string>) {
+  return startRun(envFor(root), { workflow, ...(params ? { params } : {}) });
 }
 
 export function proceed(root: string, runId: string) {
   return continueRun(envFor(root), { runId });
 }
 
-export function retryNode(root: string, runId: string, node: string) {
+export function retry(root: string, runId: string, node: string) {
   return retryRun(envFor(root), { runId, node });
 }
 
-/** 与 CLI 一致：原始上报字段先经 parseNodeReport 解析，再交给引擎。 */
-export async function advance(
+export function answer(root: string, handoff: RequestInput, text: string) {
+  return answerRun(envFor(root), { runId: handoff.run_id, ticket: handoff.ticket, answer: text });
+}
+
+/** 把文件写进交接给出的 output_directory。 */
+export async function writeOutputs(
+  handoff: { output_directory: string },
+  files: Record<string, string>,
+): Promise<void> {
+  for (const [relative, content] of Object.entries(files)) {
+    const file = path.join(handoff.output_directory, relative);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, content, "utf8");
+  }
+}
+
+/** 模拟 agent 执行一个节点：写产物，再用交接的 ticket 上报（与 CLI 一样先经 parseNodeReport）。 */
+export async function act(
   root: string,
-  runId: string,
-  outcome: ReportInput = { status: "completed" },
-  node?: string,
-  revision?: number,
-) {
+  handoff: ExecuteNode,
+  files: Record<string, string> = {},
+  report: RawNodeReport = { status: "completed" },
+): Promise<RunProgress> {
+  await writeOutputs(handoff, files);
   return advanceRun(envFor(root), {
-    runId,
-    ...(node !== undefined ? { node } : {}),
-    ...(revision !== undefined ? { revision } : {}),
-    report: parseNodeReport(outcome),
+    runId: handoff.run_id,
+    ticket: handoff.ticket,
+    report: parseNodeReport(report),
   });
 }
 
-export async function readRevision(root: string, runId: string): Promise<number> {
-  const state = JSON.parse(
-    await readFile(path.join(root, ".workflow", "runs", runId, "run.json"), "utf8"),
-  ) as { revision: number };
-  return state.revision;
+export function expectExecute(result: RunProgress, nodeId: string): ExecuteNode {
+  expect(result).toMatchObject({ action: EngineAction.EXECUTE_NODE, node_id: nodeId });
+  return result as ExecuteNode;
 }
 
-export async function readRunState(root: string, runId: string): Promise<RunState> {
-  return JSON.parse(
-    await readFile(path.join(root, ".workflow", "runs", runId, "run.json"), "utf8"),
-  ) as RunState;
+export function expectRequest(result: RunProgress, nodeId: string): RequestInput {
+  expect(result).toMatchObject({ action: EngineAction.REQUEST_INPUT, node_id: nodeId });
+  return result as RequestInput;
 }
 
-export function requirementsFiles(): Record<string, string> {
-  return {
-    "requirements.md": "# Requirements\n",
-    "fragments/REQ-001.md": "# REQ-001\n",
-    "open-questions.md": "无\n",
-  };
+export async function readState(root: string, runId: string): Promise<RunState> {
+  const file = path.join(root, "home", "runs", runId, "run.json");
+  return JSON.parse(await readFile(file, "utf8")) as RunState;
 }
 
-export function solutionFiles(): Record<string, string> {
-  return { "solution.md": "# Solution\n" };
+export function runDir(root: string, runId: string): string {
+  return path.join(root, "home", "runs", runId);
 }
 
-export function buildFiles(): Record<string, string> {
-  return { "build-report.md": "# Build\n" };
-}
+// ─── 工作流样例 ──────────────────────────────────────────────────────────────
 
-export function verifyFiles(): Record<string, string> {
-  return { "verification.md": "# Verification\n" };
-}
-
-export async function completeWorkflow(root: string, runId: string) {
-  for (const [nodeId, files] of [
-    ["requirements", requirementsFiles()],
-    ["solution", solutionFiles()],
-    ["build", buildFiles()],
-    ["verify", verifyFiles()],
-  ] as const) {
-    const result = await act(root, runId, nodeId, files, {
-      status: "completed",
-    });
-    if (nodeId === "verify") return result;
-  }
-  throw new Error("Workflow fixture has no verification node");
-}
-
-export async function createFixture(): Promise<string> {
-  const root = await mkdtemp(path.join(os.tmpdir(), "workflow-engine-"));
-  temporaryRoots.push(root);
-  await mkdir(path.join(root, ".agents", "skills", "kora-wf", "workflows"), {
-    recursive: true,
-  });
-
-  for (const skill of [
-    "webapp-requirements",
-    "webapp-solution-review",
-    "webapp-build",
-    "webapp-verify",
-  ]) {
-    const skillDir = path.join(root, ".agents", "skills", skill);
-    await mkdir(skillDir, { recursive: true });
-    await writeFile(
-      path.join(skillDir, "SKILL.md"),
-      `---\nname: ${skill}\ndescription: Fixture skill.\n---\n`,
-      "utf8",
-    );
-  }
-
-  await writeFile(
-    workflowFilePath(root, "test"),
-    `id: test
+/** 线性：plan → build → verify。 */
+export const LINEAR = `
+id: linear
 params:
   project_dir:
     default: ./app
-    description: WebApp project directory
 nodes:
-  - id: requirements
-    skill: webapp-requirements
-    next: solution
+  - id: plan
+    skill: planner
+    next: build
     inputs:
       project_dir: \${params.project_dir}
     outputs:
-      requirements:
-        path: requirements.md
-        type: file
-      fragments:
-        path: fragments
-        type: directory
-      open_questions:
-        path: open-questions.md
-        type: file
-  - id: solution
-    skill: webapp-solution-review
-    next: build
-    inputs:
-      requirements: \${nodes.requirements.outputs.requirements}
-    outputs:
-      solution:
-        path: solution.md
-        type: file
+      plan: { path: plan.md }
+      notes: { path: notes, type: directory }
   - id: build
-    skill: webapp-build
+    skill: builder
     next: verify
     inputs:
-      solution: \${nodes.solution.outputs.solution}
+      plan: \${nodes.plan.outputs.plan}
     outputs:
-      build_report:
-        path: build-report.md
-        type: file
+      report: { path: report.md }
+      extra: { path: extra.md, required: false }
   - id: verify
-    skill: webapp-verify
+    skill: verifier
     inputs:
-      build_report: \${nodes.build.outputs.build_report}
+      report: \${nodes.build.outputs.report}
+      extra: \${nodes.build.outputs.extra?}
     outputs:
-      verification:
-        path: verification.md
-        type: file
-`,
-    "utf8",
-  );
+      verification: { path: verification.md }
+`;
 
-  return root;
-}
-
-export function startBranchWorkflow(root: string) {
-  return startRun(envFor(root), { workflow: "branch" });
-}
-
-export function startNestedBranchWorkflow(root: string) {
-  return startRun(envFor(root), { workflow: "nested" });
-}
-
-export async function createBranchFixture(): Promise<string> {
-  const root = await createFixture();
-  await writeFile(
-    workflowFilePath(root, "branch"),
-    `id: branch
+/** 分支 + 循环：review 选择 approved 结束、revise 回到 fix → review。 */
+export const LOOP = `
+id: loop
 nodes:
-  - id: start
-    skill: webapp-requirements
-    next: decide
+  - id: draft
+    skill: writer
+    next: review
     outputs:
-      seed:
-        path: seed.md
-        type: file
+      doc: { path: doc.md }
+  - id: review
+    skill: reviewer
+    branch:
+      approved: $end
+      revise: fix
+    inputs:
+      doc: \${nodes.draft.outputs.doc}
+      fix: \${nodes.fix.outputs.patch?}
+    outputs:
+      review: { path: review.md }
+  - id: fix
+    skill: writer
+    next: review
+    inputs:
+      review: \${nodes.review.outputs.review}
+      previous: \${nodes.fix.outputs.patch?}
+    outputs:
+      patch: { path: patch.md }
+`;
+
+/** XOR 分支后汇合：decide → (left | right) → merge。 */
+export const BRANCH = `
+id: branch
+nodes:
   - id: decide
-    skill: webapp-solution-review
+    skill: decider
     branch:
-      approved: left
-      revise: right
-    outputs: {}
+      left: left
+      right: right
+    outputs:
+      decision: { path: decision.md }
   - id: left
-    skill: webapp-build
-    next: left_leaf
-    outputs: {}
-  - id: left_leaf
-    skill: webapp-verify
+    skill: worker
     next: merge
-    outputs:
-      report:
-        path: report.md
-        type: file
+    outputs: {}
   - id: right
-    skill: webapp-build
-    next: right_leaf
-    outputs: {}
-  - id: right_leaf
-    skill: webapp-verify
+    skill: worker
     next: merge
-    outputs:
-      report:
-        path: report.md
-        type: file
+    outputs: {}
   - id: merge
-    skill: webapp-verify
-    next: final
+    skill: merger
     inputs:
-      seed: \${nodes.start.outputs.seed}
-    outputs: {}
-  - id: final
-    skill: webapp-requirements
-    outputs: {}
-`,
-    "utf8",
-  );
-  return root;
-}
-
-export async function createNestedBranchFixture(): Promise<string> {
-  const root = await createFixture();
-  await writeFile(
-    workflowFilePath(root, "nested"),
-    `id: nested
-nodes:
-  - id: start
-    skill: webapp-requirements
-    next: outer
-    outputs: {}
-  - id: outer
-    skill: webapp-solution-review
-    branch:
-      approved: inner
-      revise: right
-    outputs: {}
-  - id: inner
-    skill: webapp-solution-review
-    branch:
-      fast: fast
-      full: full
-    outputs: {}
-  - id: fast
-    skill: webapp-build
-    next: fast_leaf
-    outputs: {}
-  - id: fast_leaf
-    skill: webapp-verify
-    next: merge
-    outputs:
-      report:
-        path: report.md
-        type: file
-  - id: full
-    skill: webapp-build
-    next: full_leaf
-    outputs: {}
-  - id: full_leaf
-    skill: webapp-verify
-    next: merge
-    outputs:
-      report:
-        path: report.md
-        type: file
-  - id: right
-    skill: webapp-build
-    outputs: {}
-  - id: merge
-    skill: webapp-verify
-    outputs: {}
-`,
-    "utf8",
-  );
-  return root;
-}
+      decision: \${nodes.decide.outputs.decision}
+`;
