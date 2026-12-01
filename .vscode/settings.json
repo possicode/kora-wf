@@ -30,6 +30,7 @@
     "datetime",
     "esbuild",
     "frontmatter",
+    "hono",
     "kora",
     "outfile",
     "possicode",

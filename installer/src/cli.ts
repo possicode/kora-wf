@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { registerInstallCommand } from "./commands/install.js";
+import { registerBoardCommand } from "./commands/board.js";
 
 const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -25,6 +26,10 @@ program
 
 registerInstallCommand(program, {
   sourceRoot: path.join(packageRoot, "assets"),
+});
+
+registerBoardCommand(program, {
+  staticRoot: path.join(packageRoot, "web"),
 });
 
 await program.parseAsync(process.argv);
