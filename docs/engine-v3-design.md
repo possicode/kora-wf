@@ -276,8 +276,7 @@ v2 的 `status`、`current_node_id`、`revision`、`attempt` 全部删除：它�
 ### 4.4 磁盘布局
 
 ```text
-~/.kora-wf/
-  workflows/                       用户级工作流
+<工作目录>/.workflow/
   runs/<run_id>/
     run.json
     workflow.json                  工作流快照
@@ -292,7 +291,7 @@ v2 的 `status`、`current_node_id`、`revision`、`attempt` 全部删除：它�
 
 - 每个 step 一个新目录，永不复用、永不删除。
   v2 的 `outputs: reset | keep` 选项随之消失：新 step 就是新目录，同一 step 的等待与回答共用目录。
-- 根目录固定为 `~/.kora-wf`，不支持覆盖。
+- 根目录为执行命令时所在工作目录下的 `.workflow/`，不支持覆盖；该目录不提交到仓库。
 
 ## 5. 协议
 
@@ -367,9 +366,9 @@ workflow: webapp
 node: { id: frontend, name: 前端代码实现, skill: webapp-frontend-implementation }
 step: 4
 workspace_root: /Users/me/project
-output_directory: /Users/me/.kora-wf/runs/.../steps/004-frontend/output
+output_directory: /Users/me/project/.workflow/runs/.../steps/004-frontend/output
 inputs:
-  solution: /Users/me/.kora-wf/runs/.../steps/002-solution/output/solution.md
+  solution: /Users/me/project/.workflow/runs/.../steps/002-solution/output/solution.md
   project_dir: ./app
   verification: null
 outputs:

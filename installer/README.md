@@ -25,7 +25,7 @@ kora-wf install
 - `--scope user`：安装到用户根目录，即用户级 `~/.agents/skills/`。
 - 工作流只从 kora-wf skill 的 `workflows/` 目录读取。
 - 节点 skill 从 kora-wf skill 的同级目录读取。
-- run 状态和产物写入 `~/.kora-wf/runs/`。
+- run 状态和产物写入执行命令时所在工作目录的 `.workflow/runs/`。
 
 ## 安装行为
 
