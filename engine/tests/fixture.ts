@@ -45,7 +45,7 @@ export function envFor(root: string): EngineEnv {
   return {
     workspaceRoot: root,
     dataDir: path.join(root, "home"),
-    workflowDirs: [path.join(root, "workflows")],
+    workflowDir: path.join(root, "workflows"),
   };
 }
 

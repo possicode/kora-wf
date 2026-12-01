@@ -24,8 +24,8 @@ export interface EngineEnv {
   workspaceRoot: string;
   /** 数据根目录，run 存放在 <dataDir>/runs/<run_id>/。 */
   dataDir: string;
-  /** 工作流查找目录，按顺序优先。 */
-  workflowDirs: readonly string[];
+  /** 工作流目录，存放 <id>.yaml。 */
+  workflowDir: string;
   /** 可选：检查节点执行者是否存在，只在 start 时调用。 */
   skillExists?: (skill: string) => boolean;
 }

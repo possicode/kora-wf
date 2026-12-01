@@ -12,7 +12,7 @@ import { type Run, persist } from "../run.js";
 
 /** 新开一个 run：加载工作流、解析参数、写快照，然后派发入口节点。 */
 export async function startRun(env: EngineEnv, input: StartInput): Promise<RunProgress> {
-  const { workflow } = await loadWorkflow(env.workflowDirs, input.workflow);
+  const { workflow } = await loadWorkflow(env.workflowDir, input.workflow);
   assertSkillsExist(env, workflow);
   const params = resolveWorkflowParams(workflow, input.params);
 

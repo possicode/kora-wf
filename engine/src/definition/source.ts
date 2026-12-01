@@ -9,8 +9,7 @@ import { WORKFLOW_NAME, type Workflow, workflowSchema, workflowSummarySchema } f
 import { validateWorkflow } from "./validate.js";
 
 /**
- * 工作流的来源：按搜索路径查找 YAML，以及 run 内的工作流快照。
- * 同名工作流取第一个目录中的那份。
+ * 工作流的来源：工作流目录中的 YAML，以及 run 内的工作流快照。
  */
 
 export interface LoadedWorkflow {
@@ -20,32 +19,23 @@ export interface LoadedWorkflow {
 }
 
 /** 列出全部可用工作流；单个文件解析失败时跳过，不阻断清单。 */
-export async function listWorkflows(dirs: readonly string[]): Promise<WorkflowSummary[]> {
-  const summaries = new Map<string, WorkflowSummary>();
-  for (const dir of dirs) {
-    for (const name of await workflowNames(dir)) {
-      if (summaries.has(name)) continue;
-      const summary = await readSummary(path.join(dir, `${name}.yaml`), name);
-      if (summary) summaries.set(name, summary);
-    }
+export async function listWorkflows(dir: string): Promise<WorkflowSummary[]> {
+  const summaries: WorkflowSummary[] = [];
+  for (const name of await workflowNames(dir)) {
+    const summary = await readSummary(path.join(dir, `${name}.yaml`), name);
+    if (summary) summaries.push(summary);
   }
-  return [...summaries.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return summaries;
 }
 
 /** 按名称查找、解析并完整校验工作流。 */
-export async function loadWorkflow(
-  dirs: readonly string[],
-  name: string,
-): Promise<LoadedWorkflow> {
+export async function loadWorkflow(dir: string, name: string): Promise<LoadedWorkflow> {
   if (!WORKFLOW_NAME.test(name)) {
     throw new EngineError(ErrorCode.INVALID_INPUT, `Invalid workflow name: ${name}`);
   }
-  const source = dirs.map((dir) => path.join(dir, `${name}.yaml`)).find((file) => existsSync(file));
-  if (!source) {
-    throw new EngineError(
-      ErrorCode.NOT_FOUND,
-      `Workflow "${name}" not found in: ${dirs.join(", ")}`,
-    );
+  const source = path.join(dir, `${name}.yaml`);
+  if (!existsSync(source)) {
+    throw new EngineError(ErrorCode.NOT_FOUND, `Workflow "${name}" not found in: ${dir}`);
   }
 
   const workflow = parseWorkflow(parseYamlDocument(await readFile(source, "utf8"), source), source);

@@ -197,33 +197,28 @@ nodes:
 });
 
 describe("workflow sources", () => {
-  it("searches directories in order and lists each id once", async () => {
+  it("lists and loads workflows from the workflow directory", async () => {
     const root = await createRoot({ linear: LINEAR });
-    const userDir = `${root}/user`;
-    const { mkdir, writeFile } = await import("node:fs/promises");
-    await mkdir(userDir, { recursive: true });
-    await writeFile(`${userDir}/linear.yaml`, LINEAR.replace("default: ./app", "default: ./user"));
-    await writeFile(`${userDir}/broken.yaml`, "id: broken\nnodes: oops\n");
-    await writeFile(`${userDir}/loop.yaml`, LOOP);
+    const { writeFile } = await import("node:fs/promises");
+    const dir = `${root}/workflows`;
+    await writeFile(`${dir}/broken.yaml`, "id: broken\nnodes: oops\n");
+    await writeFile(`${dir}/loop.yaml`, LOOP);
 
-    const dirs = [`${root}/workflows`, userDir];
-    const listed = await listWorkflows(dirs);
+    const listed = await listWorkflows(dir);
     expect(listed.map((summary) => summary.id)).toEqual(["broken", "linear", "loop"]);
-    expect(listed.find((summary) => summary.id === "linear")?.source).toBe(
-      `${root}/workflows/linear.yaml`,
-    );
+    expect(listed.find((summary) => summary.id === "linear")?.source).toBe(`${dir}/linear.yaml`);
 
-    const loaded = await loadWorkflow(dirs, "linear");
+    const loaded = await loadWorkflow(dir, "linear");
     expect(loaded.workflow.params.project_dir?.default).toBe("./app");
-    await expect(loadWorkflow(dirs, "broken")).rejects.toMatchObject({
+    await expect(loadWorkflow(dir, "broken")).rejects.toMatchObject({
       code: ErrorCode.WORKFLOW_INVALID,
     });
-    await expect(loadWorkflow(dirs, "ghost")).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+    await expect(loadWorkflow(dir, "ghost")).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
   });
 
   it("requires the workflow id to match the file name", async () => {
     const root = await createRoot();
     await writeWorkflow(root, "other", LINEAR);
-    await expect(loadWorkflow([`${root}/workflows`], "other")).rejects.toThrow(/does not match/);
+    await expect(loadWorkflow(`${root}/workflows`, "other")).rejects.toThrow(/does not match/);
   });
 });

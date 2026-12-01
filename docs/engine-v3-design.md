@@ -16,7 +16,7 @@ v3 只改一件根本的事：**run 状态从「按节点 id 存一份可改写�
 | 用户回答 | 只存在对话里，engine 不知道 | `answer` 命令落盘，写进 context.yaml |
 | 产物引用 | 只有必需引用（支配校验） | 必需引用 + 可选引用 `?`（可空，支撑循环反馈与可选产物） |
 | 工作流版本 | 每次重新加载 YAML 比哈希，改一个字就无法续跑 | `start` 时快照，续跑只读快照 |
-| 工作流来源 | 只能放在 `kora-wf/workflows/` | 搜索路径：项目 → 用户 → 内置 |
+| 工作流来源 | 只能放在 `kora-wf/workflows/` | 不变，仍只从 `<kora-wf 技能目录>/workflows/` 读取 |
 | 执行者 | engine 检查 `../<skill>/SKILL.md` | `skill` 对 engine 不透明，存在性由宿主注入的钩子检查 |
 | `id == skill` | 文档强制 | 取消；`id` 是实例，`skill` 是类型，同一技能可复用 |
 | 并发 | 无锁 | 写命令持有 run 级文件锁 |
@@ -200,12 +200,10 @@ v2 的「branch 目标必须互不相同」规则取消：它只服务于跳过�
 
 ### 3.6 工作流来源与快照
 
-- 查找顺序（同名取第一个）：
-  1. `<workspace>/.kora-wf/workflows/<id>.yaml`
-  2. `~/.kora-wf/workflows/<id>.yaml`
-  3. `<kora-wf 技能目录>/workflows/<id>.yaml`（内置示例）
-- 搜索路径由 `bin.ts` 组装后经 `EngineEnv.workflowDirs` 传入，engine 内部不拼路径。
-- `choose` 合并各来源，返回值带 `source` 字段，便于用户知道用的是哪一份。
+- 工作流只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取，即安装器装入的位置
+  （项目级 `.agents/skills/` 或用户级 `~/.agents/skills/`）。
+- 工作流目录由 `bin.ts` 组装后经 `EngineEnv.workflowDir` 传入，engine 内部不拼路径。
+- `choose` 列出全部工作流，返回值带 `source` 字段（YAML 文件路径）。
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照，
   不再依赖工作流目录，也不再需要哈希比较。改 YAML 只影响新 run。
 
@@ -294,7 +292,7 @@ v2 的 `status`、`current_node_id`、`revision`、`attempt` 全部删除：它�
 
 - 每个 step 一个新目录，永不复用、永不删除。
   v2 的 `outputs: reset | keep` 选项随之消失：新 step 就是新目录，同一 step 的等待与回答共用目录。
-- 根目录默认 `~/.kora-wf`，`bin.ts` 可通过环境变量 `KORA_WF_HOME` 覆盖。
+- 根目录固定为 `~/.kora-wf`，不支持覆盖。
 
 ## 5. 协议
 
@@ -645,6 +643,6 @@ type RunEvent =
 | 2 | 可选引用语法用末尾 `?` | 与「可空」直觉一致，只多一个字符 |
 | 3 | 用户回答走独立的 `answer` 命令 | 回答必须落盘，复用 `advance` 会混淆「节点上报」与「用户输入」 |
 | 4 | 入口固定为第一个节点 | 不另加 `start` 字段 |
-| 5 | 工作流查找顺序：项目 → 用户 → 内置 | 用户配置与框架安装目录分离 |
+| 5 | 工作流只从 kora-wf 技能目录的 `workflows/` 读取 | 与安装位置一致，只有一个来源 |
 | 6 | 循环上限用节点级 `max_visits`，可选；retry 不受限 | 可终止校验只排除强制死循环，排除不了节点反复选回边；超限交给用户决定，retry 即「再给一次机会」 |
 | 7 | 删除旧方案文档 | 避免多份规范互相矛盾 |
