@@ -3,7 +3,7 @@
 当用户消息以 `/kora-wf` 开头时，加载并遵循
 `.agents/skills/kora-wf/SKILL.md`。
 
-对用户只展示三种语法。新起不带任何参数，由壳子让用户选择工作流：
+对用户只展示四种语法，按指令行匹配，不解读意图。新起不带任何参数，由壳子让用户选择工作流：
 
 ```text
 /kora-wf
@@ -16,17 +16,25 @@
 workflow: <workflow-name>
 ```
 
-继续时 `run_id:` 是唯一的技能参数：
+继续已有 run：
 
 ```text
 /kora-wf
 run_id: <run-id>
 ```
 
+从指定节点重试已有 run：
+
+```text
+/kora-wf
+run_id: <run-id>
+retry: <node-id>
+```
+
 `workflow:` 只能指定工作流，不解读需求内容，也不决定工作流参数；做什么由工作流编排的节点决定。
 
 Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行 `choose`、`start`、
-`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名或 run id。
+`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名、run id 或重试节点。
 
 `.agents/skills/kora-wf/scripts/run.mjs` 是 `engine/` 的构建产物，不提交到仓库。在本仓库中
 处理 `/kora-wf` 前，若该文件不存在，或 `engine/src/` 有改动尚未重新构建，先执行：
