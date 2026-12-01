@@ -1,6 +1,7 @@
 # @possicode/kora-wf
 
-把 Codex workflow skill 及其内置的工作流定义增量安装到当前项目或用户根目录。
+把 kora-wf 工作流技能及其内置的工作流定义增量安装到当前项目或用户根目录，适用于支持
+`.agents/skills/` 约定的 agent。
 
 ## 使用
 

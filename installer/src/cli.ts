@@ -18,7 +18,7 @@ const program = new Command();
 
 program
   .name("kora-wf")
-  .description("向已有项目增量安装 Codex workflow skills 及其工作流定义")
+  .description("向当前项目或用户根目录增量安装 kora-wf 工作流技能及其工作流定义")
   .version(version)
   .showHelpAfterError("（使用 --help 查看可用命令）")
   .showSuggestionAfterError();
