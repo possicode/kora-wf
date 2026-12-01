@@ -1,10 +1,10 @@
 import type { JsonObject } from "../protocol/json.js";
 import { type RunEvent, RunEventType } from "./events.js";
-import { head } from "./query.js";
+import { headStep } from "./query.js";
 import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./schema.js";
 
 /**
- * 时间线的唯一修改方式：reduce(state, event) → 新状态。纯函数，不修改入参。
+ * 时间线的唯一修改方式：applyEvent(state, event) → 新状态。纯函数，不修改入参。
  */
 
 export interface NewRun {
@@ -27,11 +27,11 @@ export function initialState(run: NewRun): RunState {
   };
 }
 
-export function reduceAll(state: RunState, events: readonly RunEvent[]): RunState {
-  return events.reduce(reduce, state);
+export function applyEvents(state: RunState, events: readonly RunEvent[]): RunState {
+  return events.reduce(applyEvent, state);
 }
 
-export function reduce(state: RunState, event: RunEvent): RunState {
+export function applyEvent(state: RunState, event: RunEvent): RunState {
   switch (event.type) {
     case RunEventType.STEP_STARTED:
       return appendStep(state, {
@@ -109,7 +109,7 @@ function appendStep(state: RunState, step: Step): RunState {
 }
 
 function updateHead(state: RunState, update: (step: Step) => Step): RunState {
-  const { seq } = head(state);
+  const { seq } = headStep(state);
   return {
     ...state,
     steps: state.steps.map((step) => (step.seq === seq ? update(step) : step)),

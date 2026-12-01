@@ -4,13 +4,13 @@ import {
   type RunProgress,
 } from "../protocol/commands.js";
 import { stepPaths } from "../run/layout.js";
-import { head, latestOutputs, pendingQuestion, ticketOf } from "../run/query.js";
+import { headStep, latestOutputs, pendingQuestion, ticketOf } from "../run/query.js";
 import { type Step, StepStatus } from "../run/schema.js";
 import { type Run, nodeOfStep } from "./run.js";
 
 /** 把 run 当前状态翻译成对外返回值；只看 head，不做任何迁移。 */
 export function respond(run: Run): RunProgress {
-  const step = head(run.state);
+  const step = headStep(run.state);
   switch (step.status) {
     case StepStatus.RUNNING:
       return { action: EngineAction.EXECUTE_NODE, ...handoff(run, step) };

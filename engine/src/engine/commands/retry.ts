@@ -1,9 +1,9 @@
 import { findNode } from "../../definition/graph.js";
 import type { EngineEnv, RetryInput, RunProgress } from "../../protocol/commands.js";
 import { EngineError, ErrorCode } from "../../protocol/errors.js";
+import { applyEvent } from "../../run/apply.js";
 import { type RunEvent, RunEventType } from "../../run/events.js";
 import { latestStep } from "../../run/query.js";
-import { reduce } from "../../run/reduce.js";
 import { planDispatch } from "../dispatch.js";
 import { respond } from "../respond.js";
 import { persist, withRun } from "../run.js";
@@ -32,7 +32,7 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<RunPr
 
     const at = new Date().toISOString();
     const rewound: RunEvent = { type: RunEventType.REWOUND, fromSeq: previous.seq };
-    const plan = await planDispatch({ ...run, state: reduce(run.state, rewound) }, node, at);
+    const plan = await planDispatch({ ...run, state: applyEvent(run.state, rewound) }, node, at);
 
     await persist(run, [rewound, ...plan.events], plan.step);
     return respond(run);

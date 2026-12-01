@@ -10,14 +10,14 @@ export function activeSteps(state: RunState): Step[] {
   return state.steps.filter((step) => step.superseded_by === undefined);
 }
 
-export function head(state: RunState): Step {
+export function headStep(state: RunState): Step {
   const step = activeSteps(state).at(-1);
   if (!step) throw new Error(`Run "${state.run_id}" has no steps`);
   return step;
 }
 
 export function runStatus(state: RunState): RunStatus {
-  switch (head(state).status) {
+  switch (headStep(state).status) {
     case StepStatus.RUNNING:
     case StepStatus.WAITING:
       return RunStatus.ACTIVE;

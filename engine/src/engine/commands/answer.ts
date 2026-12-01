@@ -1,8 +1,8 @@
 import type { AnswerInput, EngineEnv, RunProgress } from "../../protocol/commands.js";
 import { type RunEvent, RunEventType } from "../../run/events.js";
 import { stepPaths } from "../../run/layout.js";
-import { head, runStatus } from "../../run/query.js";
-import { reduce } from "../../run/reduce.js";
+import { applyEvent } from "../../run/apply.js";
+import { headStep, runStatus } from "../../run/query.js";
 import { RunStatus, StepStatus } from "../../run/schema.js";
 import { buildContext } from "../dispatch.js";
 import { assertHeadAccepts } from "../guards.js";
@@ -18,7 +18,7 @@ export async function answerRun(env: EngineEnv, input: AnswerInput): Promise<Run
   return withRun(env, input.runId, async (run) => {
     if (runStatus(run.state) !== RunStatus.ACTIVE) return respond(run);
 
-    const step = head(run.state);
+    const step = headStep(run.state);
     assertHeadAccepts(
       run.state.run_id,
       step,
@@ -28,7 +28,7 @@ export async function answerRun(env: EngineEnv, input: AnswerInput): Promise<Run
     );
     const node = nodeOfStep(run, step);
     const event: RunEvent = { type: RunEventType.STEP_ANSWERED, answer: input.answer };
-    const answered = head(reduce(run.state, event));
+    const answered = headStep(applyEvent(run.state, event));
 
     // 等待期间时间线没有其他变化，重新解析得到与派发时相同的输入。
     const paths = stepPaths(run.paths.dir, step);

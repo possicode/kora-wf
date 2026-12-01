@@ -509,8 +509,8 @@ engine/src/
   run/                  只关心时间线，不知道 YAML 的存在
     schema.ts           run.json schema 与类型
     events.ts           RunEvent 定义
-    reduce.ts           reduce(state, event) → state（纯）
-    query.ts            有效时间线、head、run 状态、ticket、最新产物（纯）
+    apply.ts            applyEvent(state, event) → state（纯）
+    query.ts            有效时间线、head（headStep）、run 状态、ticket、最新产物（纯）
     invariants.ts       §4.3 不变量 1-3（纯）；不变量 4 需要工作流，由 engine/run.ts 检查
     layout.ts           路径约定（纯）
     store.ts            读写 run.json、原子写、锁（IO）
@@ -557,7 +557,7 @@ type RunEvent =
   | { type: "rewound"; fromSeq: number };
 ```
 
-一个命令产出一组事件，`reduce` 依次应用后一次落盘。时间戳由调用方放进事件，`reduce` 保持纯函数。
+一个命令产出一组事件，`applyEvents` 依次应用后一次落盘。时间戳由调用方放进事件，`applyEvent` 保持纯函数。
 
 ## 10. 从 v2 删除或替换的内容
 
@@ -592,7 +592,7 @@ type RunEvent =
 
 1. **protocol + definition**：schema（`$end`、`required`、`?` 引用）、graph（可达 / 可终止 / 支配在有环图上）、
    validate、source（搜索路径 + 快照）。
-2. **run**：schema、events、reduce、query、invariants、store（原子写 + 锁）。
+2. **run**：schema、events、apply、query、invariants、store（原子写 + 锁）。
 3. **artifacts**：注册表、file、directory、scan。
 4. **engine + cli + bin**：schedule、inputs、dispatch、respond、六个命令；删除 v2 的 `core/`、`state/`、`workflow/`。
 5. **技能与文档**：更新 `kora-wf/SKILL.md`、节点模板、`AGENTS.md`、webapp YAML 与五个节点技能；

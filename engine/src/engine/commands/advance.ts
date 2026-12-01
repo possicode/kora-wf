@@ -8,10 +8,10 @@ import {
   type RunProgress,
 } from "../../protocol/commands.js";
 import { EngineError, ErrorCode } from "../../protocol/errors.js";
+import { applyEvent } from "../../run/apply.js";
 import { type RunEvent, RunEventType } from "../../run/events.js";
 import { stepPaths } from "../../run/layout.js";
-import { head, runStatus } from "../../run/query.js";
-import { reduce } from "../../run/reduce.js";
+import { headStep, runStatus } from "../../run/query.js";
 import { RunStatus, StepStatus } from "../../run/schema.js";
 import { type DispatchPlan, planDispatch } from "../dispatch.js";
 import { assertHeadAccepts } from "../guards.js";
@@ -29,7 +29,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
   return withRun(env, input.runId, async (run) => {
     if (runStatus(run.state) !== RunStatus.ACTIVE) return respond(run);
 
-    const step = head(run.state);
+    const step = headStep(run.state);
     assertHeadAccepts(
       run.state.run_id,
       step,
@@ -47,7 +47,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
     let plan: DispatchPlan = { events: [] };
     if (outcome.type === RunEventType.STEP_COMPLETED) {
       const next = successorOf(run.workflow, node, branch);
-      if (next) plan = await planDispatch({ ...run, state: reduce(run.state, outcome) }, next, at);
+      if (next) plan = await planDispatch({ ...run, state: applyEvent(run.state, outcome) }, next, at);
     }
 
     await persist(run, [outcome, ...plan.events], plan.step);

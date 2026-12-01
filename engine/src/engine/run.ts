@@ -6,8 +6,8 @@ import type { EngineEnv } from "../protocol/commands.js";
 import { EngineError, ErrorCode } from "../protocol/errors.js";
 import type { RunEvent } from "../run/events.js";
 import { type RunPaths, type StepPaths, runPaths } from "../run/layout.js";
-import { activeSteps, head } from "../run/query.js";
-import { reduceAll } from "../run/reduce.js";
+import { applyEvents } from "../run/apply.js";
+import { activeSteps, headStep } from "../run/query.js";
 import { type RunState, type Step, StepStatus } from "../run/schema.js";
 import { readRunState, withRunLock, writeRunState, writeStepContext } from "../run/store.js";
 import { successorOf } from "./schedule.js";
@@ -60,7 +60,7 @@ export async function persist(
   step?: StepWrite,
 ): Promise<void> {
   if (step) await writeStepContext(step.paths, step.context, { fresh: step.fresh });
-  const next = reduceAll(run.state, events);
+  const next = applyEvents(run.state, events);
   await writeRunState(run.paths, next);
   run.state = next;
 }
@@ -97,7 +97,7 @@ function assertTimelineMatchesWorkflow(run: Run): void {
     }
   }
 
-  const last = head(run.state);
+  const last = headStep(run.state);
   if (last.status === StepStatus.COMPLETED) {
     const next = successorOf(run.workflow, nodeOfStep(run, last), last.branch);
     if (next) throw corrupted(`step ${last.seq} completed but successor "${next.id}" never started`);

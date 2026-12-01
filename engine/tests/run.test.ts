@@ -4,17 +4,17 @@ import { describe, expect, it } from "vitest";
 import { scanOutputs, verifyArtifact } from "../src/artifacts/scan.js";
 import { ArtifactType } from "../src/protocol/context.js";
 import { ErrorCode } from "../src/protocol/errors.js";
+import { applyEvents, initialState } from "../src/run/apply.js";
 import { type RunEvent, RunEventType } from "../src/run/events.js";
 import { assertRunInvariants } from "../src/run/invariants.js";
 import {
   activeSteps,
-  head,
+  headStep,
   latestCompleted,
   latestOutputs,
   runStatus,
   ticketOf,
 } from "../src/run/query.js";
-import { initialState, reduceAll } from "../src/run/reduce.js";
 import { type RunState, RunStatus, StepStatus } from "../src/run/schema.js";
 import { createRoot } from "./fixture.js";
 
@@ -22,22 +22,22 @@ const AT = "2026-12-01T00:00:00.000Z";
 const file = (name: string) => ({ path: `/out/${name}`, type: ArtifactType.FILE });
 
 function timeline(events: RunEvent[]): RunState {
-  return reduceAll(
+  return applyEvents(
     initialState({ runId: "r", workflowId: "w", workspaceRoot: "/ws", params: {}, at: AT }),
     events,
   );
 }
 
-describe("timeline reduce and queries", () => {
+describe("timeline apply and queries", () => {
   it("derives head, status and ticket from the steps", () => {
     const state = timeline([
       { type: RunEventType.STEP_STARTED, node: "a", at: AT },
       { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("a1") }, at: AT },
       { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
-    expect(head(state)).toMatchObject({ seq: 2, node: "b", status: StepStatus.RUNNING });
+    expect(headStep(state)).toMatchObject({ seq: 2, node: "b", status: StepStatus.RUNNING });
     expect(runStatus(state)).toBe(RunStatus.ACTIVE);
-    expect(ticketOf(head(state))).toBe("2.0");
+    expect(ticketOf(headStep(state))).toBe("2.0");
   });
 
   it("changes the ticket when a question is answered", () => {
@@ -47,7 +47,7 @@ describe("timeline reduce and queries", () => {
       { type: RunEventType.STEP_ANSWERED, answer: "A1" },
       { type: RunEventType.STEP_WAITING, question: "Q2?" },
     ]);
-    const step = head(state);
+    const step = headStep(state);
     expect(step.status).toBe(StepStatus.WAITING);
     expect(step.interactions).toEqual([{ question: "Q1?", answer: "A1" }, { question: "Q2?" }]);
     expect(ticketOf(step)).toBe("1.1");

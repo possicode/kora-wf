@@ -5,7 +5,7 @@ import { loadWorkflow, writeWorkflowSnapshot } from "../../definition/source.js"
 import type { EngineEnv, RunProgress, StartInput } from "../../protocol/commands.js";
 import { EngineError, ErrorCode } from "../../protocol/errors.js";
 import { newRunId, runPaths } from "../../run/layout.js";
-import { initialState } from "../../run/reduce.js";
+import { initialState } from "../../run/apply.js";
 import { planDispatch } from "../dispatch.js";
 import { respond } from "../respond.js";
 import { type Run, persist } from "../run.js";

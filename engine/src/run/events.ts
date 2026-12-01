@@ -12,8 +12,8 @@ export enum RunEventType {
 }
 
 /**
- * 时间线上的事件。一个命令产出一组事件，reduce 依次应用后一次落盘。
- * 时间戳由调用方放进事件，reduce 因此保持纯函数。
+ * 时间线上的事件。一个命令产出一组事件，applyEvents 依次应用后一次落盘。
+ * 时间戳由调用方放进事件，applyEvent 因此保持纯函数。
  */
 export type RunEvent =
   /** 追加一个 running step。 */
