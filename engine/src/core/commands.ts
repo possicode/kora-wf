@@ -15,11 +15,11 @@ import { discardNodeDirectory } from "../state/directory.js";
 import { isRunFinished, nodeState } from "../state/schema.js";
 import { commitTransition } from "../state/transitions.js";
 import { dispatchNode, recordNodeReport, settleRun } from "./dispatch.js";
-import { nodeAwaitingReport } from "./reports.js";
+import { nodeAwaitingReport } from "./report-guards.js";
 import { failureResult, finalResult, waitingResult } from "./results.js";
 import { createRun, loadRun, type Run } from "./run.js";
 import { assertNodeCanRetry, entryNode, nextNodeAfter } from "./scheduling.js";
-import { listWorkflows, loadWorkflow } from "../workflow/definition.js";
+import { listWorkflows, loadWorkflow } from "../workflow/loader.js";
 import { downstreamNodes, nodeById } from "../workflow/graph.js";
 import { resolveWorkflowParams } from "../workflow/params.js";
 import type { WorkflowNode } from "../workflow/schema.js";
@@ -45,7 +45,7 @@ export async function chooseWorkflow(env: Pick<EngineEnv, "skillRoot">): Promise
 export async function startRun(env: EngineEnv, input: StartInput): Promise<DispatchResult> {
   const { workflow, digest } = await loadWorkflow(env.skillRoot, input.workflow);
   const params = resolveWorkflowParams(workflow, input.params);
-  const run = await createRun(workflow, digest, params);
+  const run = await createRun(env.dataDir, workflow, digest, params);
 
   return dispatchNode(env, run, entryNode(workflow), { outputs: "reset" });
 }
@@ -59,7 +59,7 @@ export async function startRun(env: EngineEnv, input: StartInput): Promise<Dispa
  * - skipped → 当前节点不可能被跳过，属于状态损坏。
  */
 export async function continueRun(env: EngineEnv, input: ContinueInput): Promise<RunProgress> {
-  const run = await loadRun(env.skillRoot, input.runId);
+  const run = await loadRun(env, input.runId);
   const { workflow, state } = run;
 
   if (isRunFinished(state)) return finalResult(state);
@@ -113,7 +113,7 @@ async function resumeNode(
  * - completed → 沿选中的出边派发下一个节点，没有后继就收尾。
  */
 export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<RunProgress> {
-  const run = await loadRun(env.skillRoot, input.runId);
+  const run = await loadRun(env, input.runId);
 
   if (isRunFinished(run.state)) return finalResult(run.state);
 
@@ -137,7 +137,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
  * 目标节点可以是任意生命周期状态；attempt 作为累计执行次数保留。
  */
 export async function retryRun(env: EngineEnv, input: RetryInput): Promise<DispatchResult> {
-  const run = await loadRun(env.skillRoot, input.runId);
+  const run = await loadRun(env, input.runId);
   const node = nodeById(run.workflow, input.node);
   assertNodeCanRetry(run.workflow, run.state, node);
 

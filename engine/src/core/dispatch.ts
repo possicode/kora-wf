@@ -4,7 +4,7 @@ import type {
   EngineEnv,
   NodeContext,
   NodeReport,
-  ReportFailure,
+  RunFailed,
   RunFinished,
 } from "../protocol.js";
 import { scanOutputs } from "../state/artifacts.js";
@@ -15,7 +15,7 @@ import { type NodeChange, applyTransition, commitTransition } from "../state/tra
 import { resolveInputs } from "../workflow/inputs.js";
 import type { WorkflowNode } from "../workflow/schema.js";
 import { executeResult, failureResult, finalResult } from "./results.js";
-import { requireBranch } from "./reports.js";
+import { requireBranch } from "./report-guards.js";
 import type { Run } from "./run.js";
 import { assertWorkflowSettled, unselectedBranchSkips } from "./scheduling.js";
 
@@ -37,7 +37,7 @@ export interface DispatchOptions {
 
 /**
  * 把节点交给 agent：组装 context、准备节点目录、节点进入 running、revision +1 并落盘。
- * 输入解析失败时节点直接记为 failed 并返回 report_failure，不抛异常。
+ * 输入解析失败时节点直接记为 failed 并返回 run_failed，不抛异常。
  */
 export async function dispatchNode(
   env: EngineEnv,
@@ -152,7 +152,7 @@ async function failDispatch(
   run: Run,
   node: WorkflowNode,
   error: string,
-): Promise<ReportFailure> {
+): Promise<RunFailed> {
   await commitNodeFailure(run, node, error, {});
   return failureResult(run, node, error);
 }

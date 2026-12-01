@@ -3,7 +3,7 @@ import {
   EngineAction,
   type ExecuteNode,
   type NodeHandoff,
-  type ReportFailure,
+  type RunFailed,
   type RequestInput,
   type RunFinished,
   type RunOutputs,
@@ -29,9 +29,9 @@ export function waitingResult(run: Run, node: WorkflowNode): RequestInput {
 }
 
 /** 节点刚刚失败：带上出错节点、错误信息和已有产物。 */
-export function failureResult(run: Run, node: WorkflowNode, error: string): ReportFailure {
+export function failureResult(run: Run, node: WorkflowNode, error: string): RunFailed {
   return {
-    action: EngineAction.REPORT_FAILURE,
+    action: EngineAction.RUN_FAILED,
     run_id: run.state.run_id,
     node_id: node.id,
     error,
@@ -47,7 +47,7 @@ export function finalResult(state: RunState): RunFinished {
         ([, value]) => value.status === NodeStatus.FAILED,
       );
       return {
-        action: EngineAction.REPORT_FAILURE,
+        action: EngineAction.RUN_FAILED,
         run_id: state.run_id,
         ...(failed ? { node_id: failed[0] } : {}),
         error: failed?.[1].error ?? "Workflow failed",
@@ -57,7 +57,7 @@ export function finalResult(state: RunState): RunFinished {
 
     case RunStatus.COMPLETED:
       return {
-        action: EngineAction.REPORT_SUCCESS,
+        action: EngineAction.RUN_SUCCEEDED,
         run_id: state.run_id,
         outputs: aggregateOutputs(state),
       };

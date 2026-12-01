@@ -11,9 +11,12 @@ import {
 } from "./schema.js";
 import { validateWorkflowGraph } from "./graph.js";
 
-const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
+/**
+ * 工作流 YAML 的加载：枚举清单、解析并校验完整定义、计算内容哈希。
+ * 结构契约在 schema.ts，控制图校验在 graph.ts。
+ */
 
-export const WORKFLOW_DIRECTORY_LABEL = ".agents/skills/kora-wf/workflows";
+const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
 export function workflowDirectory(skillRoot: string): string {
   return path.join(skillRoot, "workflows");
@@ -57,9 +60,7 @@ export async function loadWorkflow(
 ): Promise<{ workflow: Workflow; digest: string }> {
   const filePath = path.join(workflowDirectory(skillRoot), `${workflowName}.yaml`);
   if (!existsSync(filePath)) {
-    throw new Error(
-      `Workflow not found: ${WORKFLOW_DIRECTORY_LABEL}/${workflowName}.yaml`,
-    );
+    throw new Error(`Workflow not found: ${filePath}`);
   }
 
   const source = await readFile(filePath, "utf8");
