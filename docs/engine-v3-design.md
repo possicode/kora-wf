@@ -323,15 +323,22 @@ CLI 解析沿用现有原则：未知选项、多余参数、与当前状态无�
 {
   "action": "execute_node",
   "run_id": "...",
-  "node_id": "frontend",
-  "skill": "webapp-frontend-implementation",
-  "ticket": "4.0",
-  "context_path": ".../steps/004-frontend/context.yaml",
-  "output_directory": ".../steps/004-frontend/output"
+  "node_id": "verify",
+  "skill": "webapp-verify",
+  "ticket": "5.0",
+  "context_path": ".../steps/005-verify/context.yaml",
+  "output_directory": ".../steps/005-verify/output",
+  "next": {                                  // 下一步子命令模板，见下文
+    "completed": ["advance <run-id> --ticket 5.0 --status completed --branch passed",
+                  "advance <run-id> --ticket 5.0 --status completed --branch rework"],
+    "waiting": "advance <run-id> --ticket 5.0 --status waiting --question \"<问题>\"",
+    "failed":  "advance <run-id> --ticket 5.0 --status failed --error \"<原因>\""
+  }
 }
 
-// request_input 额外带 question
-{ "action": "request_input", "...": "...", "question": "是否需要登录功能？" }
+// request_input 额外带 question，next 只有 answer
+{ "action": "request_input", "...": "...", "question": "是否需要登录功能？",
+  "next": { "answer": "answer <run-id> --ticket 5.0 --text \"<用户原话>\"" } }
 
 // 终态
 { "action": "run_succeeded", "run_id": "...", "outputs": { "verify.verification": { "path": "...", "type": "file" } } }
@@ -343,6 +350,16 @@ CLI 解析沿用现有原则：未知选项、多余参数、与当前状态无�
 
 `run_failed.outputs` 只汇总各节点最新的 completed 产物；失败 step 的半成品留在它的
 `output_directory` 里，路径可由 `node_id` 对应 step 推出，不再塞进状态。
+
+`next` 是下一步子命令模板，属于返回协议，由 `engine/respond.ts` 与返回值一同生成：
+
+- 不含脚本路径，由驱动技能自行拼接 `node "<skill-dir>/scripts/run.mjs"`；engine 只认子命令语法，不感知宿主约定。
+- 确定部分直接填入：`run_id`、`ticket`、合法分支键（均由 engine 生成或经 YAML 校验，不含空白与引号）。
+  `ticket` 与模板同次生成，必然是当前 step 的值。
+- 需要判断的部分留给 agent：选哪个 status / 分支，以及 `"<问题>"`、`"<原因>"`、`"<用户原话>"`
+  三个占位符的文本，引号转义由 agent 负责。
+- `completed` 恒为数组：无分支一条，有分支每个分支一条。
+- `run_succeeded`、`run_failed`、`choose_workflow` 不带 `next`（`retry` 由用户决定）。
 
 ### 5.3 context.yaml
 
@@ -394,6 +411,8 @@ interactions:
 ### 5.5 驱动技能（kora-wf SKILL.md）随之变化
 
 - 记录 `ticket` 代替 `node` + `revision`。
+- `advance` / `answer` 不再自己拼：从返回的 `next` 中选一条、填占位符后执行；技能中删去这两个命令的语法
+  与「ticket 原样使用」规则，保留 status 选择、业务分支、禁止代答等判断规则。
 - `request_input` 后：展示问题、结束本轮；用户回答后调用 `answer`，按返回的 `execute_node` 继续。
   删除「拿到回答后直接重做节点、不要 continue」这条规则。
 - 命令错误按 `code` 原样报告。
@@ -527,7 +546,7 @@ engine/src/
     schedule.ts         next(node, branch) → 节点 | END（纯）
     inputs.ts           按有效时间线解析 inputs（纯）
     dispatch.ts         派发规划：解析输入 + 复核产物 + 产生事件与 context
-    respond.ts          状态 → 返回值（纯）
+    respond.ts          状态 → 返回值，含 next 子命令模板（纯）
     guards.ts           写命令对 head 的前置检查：ticket、状态（纯）
     run.ts              Run 类型；加载（run.json + 快照 + 一致性）、加锁、一次性提交
     commands/
@@ -587,7 +606,6 @@ type RunEvent =
 - **fork（逻辑并行）**：head 从单个 step 扩展为待执行集合（frontier），仍然逐个交给 agent。
   ticket 按 step 区分，协议不变；只有 `schedule` 与 `query` 需要扩展，AND-join 的就绪判定届时再加。
 - **更多产物类型**：如 `json`（带 schema）、`markdown`（检查必需章节），注册即可。
-- **返回值附带下一步命令**：CLI 层在返回中附上预填好 ticket 的 `advance` / `answer` 命令，进一步精简驱动技能。
 - **run 列表**：`runs` 命令按工作区列出进行中的 run，免去用户记 run id。
 
 ## 12. 实施计划

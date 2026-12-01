@@ -111,19 +111,43 @@ export interface NodeHandoff {
   run_id: string;
   node_id: string;
   skill: string;
-  /** 交接凭证，advance / answer 时原样带回。 */
+  /** 交接凭证，已填入 next 的模板。 */
   ticket: string;
   context_path: string;
   output_directory: string;
 }
 
+/**
+ * 下一步子命令模板：
+ * - 不含脚本路径，由驱动技能自行拼接；
+ * - run_id、ticket、分支键已填入（均不含空白与引号）；
+ * - `"<...>"` 是占位符，自由文本由 agent 填写并负责转义。
+ */
+export const QUESTION_PLACEHOLDER = "<问题>";
+export const ERROR_PLACEHOLDER = "<原因>";
+export const ANSWER_PLACEHOLDER = "<用户原话>";
+
+/** execute_node 的候选：按上报状态各一项；completed 有分支时每个分支一条。 */
+export interface ExecuteNext {
+  completed: string[];
+  waiting: string;
+  failed: string;
+}
+
+/** request_input 的下一步：用户回答后提交。 */
+export interface RequestNext {
+  answer: string;
+}
+
 export interface ExecuteNode extends NodeHandoff {
   action: EngineAction.EXECUTE_NODE;
+  next: ExecuteNext;
 }
 
 export interface RequestInput extends NodeHandoff {
   action: EngineAction.REQUEST_INPUT;
   question: string;
+  next: RequestNext;
 }
 
 /** 各节点最新一次完成的产物，键为 "<节点id>.<产物名>"。 */

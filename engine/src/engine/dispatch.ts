@@ -1,3 +1,4 @@
+import { branchKeys } from "../definition/graph.js";
 import type { WorkflowNode } from "../definition/schema.js";
 import { verifyArtifact } from "../artifacts/scan.js";
 import type { Interaction, NodeContext } from "../protocol/context.js";
@@ -74,7 +75,7 @@ export function buildContext(
     output_directory: step.outputDir,
     inputs,
     outputs: node.outputs,
-    branches: node.branch ? Object.keys(node.branch) : [],
+    branches: branchKeys(node),
     interactions,
   };
 }

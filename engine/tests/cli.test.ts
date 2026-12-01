@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.js";
 import { parseNodeReport, parseParams } from "../src/cli/parse.js";
-import { EngineAction, ReportStatus } from "../src/protocol/commands.js";
+import {
+  ANSWER_PLACEHOLDER,
+  ERROR_PLACEHOLDER,
+  EngineAction,
+  type ExecuteNext,
+  QUESTION_PLACEHOLDER,
+  ReportStatus,
+  type RequestNext,
+} from "../src/protocol/commands.js";
 import { ErrorCode } from "../src/protocol/errors.js";
 import { BRANCH, LINEAR, createRoot, envFor, writeOutputs } from "./fixture.js";
 
@@ -24,6 +32,17 @@ async function cli(root: string, ...args: string[]) {
   stdout = "";
   const code = await main(args, envFor(root));
   return { code, output: JSON.parse(stdout) as Record<string, unknown> };
+}
+
+/** 模拟 shell 拆分模板：按空白切分，双引号内整体保留。 */
+function split(command: string): string[] {
+  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g), (match) => match[1] ?? match[2] ?? "");
+}
+
+/** 模拟 agent 填写占位符后执行。 */
+function fill(template: string, placeholder: string, text: string): string[] {
+  expect(template).toContain(`"${placeholder}"`);
+  return split(template.replace(placeholder, text));
 }
 
 describe("cli", () => {
@@ -49,6 +68,41 @@ describe("cli", () => {
 
     const continued = await cli(root, "continue", handoff.run_id);
     expect(continued.output).toEqual(advanced.output);
+  });
+
+  it("returns next command templates that run as-is once placeholders are filled", async () => {
+    const root = await createRoot({ branch: BRANCH });
+    const started = await cli(root, "start", "branch");
+    const handoff = started.output as { run_id: string; ticket: string; output_directory: string };
+    const next = started.output.next as ExecuteNext;
+    expect(started.output).not.toHaveProperty("branches");
+    expect(next).toEqual({
+      completed: [
+        `advance ${handoff.run_id} --ticket 1.0 --status completed --branch left`,
+        `advance ${handoff.run_id} --ticket 1.0 --status completed --branch right`,
+      ],
+      waiting: `advance ${handoff.run_id} --ticket 1.0 --status waiting --question "<问题>"`,
+      failed: `advance ${handoff.run_id} --ticket 1.0 --status failed --error "<原因>"`,
+    });
+
+    const asked = await cli(root, ...fill(next.waiting, QUESTION_PLACEHOLDER, "要哪边？"));
+    expect(asked.output).toMatchObject({ action: EngineAction.REQUEST_INPUT, question: "要哪边？" });
+    const answerNext = asked.output.next as RequestNext;
+    expect(answerNext.answer).toBe(`answer ${handoff.run_id} --ticket 1.0 --text "<用户原话>"`);
+
+    const resumed = await cli(root, ...fill(answerNext.answer, ANSWER_PLACEHOLDER, "右边"));
+    expect(resumed.output).toMatchObject({ action: EngineAction.EXECUTE_NODE, ticket: "1.1" });
+
+    await writeOutputs(handoff, { "decision.md": "x" });
+    const right = await cli(root, ...split((resumed.output.next as ExecuteNext).completed[1] ?? ""));
+    expect(right.output).toMatchObject({ action: EngineAction.EXECUTE_NODE, node_id: "right" });
+    const rightNext = right.output.next as ExecuteNext;
+    expect(rightNext.completed).toEqual([`advance ${handoff.run_id} --ticket 2.0 --status completed`]);
+
+    const merge = await cli(root, ...split(rightNext.completed[0] ?? ""));
+    const failed = await cli(root, ...fill((merge.output.next as ExecuteNext).failed, ERROR_PLACEHOLDER, "坏了"));
+    expect(failed.output).toMatchObject({ action: EngineAction.RUN_FAILED, error: "坏了" });
+    expect(failed.output).not.toHaveProperty("next");
   });
 
   it("ignores unknown options and extra arguments", async () => {

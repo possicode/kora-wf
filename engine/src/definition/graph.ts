@@ -22,6 +22,11 @@ export function successorTargets(node: WorkflowNode): string[] {
   return [END];
 }
 
+/** 节点可选的分支键；没有分支为空。 */
+export function branchKeys(node: WorkflowNode): string[] {
+  return Object.keys(node.branch ?? {});
+}
+
 /** 从入口可达的节点。 */
 export function reachableFromEntry(workflow: Workflow): Set<string> {
   const reached = new Set<string>();
