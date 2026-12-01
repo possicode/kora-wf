@@ -1,10 +1,10 @@
 id: webapp
-description: 从碎片需求开始，确认方案并构建和验收一个 0-1 WebApp
+description: 从碎片需求开始，确认方案并构建和验收一个纯前端小应用
 
 params:
   project_dir:
     default: ./app
-    description: WebApp 项目根目录
+    description: 前端应用项目根目录
 
 nodes:
   - id: requirements
@@ -26,9 +26,7 @@ nodes:
   - id: solution
     name: 分析合理性与确认方案
     skill: webapp-solution-review
-    branch:
-      frontend: frontend
-      backend: backend
+    next: build
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       fragments: ${nodes.requirements.outputs.fragments}
@@ -37,21 +35,9 @@ nodes:
       solution:
         path: solution.md
 
-  - id: backend
-    name: 后端代码实现
-    skill: webapp-backend-implementation
-    next: frontend
-    inputs:
-      requirements: ${nodes.requirements.outputs.requirements}
-      solution: ${nodes.solution.outputs.solution}
-      project_dir: ${params.project_dir}
-    outputs:
-      backend_report:
-        path: backend-report.md
-
-  - id: frontend
-    name: 前端代码实现
-    skill: webapp-frontend-implementation
+  - id: build
+    name: 实现并构建前端应用
+    skill: webapp-build
     next: verify
     max_visits: 5
     inputs:
@@ -60,19 +46,19 @@ nodes:
       project_dir: ${params.project_dir}
       verification: ${nodes.verify.outputs.verification?}
     outputs:
-      frontend_report:
-        path: frontend-report.md
+      build_report:
+        path: build-report.md
 
   - id: verify
     name: 按需求文档验收
     skill: webapp-verify
     branch:
       passed: $end
-      rework: frontend
+      rework: build
     inputs:
       requirements: ${nodes.requirements.outputs.requirements}
       solution: ${nodes.solution.outputs.solution}
-      frontend_report: ${nodes.frontend.outputs.frontend_report}
+      build_report: ${nodes.build.outputs.build_report}
       project_dir: ${params.project_dir}
     outputs:
       verification:

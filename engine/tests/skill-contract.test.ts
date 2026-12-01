@@ -25,12 +25,15 @@ async function bundledWorkflows(): Promise<Workflow[]> {
 }
 
 describe("bundled workflows and node skills", () => {
-  it("routes the webapp through an optional backend and a verification rework loop", async () => {
+  it("routes the frontend-only webapp through a build and verification rework loop", async () => {
     const webapp = (await bundledWorkflows()).find((workflow) => workflow.id === "webapp");
     const nodes = new Map(webapp?.nodes.map((node) => [node.id, node]));
-    expect(nodes.get("solution")?.branch).toEqual({ frontend: "frontend", backend: "backend" });
-    expect(nodes.get("backend")?.next).toBe("frontend");
-    expect(nodes.get("verify")?.branch).toEqual({ passed: "$end", rework: "frontend" });
+    expect([...nodes.keys()]).toEqual(["requirements", "solution", "build", "verify"]);
+    expect(nodes.get("requirements")?.next).toBe("solution");
+    expect(nodes.get("solution")?.next).toBe("build");
+    expect(nodes.get("build")?.next).toBe("verify");
+    expect(nodes.get("build")?.max_visits).toBe(5);
+    expect(nodes.get("verify")?.branch).toEqual({ passed: "$end", rework: "build" });
   });
 
   it("requires every node skill to match its I/O names and result rules", async () => {
