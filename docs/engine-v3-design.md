@@ -603,7 +603,9 @@ type RunEvent =
 
 - **fork（逻辑并行）**：head 从单个 step 扩展为待执行集合（frontier），仍然逐个交给 agent。
   ticket 按 step 区分，协议不变；只有 `schedule` 与 `query` 需要扩展，AND-join 的就绪判定届时再加。
-- **更多产物类型**：如 `json`（带 schema）、`markdown`（检查必需章节），注册即可。
+- **更多产物校验规则**：如 `json`（校验能解析并符合 schema）、`markdown`（校验包含必需章节）。
+  现有 `file` 类型已可产出任意格式文件，只检查非空；新规则需在 YAML 产物声明中增加配置
+  （如 `schema`、`sections`），并让 `ArtifactKind.inspect` 能读到这些配置，再注册到 `artifactKinds`。
 - **run 列表**：`runs` 命令按工作区列出进行中的 run，免去用户记 run id。
 
 ## 12. 实施计划
