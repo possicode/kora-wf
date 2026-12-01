@@ -8,7 +8,7 @@ import {
   type RunProgress,
 } from "../../protocol/commands.js";
 import { EngineError, ErrorCode } from "../../protocol/errors.js";
-import type { RunEvent } from "../../run/events.js";
+import { type RunEvent, RunEventType } from "../../run/events.js";
 import { stepPaths } from "../../run/layout.js";
 import { head, runStatus } from "../../run/query.js";
 import { reduce } from "../../run/reduce.js";
@@ -45,7 +45,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
     const outcome = reportEvent(input.report, scan, branch, at);
 
     let plan: DispatchPlan = { events: [] };
-    if (outcome.type === "step_completed") {
+    if (outcome.type === RunEventType.STEP_COMPLETED) {
       const next = successorOf(run.workflow, node, branch);
       if (next) plan = await planDispatch({ ...run, state: reduce(run.state, outcome) }, next, at);
     }
@@ -86,15 +86,15 @@ function reportEvent(
 ): RunEvent {
   switch (report.status) {
     case ReportStatus.WAITING:
-      return { type: "step_waiting", question: report.question };
+      return { type: RunEventType.STEP_WAITING, question: report.question };
     case ReportStatus.FAILED:
-      return { type: "step_failed", error: report.error, at };
+      return { type: RunEventType.STEP_FAILED, error: report.error, at };
     case ReportStatus.COMPLETED:
       if (scan.issues.length > 0) {
-        return { type: "step_failed", error: scan.issues.join("; "), at };
+        return { type: RunEventType.STEP_FAILED, error: scan.issues.join("; "), at };
       }
       return {
-        type: "step_completed",
+        type: RunEventType.STEP_COMPLETED,
         outputs: scan.outputs,
         ...(branch !== undefined ? { branch } : {}),
         at,

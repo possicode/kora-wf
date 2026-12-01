@@ -3,7 +3,7 @@ import { verifyArtifact } from "../artifacts/scan.js";
 import type { Interaction, NodeContext } from "../protocol/context.js";
 import { EngineError, ErrorCode } from "../protocol/errors.js";
 import type { JsonObject } from "../protocol/json.js";
-import type { RunEvent } from "../run/events.js";
+import { type RunEvent, RunEventType } from "../run/events.js";
 import { stepPaths } from "../run/layout.js";
 import { type ReferencedArtifact, resolveInputs } from "./inputs.js";
 import type { Run, StepWrite } from "./run.js";
@@ -29,7 +29,7 @@ export async function planDispatch(run: Run, node: WorkflowNode, at: string): Pr
   const resolution = resolveInputs(node, run.state);
   if (resolution.issues.length > 0) {
     return {
-      events: [{ type: "step_rejected", node: node.id, error: resolution.issues.join("; "), at }],
+      events: [{ type: RunEventType.STEP_REJECTED, node: node.id, error: resolution.issues.join("; "), at }],
     };
   }
   await assertArtifactsIntact(run, node, resolution.artifacts);
@@ -37,7 +37,7 @@ export async function planDispatch(run: Run, node: WorkflowNode, at: string): Pr
   const seq = run.state.steps.length + 1;
   const paths = stepPaths(run.paths.dir, { seq, node: node.id });
   return {
-    events: [{ type: "step_started", node: node.id, at }],
+    events: [{ type: RunEventType.STEP_STARTED, node: node.id, at }],
     step: {
       paths,
       context: buildContext(run, node, { seq, outputDir: paths.outputDir }, resolution.inputs, []),

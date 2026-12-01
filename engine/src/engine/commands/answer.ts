@@ -1,5 +1,5 @@
 import type { AnswerInput, EngineEnv, RunProgress } from "../../protocol/commands.js";
-import type { RunEvent } from "../../run/events.js";
+import { type RunEvent, RunEventType } from "../../run/events.js";
 import { stepPaths } from "../../run/layout.js";
 import { head, runStatus } from "../../run/query.js";
 import { reduce } from "../../run/reduce.js";
@@ -27,7 +27,7 @@ export async function answerRun(env: EngineEnv, input: AnswerInput): Promise<Run
       "there is no pending question to answer",
     );
     const node = nodeOfStep(run, step);
-    const event: RunEvent = { type: "step_answered", answer: input.answer };
+    const event: RunEvent = { type: RunEventType.STEP_ANSWERED, answer: input.answer };
     const answered = head(reduce(run.state, event));
 
     // 等待期间时间线没有其他变化，重新解析得到与派发时相同的输入。

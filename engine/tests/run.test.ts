@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { scanOutputs, verifyArtifact } from "../src/artifacts/scan.js";
 import { ArtifactType } from "../src/protocol/context.js";
 import { ErrorCode } from "../src/protocol/errors.js";
-import type { RunEvent } from "../src/run/events.js";
+import { type RunEvent, RunEventType } from "../src/run/events.js";
 import { assertRunInvariants } from "../src/run/invariants.js";
 import {
   activeSteps,
@@ -31,9 +31,9 @@ function timeline(events: RunEvent[]): RunState {
 describe("timeline reduce and queries", () => {
   it("derives head, status and ticket from the steps", () => {
     const state = timeline([
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_completed", outputs: { doc: file("a1") }, at: AT },
-      { type: "step_started", node: "b", at: AT },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("a1") }, at: AT },
+      { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
     expect(head(state)).toMatchObject({ seq: 2, node: "b", status: StepStatus.RUNNING });
     expect(runStatus(state)).toBe(RunStatus.ACTIVE);
@@ -42,10 +42,10 @@ describe("timeline reduce and queries", () => {
 
   it("changes the ticket when a question is answered", () => {
     const state = timeline([
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_waiting", question: "Q1?" },
-      { type: "step_answered", answer: "A1" },
-      { type: "step_waiting", question: "Q2?" },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_WAITING, question: "Q1?" },
+      { type: RunEventType.STEP_ANSWERED, answer: "A1" },
+      { type: RunEventType.STEP_WAITING, question: "Q2?" },
     ]);
     const step = head(state);
     expect(step.status).toBe(StepStatus.WAITING);
@@ -55,14 +55,14 @@ describe("timeline reduce and queries", () => {
 
   it("rewinds by superseding the target step and everything after it", () => {
     const state = timeline([
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_completed", outputs: { doc: file("a1") }, at: AT },
-      { type: "step_started", node: "b", at: AT },
-      { type: "step_completed", outputs: { doc: file("b1") }, at: AT },
-      { type: "step_started", node: "c", at: AT },
-      { type: "step_failed", error: "boom", at: AT },
-      { type: "rewound", fromSeq: 2 },
-      { type: "step_started", node: "b", at: AT },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("a1") }, at: AT },
+      { type: RunEventType.STEP_STARTED, node: "b", at: AT },
+      { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("b1") }, at: AT },
+      { type: RunEventType.STEP_STARTED, node: "c", at: AT },
+      { type: RunEventType.STEP_FAILED, error: "boom", at: AT },
+      { type: RunEventType.REWOUND, fromSeq: 2 },
+      { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
     expect(state.steps.map((step) => step.superseded_by)).toEqual([undefined, 4, 4, undefined]);
     expect(activeSteps(state).map((step) => step.node)).toEqual(["a", "b"]);
@@ -73,10 +73,10 @@ describe("timeline reduce and queries", () => {
 
   it("reports the latest completed outputs of each node", () => {
     const state = timeline([
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_completed", outputs: { doc: file("a1"), opt: file("o1") }, at: AT },
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_completed", outputs: { doc: file("a2") }, at: AT },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("a1"), opt: file("o1") }, at: AT },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("a2") }, at: AT },
     ]);
     expect(latestOutputs(state)).toEqual({ "a.doc": file("a2") });
     expect(runStatus(state)).toBe(RunStatus.SUCCEEDED);
@@ -84,9 +84,9 @@ describe("timeline reduce and queries", () => {
 
   it("detects broken timelines", () => {
     const valid = timeline([
-      { type: "step_started", node: "a", at: AT },
-      { type: "step_failed", error: "x", at: AT },
-      { type: "step_started", node: "b", at: AT },
+      { type: RunEventType.STEP_STARTED, node: "a", at: AT },
+      { type: RunEventType.STEP_FAILED, error: "x", at: AT },
+      { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
     expect(() => assertRunInvariants(valid)).toThrow(/step 1 is failed/);
     expect(() => assertRunInvariants(timeline([]))).toThrow(/empty/);

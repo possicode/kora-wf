@@ -1,5 +1,5 @@
 import type { JsonObject } from "../protocol/json.js";
-import type { RunEvent } from "./events.js";
+import { type RunEvent, RunEventType } from "./events.js";
 import { head } from "./query.js";
 import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./schema.js";
 
@@ -33,7 +33,7 @@ export function reduceAll(state: RunState, events: readonly RunEvent[]): RunStat
 
 export function reduce(state: RunState, event: RunEvent): RunState {
   switch (event.type) {
-    case "step_started":
+    case RunEventType.STEP_STARTED:
       return appendStep(state, {
         seq: nextSeq(state),
         node: event.node,
@@ -42,7 +42,7 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         interactions: [],
       });
 
-    case "step_rejected":
+    case RunEventType.STEP_REJECTED:
       return appendStep(state, {
         seq: nextSeq(state),
         node: event.node,
@@ -53,14 +53,14 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         error: event.error,
       });
 
-    case "step_waiting":
+    case RunEventType.STEP_WAITING:
       return updateHead(state, (step) => ({
         ...step,
         status: StepStatus.WAITING,
         interactions: [...step.interactions, { question: event.question }],
       }));
 
-    case "step_answered":
+    case RunEventType.STEP_ANSWERED:
       return updateHead(state, (step) => ({
         ...step,
         status: StepStatus.RUNNING,
@@ -69,7 +69,7 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         ),
       }));
 
-    case "step_completed":
+    case RunEventType.STEP_COMPLETED:
       return updateHead(state, (step) => ({
         ...step,
         status: StepStatus.COMPLETED,
@@ -78,7 +78,7 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         ...(event.branch !== undefined ? { branch: event.branch } : {}),
       }));
 
-    case "step_failed":
+    case RunEventType.STEP_FAILED:
       return updateHead(state, (step) => ({
         ...step,
         status: StepStatus.FAILED,
@@ -86,7 +86,7 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         error: event.error,
       }));
 
-    case "rewound": {
+    case RunEventType.REWOUND: {
       const supersededBy = nextSeq(state);
       return {
         ...state,
