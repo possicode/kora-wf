@@ -12,7 +12,7 @@ import { applyEvent } from "../../run/apply.js";
 import { type RunEvent, RunEventType } from "../../run/events.js";
 import { stepPaths } from "../../run/layout.js";
 import { headStep, runStatus } from "../../run/query.js";
-import { RunStatus, StepStatus } from "../../run/schema.js";
+import { formatTimestamp, RunStatus, StepStatus } from "../../run/schema.js";
 import { type DispatchPlan, planDispatch } from "../dispatch.js";
 import { assertHeadAccepts } from "../guards.js";
 import { respond } from "../respond.js";
@@ -41,7 +41,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
     const branch = selectedBranch(node, input.report);
 
     const scan = await scanOutputs(stepPaths(run.paths.dir, step).outputDir, node.outputs);
-    const at = new Date().toISOString();
+    const at = formatTimestamp(new Date());
     const outcome = reportEvent(input.report, scan, branch, at);
 
     let plan: DispatchPlan = { events: [] };

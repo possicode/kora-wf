@@ -4,6 +4,7 @@ import { EngineError, ErrorCode } from "../../protocol/errors.js";
 import { applyEvent } from "../../run/apply.js";
 import { type RunEvent, RunEventType } from "../../run/events.js";
 import { latestStep } from "../../run/query.js";
+import { formatTimestamp } from "../../run/schema.js";
 import { planDispatch } from "../dispatch.js";
 import { respond } from "../respond.js";
 import { persist, withRun } from "../run.js";
@@ -30,7 +31,7 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<RunPr
       );
     }
 
-    const at = new Date().toISOString();
+    const at = formatTimestamp(new Date());
     const rewound: RunEvent = { type: RunEventType.REWOUND, fromSeq: previous.seq };
     const plan = await planDispatch({ ...run, state: applyEvent(run.state, rewound) }, node, at, {
       ignoreVisitLimit: true,

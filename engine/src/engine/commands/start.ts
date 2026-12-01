@@ -6,6 +6,7 @@ import type { EngineEnv, RunProgress, StartInput } from "../../protocol/commands
 import { EngineError, ErrorCode } from "../../protocol/errors.js";
 import { newRunId, runPaths } from "../../run/layout.js";
 import { initialState } from "../../run/apply.js";
+import { formatTimestamp } from "../../run/schema.js";
 import { planDispatch } from "../dispatch.js";
 import { respond } from "../respond.js";
 import { type Run, persist } from "../run.js";
@@ -17,7 +18,7 @@ export async function startRun(env: EngineEnv, input: StartInput): Promise<RunPr
   const params = resolveWorkflowParams(workflow, input.params);
 
   const now = new Date();
-  const at = now.toISOString();
+  const at = formatTimestamp(now);
   const runId = newRunId(workflow.id, now);
   const run: Run = {
     paths: runPaths(env.dataDir, runId),

@@ -34,15 +34,32 @@ const interactionSchema = z.object({
   answer: z.string().optional(),
 });
 
+/**
+ * run.json 的时间格式：本地时区的 ISO 8601（带偏移量），和 formatTimestamp 配套。
+ * offset: true 同时接受历史文件里的 UTC（Z）写法，`new Date()` 两种都能解析。
+ */
+const timestampSchema = z.iso.datetime({ offset: true });
+
+export function formatTimestamp(now: Date): string {
+  const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+  const offset = -now.getTimezoneOffset();
+  return (
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` +
+    `T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}` +
+    `.${pad(now.getMilliseconds(), 3)}` +
+    `${offset >= 0 ? "+" : "-"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`
+  );
+}
+
 /** 节点的一次执行。 */
 export const stepSchema = z.object({
   /** 从 1 连续递增。 */
   seq: z.number().int().positive(),
   node: z.string(),
   status: z.enum(StepStatus),
-  started_at: z.iso.datetime(),
+  started_at: timestampSchema,
   /** completed / failed 时记录。 */
-  finished_at: z.iso.datetime().optional(),
+  finished_at: timestampSchema.optional(),
   interactions: z.array(interactionSchema),
   /** 只在 completed 时记录。 */
   outputs: z.record(z.string(), artifactRecordSchema).optional(),
@@ -60,7 +77,7 @@ export const runStateSchema = z.object({
   workflow_id: z.string(),
   workspace_root: z.string(),
   params: jsonObjectSchema,
-  created_at: z.iso.datetime(),
+  created_at: timestampSchema,
   steps: z.array(stepSchema),
 });
 
