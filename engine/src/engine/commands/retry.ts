@@ -11,7 +11,7 @@ import { persist, withRun } from "../run.js";
 /**
  * 从指定节点重试：回到该节点最近一次执行之前的时刻，重新执行它。
  * 该次执行及之后的 step 标记为作废，保留在磁盘上但不再参与派生与输入解析。
- * 任意 run 状态都可以重试。
+ * 任意 run 状态都可以重试；重试是用户的显式决定，不受 max_visits 限制。
  */
 export async function retryRun(env: EngineEnv, input: RetryInput): Promise<RunProgress> {
   return withRun(env, input.runId, async (run) => {
@@ -32,7 +32,9 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<RunPr
 
     const at = new Date().toISOString();
     const rewound: RunEvent = { type: RunEventType.REWOUND, fromSeq: previous.seq };
-    const plan = await planDispatch({ ...run, state: applyEvent(run.state, rewound) }, node, at);
+    const plan = await planDispatch({ ...run, state: applyEvent(run.state, rewound) }, node, at, {
+      ignoreVisitLimit: true,
+    });
 
     await persist(run, [rewound, ...plan.events], plan.step);
     return respond(run);

@@ -18,7 +18,7 @@ export enum RunEventType {
 export type RunEvent =
   /** 追加一个 running step。 */
   | { type: RunEventType.STEP_STARTED; node: string; at: string }
-  /** 派发前就失败（如输入无法解析）：追加一个 failed step。 */
+  /** 派发前就失败（如输入无法解析、节点已达 max_visits）：追加一个 failed step。 */
   | { type: RunEventType.STEP_REJECTED; node: string; error: string; at: string }
   /** head 暂停，等待用户回答。 */
   | { type: RunEventType.STEP_WAITING; question: string }

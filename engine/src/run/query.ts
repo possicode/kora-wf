@@ -39,6 +39,11 @@ export function latestStep(state: RunState, nodeId: string): Step | undefined {
   return activeSteps(state).findLast((step) => step.node === nodeId);
 }
 
+/** 有效时间线上该节点的执行次数（含失败的）。 */
+export function visitCount(state: RunState, nodeId: string): number {
+  return activeSteps(state).filter((step) => step.node === nodeId).length;
+}
+
 /** 有效时间线上该节点最近一次完成的执行。 */
 export function latestCompleted(state: RunState, nodeId: string): Step | undefined {
   return activeSteps(state).findLast(

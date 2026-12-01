@@ -48,6 +48,14 @@ describe("workflow schema", () => {
     );
   });
 
+  it("accepts positive integer max_visits only", () => {
+    const node = (value: string) => `id: w\nnodes:\n  - id: a\n    skill: s\n    max_visits: ${value}\n`;
+    expect(parse(node("3")).nodes[0]?.max_visits).toBe(3);
+    expect(parse(LINEAR).nodes[0]?.max_visits).toBeUndefined();
+    expectInvalid(node("0"), /max_visits/);
+    expectInvalid(node("1.5"), /max_visits/);
+  });
+
   it("rejects escaping and overlapping output paths", () => {
     expectInvalid(
       `id: w\nnodes:\n  - id: a\n    skill: s\n    outputs:\n      x: { path: ../x.md }\n`,

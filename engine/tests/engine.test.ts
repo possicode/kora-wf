@@ -248,6 +248,35 @@ describe("branches and loops", () => {
     );
     expect((await readState(root, draft.run_id)).steps).toHaveLength(6);
   });
+
+  it("stops the loop at max_visits and lets retry grant one more visit", async () => {
+    const root = await createRoot({
+      loop: LOOP.replace("  - id: fix\n", "  - id: fix\n    max_visits: 2\n"),
+    });
+    const revise = { status: "completed", branch: "revise" };
+    const draft = expectExecute(await start(root, "loop"), "draft");
+    let review = expectExecute(await act(root, draft, { "doc.md": "v1" }), "review");
+    for (let round = 1; round <= 2; round += 1) {
+      const fix = expectExecute(await act(root, review, { "review.md": `r${round}` }, revise), "fix");
+      review = expectExecute(await act(root, fix, { "patch.md": `p${round}` }), "review");
+    }
+
+    const limited = await act(root, review, { "review.md": "r3" }, revise);
+    expect(limited).toMatchObject({
+      action: EngineAction.RUN_FAILED,
+      node_id: "fix",
+      error: 'Node "fix" reached max_visits (2); retry it to allow one more visit',
+    });
+    expect(limited.action === EngineAction.RUN_FAILED && limited.outputs["review.review"]).toBeTruthy();
+    expect(await proceed(root, draft.run_id)).toEqual(limited);
+
+    const fix3 = expectExecute(await retry(root, draft.run_id, "fix"), "fix");
+    review = expectExecute(await act(root, fix3, { "patch.md": "p3" }), "review");
+    expect(await act(root, review, { "review.md": "r4" }, revise)).toMatchObject({
+      action: EngineAction.RUN_FAILED,
+      node_id: "fix",
+    });
+  });
 });
 
 describe("waiting and answers", () => {

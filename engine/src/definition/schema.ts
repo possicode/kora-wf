@@ -113,6 +113,8 @@ export const nodeSchema = z
       .regex(IDENTIFIER, "next must be a node id; omit next to end the run")
       .optional(),
     branch: branchSchema.optional(),
+    /** 有效时间线上最多执行几次；只限制自动调度，用户 retry 不受限。 */
+    max_visits: z.number().int().positive().optional(),
     inputs: jsonObjectSchema.default({}),
     outputs: z.record(z.string().regex(IDENTIFIER), outputSpecSchema).default({}),
   })

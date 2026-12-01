@@ -6,8 +6,8 @@
  *    → 抛 EngineError，不动状态。run 是健康的，改参数再调一次即可。
  * 2. run.json、工作流快照或已记录的产物已不可信？→ 抛 RUN_CORRUPTED，不动状态。
  *    写入 failed 只会把损坏伪装成一次正常失败。
- * 3. 都不是，是 run 自己走不下去（节点上报 failed、产物不合格、派发时输入无法解析）
- *    → 写入一个 failed step，返回 run_failed。retry 是合理的下一步。
+ * 3. 都不是，是 run 自己走不下去（节点上报 failed、产物不合格、派发时输入无法解析、
+ *    节点已达 max_visits）→ 写入一个 failed step，返回 run_failed。retry 是合理的下一步。
  */
 export enum ErrorCode {
   INVALID_INPUT = "invalid_input",

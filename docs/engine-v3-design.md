@@ -147,6 +147,7 @@ nodes:
 | `skill` | 是 | 执行者名称，对 engine 不透明 |
 | `next` | 否 | 单一后继节点 id |
 | `branch` | 否 | `分支键 → 节点 id 或 $end`，至少两项；与 `next` 互斥 |
+| `max_visits` | 否 | 正整数；有效时间线上最多执行几次，见 §3.3 |
 | `inputs` | 否 | 任意 JSON 值，字符串中可含模板引用 |
 | `outputs` | 是 | `产物名 → { path, type = file, required = true }` |
 
@@ -160,8 +161,11 @@ v2 的「branch 目标必须互不相同」规则取消：它只服务于跳过�
 - **入口**：`nodes[0]`。有了循环之后，「无入边的节点」不再可靠（入口本身可能在环上），
   显式约定比推断更易读。
 - **后继**：节点完成后，`next` 或 `branch[上报的分支键]`；为 `$end` 或无出边则 run 成功结束。
-- **循环**：任何回边都合法。是否继续循环由节点通过分支键决定，engine 不设上限
-  （循环上限见 §11 扩展预留）。
+- **循环**：任何回边都合法。是否继续循环由节点通过分支键决定。
+- **循环上限**：节点可声明 `max_visits`。自动调度要派发该节点时，若它在有效时间线上的
+  step 数（含失败的）已达上限，派发产生一个 failed step，run 进入 `run_failed`。
+  `retry` 是用户的显式决定，不受上限限制；之后再次自动派发时重新计数，已达上限仍会被拦下，
+  因此每次 retry 只多放行一次。不写则不限。
 - **汇合**：多个前驱指向同一节点无需任何声明。单游标执行下，到达即执行。
 
 ### 3.4 输入引用
@@ -407,6 +411,7 @@ interactions:
 
 ### 派发规划（start / advance / retry 共用）
 
+0. 节点声明了 `max_visits` 且已达上限 → 产生一个 failed step（retry 发起的派发跳过此检查）。
 1. 解析节点 inputs（纯函数，从有效时间线取值），收集被引用的产物路径。
 2. 检查被引用产物仍然存在且类型正确（IO）。不合格 → `run_corrupted`；
    用户可以 `retry` 产出它的节点来修复，不必新开 run。
@@ -581,7 +586,6 @@ type RunEvent =
 
 - **fork（逻辑并行）**：head 从单个 step 扩展为待执行集合（frontier），仍然逐个交给 agent。
   ticket 按 step 区分，协议不变；只有 `schedule` 与 `query` 需要扩展，AND-join 的就绪判定届时再加。
-- **循环上限**：节点级 `max_visits`，超出时派发产生 failed step。
 - **更多产物类型**：如 `json`（带 schema）、`markdown`（检查必需章节），注册即可。
 - **返回值附带下一步命令**：CLI 层在返回中附上预填好 ticket 的 `advance` / `answer` 命令，进一步精简驱动技能。
 - **run 列表**：`runs` 命令按工作区列出进行中的 run，免去用户记 run id。
@@ -603,6 +607,7 @@ type RunEvent =
 - 线性工作流从 start 到 run_succeeded。
 - 分支选择后只执行选中路径；`branch` 指向 `$end` 直接成功。
 - 循环：verify 选择 rework 回到 frontend，frontend 的可选输入拿到上一轮 verification；首轮为 `null`。
+- 循环上限：节点达到 `max_visits` 后再被派发 → run_failed；retry 该节点放行一次，之后再达上限仍被拦下。
 - waiting → answer → completed，context.yaml 中能看到问答；换会话 `continue` 重放问题。
 - 过期 ticket 的 advance / answer 被拒绝，状态不变。
 - 产物缺失 / 为空 → run_failed；可选产物缺失不影响完成。
@@ -623,5 +628,5 @@ type RunEvent =
 | 3 | 用户回答走独立的 `answer` 命令 | 回答必须落盘，复用 `advance` 会混淆「节点上报」与「用户输入」 |
 | 4 | 入口固定为第一个节点 | 不另加 `start` 字段 |
 | 5 | 工作流查找顺序：项目 → 用户 → 内置 | 用户配置与框架安装目录分离 |
-| 6 | 本期不做循环上限 | 分支由节点和用户决定，可终止校验已排除强制死循环 |
+| 6 | 循环上限用节点级 `max_visits`，可选；retry 不受限 | 可终止校验只排除强制死循环，排除不了节点反复选回边；超限交给用户决定，retry 即「再给一次机会」 |
 | 7 | 删除旧方案文档 | 避免多份规范互相矛盾 |
