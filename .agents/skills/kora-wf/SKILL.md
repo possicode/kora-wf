@@ -38,7 +38,7 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
 ### `execute_node`
 
 1. 读 `context_path` 指向的文件，用 `skill` 指定的节点 skill 执行且仅执行本节点。文件中：
-   - `inputs`：本节点的输入；值为 `null` 表示本次没有值，如何处理由节点 skill 决定
+   - `inputs`：本节点的输入
    - `outputs`：本节点要产出的产物
    - `interactions`：本节点此前提交 `waiting` 后得到的问答，已回答的问题不要再问
 2. 产物写入 `output_directory`，路径与类型以 `outputs` 为准，禁止改无关文件。
