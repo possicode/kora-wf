@@ -1,11 +1,11 @@
 ---
-name: node-skill-template
+name: node-skill
 description: 创建新的 kora workflow 节点技能时使用的标准骨架；不要直接用于执行业务节点。
 ---
 
 # 节点技能模板
 
-复制本目录到 `.agents/skills/<skill-name>/`，替换目录名、frontmatter 和正文。目录名、
+复制本文件到 `.agents/skills/<skill-name>/SKILL.md`，替换 frontmatter 和正文。目录名、
 frontmatter `name` 与 workflow YAML 中节点的 `skill` 必须完全一致。节点 `id` 是工作流内的
 实例名，可以与 `skill` 不同；同一技能可以在一个或多个工作流中被多个节点复用。
 首段必须限定节点职责和边界。

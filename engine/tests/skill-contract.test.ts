@@ -11,7 +11,7 @@ import { reportStatuses } from "../src/protocol/commands.js";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
 const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
-const templatePath = path.join(repositoryRoot, "templates", "node-skill-template", "SKILL.md");
+const templatePath = path.join(repositoryRoot, "templates", "SKILL.md");
 const allowedStatuses = new Set<string>(reportStatuses);
 
 async function bundledWorkflows(): Promise<Workflow[]> {
@@ -76,8 +76,8 @@ describe("bundled workflows and node skills", () => {
 
   it("keeps the node skill template aligned with the contract", async () => {
     const template = await readFile(templatePath, "utf8");
-    expectSkillContract(template, "node-skill-template");
-    expect(readFrontmatter(template).name).toBe("node-skill-template");
+    expectSkillContract(template, "node-skill");
+    expect(readFrontmatter(template).name).toBe("node-skill");
     expect(markdownSection(template, "节点结果判定")).toContain("`completed`");
   });
 });

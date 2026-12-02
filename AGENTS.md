@@ -50,7 +50,7 @@ npm --prefix engine ci && npm --prefix engine run build
 
 创建或更新 workflow 节点技能时必须执行以下规则：
 
-- 必须从 `templates/node-skill-template/` 创建，并替换目录名、frontmatter 和正文。
+- 必须从 `templates/SKILL.md` 创建：复制为 `.agents/skills/<skill-name>/SKILL.md`，并替换 frontmatter 和正文。
 - `context.yaml`、`output_directory`、`run.json`、ticket 汇报协议和通用 `status` 协议
   只能由 `kora-wf` 声明，节点技能禁止重复。
 - workflow YAML 是运行时输入输出绑定的唯一来源；节点技能中的输入输出名称必须与其完全一致。
