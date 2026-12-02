@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { RunEvents } from "../src/board/events.js";
-import { createBoardApp } from "../src/board/routes.js";
+import { createBoardApp } from "../src/board/app.js";
 import type {
   ApiError,
   RunChangedEvent,
@@ -83,6 +83,8 @@ interface Fixture {
   root: string;
   home: string;
   request: (url: string, init?: RequestInit) => Promise<Response>;
+  /** 除 SSE 外的接口统一 POST，参数走请求体。 */
+  post: (path: string, body?: Record<string, unknown>) => Promise<Response>;
   events: RunEvents;
 }
 
@@ -124,7 +126,16 @@ async function createFixture({
     root,
     home,
     events,
-    request: (url, init) => Promise.resolve(app.request(url, init)),
+    request: (url: string, init?: RequestInit) => Promise.resolve(app.request(url, init)),
+    /** 除 SSE 外的接口统一 POST，参数走请求体。 */
+    post: (path: string, body: Record<string, unknown> = {}) =>
+      Promise.resolve(
+        app.request(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      ),
   };
 }
 
@@ -184,15 +195,15 @@ describe("board workspace", () => {
 
     const none = await createFixture({ install: "none" });
     assert.equal(resolveWorkflowDir(createWorkspace(none.root, none.home)), null);
-    const info = await json<WorkspaceInfo>(none.request("/api/workspace"));
+    const info = await json<WorkspaceInfo>(none.post("/api/workspace"));
     assert.deepEqual(info, { root: none.root, workflow_dir: null });
-    assert.deepEqual(await json(none.request("/api/workflows")), []);
+    assert.deepEqual(await json(none.post("/api/workflows")), []);
   });
 });
 
 describe("board workflows api", () => {
   it("列出工作流并附带最近一次 run，跳过 id 与文件名不一致的文件", async () => {
-    const { root, request } = await createFixture();
+    const { root, post } = await createFixture();
     await writeRun(root, "run-old", {
       createdAt: "2026-12-01T09:00:00.000+08:00",
       steps: [{ seq: 1, node: "build", status: "running" }],
@@ -202,7 +213,7 @@ describe("board workflows api", () => {
       steps: [{ seq: 1, node: "build", status: "failed", error: "boom" }],
     });
 
-    const workflows = await json<WorkflowSummary[]>(request("/api/workflows"));
+    const workflows = await json<WorkflowSummary[]>(post("/api/workflows"));
     assert.deepEqual(
       workflows.map((workflow) => workflow.id),
       ["broken", "loop"],
@@ -221,8 +232,8 @@ describe("board workflows api", () => {
   });
 
   it("返回带默认值的定义；不合法、不存在、非法 id 时返回对应错误", async () => {
-    const { request } = await createFixture();
-    const workflow = await json<WorkflowDefinition>(request("/api/workflows/loop"));
+    const { post } = await createFixture();
+    const workflow = await json<WorkflowDefinition>(post("/api/workflow", { id: "loop" }));
     assert.deepEqual(workflow.nodes[1], {
       id: "verify",
       skill: "verify-skill",
@@ -233,21 +244,24 @@ describe("board workflows api", () => {
       report: { path: "report.md", type: "file", required: true },
     });
 
-    const broken = await request("/api/workflows/broken");
+    const broken = await post("/api/workflow", { id: "broken" });
     assert.equal(broken.status, 422);
     assert.equal((await json<ApiError>(broken)).error.code, "workflow_invalid");
 
-    const missing = await request("/api/workflows/nope");
+    const missing = await post("/api/workflow", { id: "nope" });
     assert.equal(missing.status, 404);
 
-    const invalid = await request("/api/workflows/..%2Fsecret");
+    const invalid = await post("/api/workflow", { id: "../secret" });
     assert.equal(invalid.status, 400);
+
+    const absent = await post("/api/workflow");
+    assert.equal(absent.status, 400);
   });
 });
 
 describe("board runs api", () => {
   it("按工作流过滤并按创建时间倒序，跳过版本不兼容的 run", async () => {
-    const { root, request } = await createFixture();
+    const { root, post } = await createFixture();
     await writeRun(root, "a", {
       createdAt: "2026-12-01T09:00:00.000+08:00",
       steps: [{ seq: 1, node: "build", status: "running" }],
@@ -267,7 +281,7 @@ describe("board runs api", () => {
       schema: 4,
     });
 
-    const runs = await json<RunSummary[]>(request("/api/runs?workflow=loop"));
+    const runs = await json<RunSummary[]>(post("/api/runs", { workflow_id: "loop" }));
     assert.deepEqual(
       runs.map((run) => [run.run_id, run.status, run.current_node]),
       [
@@ -275,16 +289,17 @@ describe("board runs api", () => {
         ["a", "active", "build"],
       ],
     );
-    assert.equal((await json<RunSummary[]>(request("/api/runs"))).length, 3);
+    assert.equal((await json<RunSummary[]>(post("/api/runs"))).length, 3);
 
-    const unsupported = await request("/api/runs/d");
+    const unsupported = await post("/api/run", { run_id: "d" });
     assert.equal(unsupported.status, 422);
     assert.equal((await json<ApiError>(unsupported)).error.code, "run_unsupported");
-    assert.equal((await request("/api/runs/missing")).status, 404);
+    assert.equal((await post("/api/run", { run_id: "missing" })).status, 404);
+    assert.equal((await post("/api/run", { run_id: "../x" })).status, 400);
   });
 
   it("按有效时间线派生节点状态：作废 step 不计入，产物取最近一次完成", async () => {
-    const { root, request } = await createFixture();
+    const { root, post } = await createFixture();
     const report = (n: number) => ({
       report: { path: `/abs/${n}/report.md`, type: "file" },
     });
@@ -305,7 +320,7 @@ describe("board runs api", () => {
       ],
     });
 
-    const run = await json<RunDetail>(request("/api/runs/loop-run"));
+    const run = await json<RunDetail>(post("/api/run", { run_id: "loop-run" }));
     assert.equal(run.status, "active");
     assert.equal(run.current_node, "build");
     assert.equal(run.steps.length, 5);
@@ -325,7 +340,7 @@ describe("board runs api", () => {
   });
 
   it("run 状态由 head 决定，未执行节点为 idle", async () => {
-    const { root, request } = await createFixture();
+    const { root, post } = await createFixture();
     await writeRun(root, "done", {
       createdAt: "2026-12-02T09:00:00.000+08:00",
       steps: [
@@ -338,8 +353,8 @@ describe("board runs api", () => {
       steps: [{ seq: 1, node: "build", status: "running" }],
     });
 
-    assert.equal((await json<RunDetail>(request("/api/runs/done"))).status, "succeeded");
-    const fresh = await json<RunDetail>(request("/api/runs/fresh"));
+    assert.equal((await json<RunDetail>(post("/api/run", { run_id: "done" }))).status, "succeeded");
+    const fresh = await json<RunDetail>(post("/api/run", { run_id: "fresh" }));
     assert.deepEqual(fresh.nodes.verify, { status: "idle", visits: 0, outputs: {} });
   });
 });
@@ -368,8 +383,11 @@ describe("board notify", () => {
     assert.deepEqual(received, [{ run_id: "r-1" }]);
   });
 
-  it("未知接口返回 404", async () => {
-    const { request } = await createFixture();
+  it("未知接口与旧 GET 形式都返回 404", async () => {
+    const { request, post } = await createFixture();
     assert.equal((await request("/api/unknown")).status, 404);
+    assert.equal((await post("/api/unknown")).status, 404);
+    // 接口改为 POST 后，GET 不再命中
+    assert.equal((await request("/api/workspace")).status, 404);
   });
 });

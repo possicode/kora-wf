@@ -35,14 +35,20 @@ export function WorkflowView({
   const [dialog, setDialog] = useState<CommandRequest | null>(null);
 
   const definition = useJson<WorkflowDefinition>(
-    `/api/workflows/${encodeURIComponent(workflow.id)}`,
+    { path: "/api/workflow", body: { id: workflow.id } },
     refresh,
   );
-  const runs = useJson<RunSummary[]>(`/api/runs?workflow=${encodeURIComponent(workflow.id)}`, refresh);
+  const runs = useJson<RunSummary[]>(
+    { path: "/api/runs", body: { workflow_id: workflow.id } },
+    refresh,
+  );
   const runList = runs.state === "ready" ? runs.data : [];
   const latestRunId = runList[0]?.run_id;
   const runId = runParam ?? latestRunId;
-  const run = useJson<RunDetail>(runId ? `/api/runs/${encodeURIComponent(runId)}` : null, refresh);
+  const run = useJson<RunDetail>(
+    runId ? { path: "/api/run", body: { run_id: runId } } : null,
+    refresh,
+  );
   const runDetail = run.state === "ready" ? run.data : undefined;
 
   // 有 run 时按 run 的工作流快照画图；没有 run 时按当前定义画图

@@ -1,83 +1,18 @@
-import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
-import path from "node:path";
-import YAML from "yaml";
-import { BoardError, isRecord, optionalString, requiredString, type UnknownRecord } from "./errors.js";
+import { BoardError } from "../errors.js";
+import { isRecord, optionalString, requiredString, type UnknownRecord } from "../json.js";
 import type {
   JsonValue,
   OutputSpec,
   ParamSpec,
   WorkflowDefinition,
   WorkflowNode,
-} from "./types.js";
+} from "../types.js";
 
 /**
- * 工作流定义的读取。与 engine 是两份实现：这里只解析画图需要的字段，
+ * 工作流定义的解析。与 engine 是两份实现：这里只解析画图需要的字段，
  * 不做 engine 的完整校验（引用、可达性等），最终以 engine 为准。
  * 同一解析器也用于 run 内的 workflow.json 快照。
  */
-
-/** 工作流 id，与文件名一致（同 engine）。 */
-const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
-
-export interface WorkflowListItem {
-  id: string;
-  description?: string;
-  params: Record<string, ParamSpec>;
-}
-
-/** 列出工作流；单个文件解析失败或 id 与文件名不一致时跳过（同 engine 的 choose）。 */
-export async function listWorkflows(dir: string): Promise<WorkflowListItem[]> {
-  if (!existsSync(dir)) return [];
-  const names = (await readdir(dir))
-    .filter((file) => file.endsWith(".yaml"))
-    .map((file) => file.slice(0, -".yaml".length))
-    .filter((name) => WORKFLOW_NAME.test(name))
-    .sort();
-
-  const items: WorkflowListItem[] = [];
-  for (const name of names) {
-    try {
-      const document: unknown = YAML.parse(await readFile(path.join(dir, `${name}.yaml`), "utf8"));
-      if (!isRecord(document) || document.id !== name) continue;
-      const fail = failWith(name);
-      const description = optionalString(document, "description", fail);
-      items.push({
-        id: name,
-        ...(description ? { description } : {}),
-        params: parseParams(document.params, fail),
-      });
-    } catch {
-      // 跳过无法解析的文件
-    }
-  }
-  return items;
-}
-
-/** 按 id 读取工作流 YAML。 */
-export async function loadWorkflow(dir: string, id: string): Promise<WorkflowDefinition> {
-  if (!WORKFLOW_NAME.test(id)) {
-    throw new BoardError("invalid_input", `Invalid workflow id: ${id}`);
-  }
-  const source = path.join(dir, `${id}.yaml`);
-  if (!existsSync(source)) {
-    throw new BoardError("not_found", `Workflow "${id}" not found in: ${dir}`);
-  }
-  let document: unknown;
-  try {
-    document = YAML.parse(await readFile(source, "utf8"));
-  } catch (error) {
-    throw new BoardError("workflow_invalid", `${source}: ${messageOf(error)}`);
-  }
-  const workflow = parseWorkflow(document, source);
-  if (workflow.id !== id) {
-    throw new BoardError(
-      "workflow_invalid",
-      `${source}: workflow id "${workflow.id}" does not match file name "${id}"`,
-    );
-  }
-  return workflow;
-}
 
 /** 解析工作流文档（YAML 或快照 JSON）；结构不符时抛 workflow_invalid。 */
 export function parseWorkflow(document: unknown, origin: string): WorkflowDefinition {
@@ -95,7 +30,9 @@ export function parseWorkflow(document: unknown, origin: string): WorkflowDefini
     id,
     ...(description ? { description } : {}),
     params: parseParams(document.params, fail),
-    nodes: nodes.map((node: unknown, index: number) => parseNode(node, failWith(`${origin}: nodes[${index}]`))),
+    nodes: nodes.map((node: unknown, index: number) =>
+      parseNode(node, failWith(`${origin}: nodes[${index}]`)),
+    ),
   };
 }
 
@@ -148,7 +85,11 @@ function parseOutputs(value: unknown, fail: (message: string) => never): Record<
   return outputs;
 }
 
-function parseParams(value: unknown, fail: (message: string) => never): Record<string, ParamSpec> {
+/** 解析 params（YAML 与快照共用）；结构不符时通过 fail 抛错。 */
+export function parseParams(
+  value: unknown,
+  fail: (message: string) => never,
+): Record<string, ParamSpec> {
   if (value === undefined || value === null) return {};
   if (!isRecord(value)) fail(`"params" must be an object`);
   const params: Record<string, ParamSpec> = {};
@@ -171,12 +112,9 @@ function readParam(spec: UnknownRecord, fail: (message: string) => never): Param
   return param;
 }
 
-function failWith(origin: string): (message: string) => never {
+/** 生成以 origin 为前缀的 workflow_invalid 抛出器。 */
+export function failWith(origin: string): (message: string) => never {
   return (message) => {
     throw new BoardError("workflow_invalid", `${origin}: ${message}`);
   };
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

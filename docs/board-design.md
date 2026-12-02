@@ -164,15 +164,19 @@ board 端表单规则：
 
 ## 4. 接口
 
+除 SSE（`GET /api/events`，EventSource 只能用 GET 且无参数）外，接口一律 POST，参数全部走 JSON 请求体。
+
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/workspace` | `{ root, workflowDir }`，用于提示用户在同一目录的 agent 中粘贴指令 |
-| `GET /api/workflows` | 工作流列表：`id`、`description`、`params`、最近一次 run 的状态 |
-| `GET /api/workflows/:id` | 定义与图结构；解析失败时返回错误信息 |
-| `GET /api/runs?workflow=:id` | 该工作流的 run 列表：`run_id`、状态、当前节点、`created_at`，按创建时间倒序 |
-| `GET /api/runs/:id` | 工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容时返回错误 |
+| `POST /api/workspace` | `{ root, workflowDir }`，用于提示用户在同一目录的 agent 中粘贴指令；无参数 |
+| `POST /api/workflows` | 工作流列表：`id`、`description`、`params`、最近一次 run 的状态；无参数 |
+| `POST /api/workflow` | body `{ id }`；定义与图结构；解析失败时返回错误信息 |
+| `POST /api/runs` | body `{ workflow_id? }`；该工作流的 run 列表：`run_id`、状态、当前节点、`created_at`，按创建时间倒序 |
+| `POST /api/run` | body `{ run_id }`；工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容时返回错误 |
 | `GET /api/events` | SSE，事件 `run-changed { run_id }` |
 | `POST /api/notify` | engine 上报，body `{ workspace_root, run_id }`；工作区不一致时忽略；只广播，不读写磁盘，返回 204 |
+
+未命中的 `/api/*`（含对上述接口使用其他方法）统一返回 404 JSON。
 
 ## 5. 页面
 
@@ -251,12 +255,26 @@ AGENTS.md                      语法说明增加 param:
 cli/src/commands/board.ts      去掉 --port 选项
 cli/src/board/
   index.ts                     startBoard：固定端口 4173；前端未构建时告警
+  app.ts                       createBoardApp：挂载路由、静态资源、错误码映射
+  routes/                      HTTP 边界，按资源分组
+    index.ts                   registerRoutes：汇总各资源路由
+    context.ts                 RouteContext：workspace / events / 工作流目录解析
+    workspace.ts               POST /api/workspace
+    workflows.ts               POST /api/workflows、/api/workflow
+    runs.ts                    POST /api/runs、/api/run
+    body.ts                    JSON 请求体读取与字段校验
+    events.ts                  GET /api/events（SSE）与 POST /api/notify
+  run/                         run 领域
+    id.ts                      run id 规则（同时防路径穿越）
+    state.ts                   run.json 读取与校验（SUPPORTED_RUN_SCHEMA = 3）
+    query.ts                   run 列表、详情与节点状态派生
+  workflow/                    工作流领域
+    read.ts                    工作流列表与按 id 读取
+    parse.ts                   工作流定义解析（也用于 run 快照）
   workspace.ts                 定位工作区与 kora-wf 技能目录
-  workflows.ts                 工作流列表与定义解析（也用于 run 快照）
-  runs.ts                      run 读取与状态派生（SUPPORTED_RUN_SCHEMA = 3）
   events.ts                    SSE 广播（25s 心跳）
-  routes.ts                    REST 接口与 /api/notify
-  errors.ts                    BoardError 与未知文档的字段读取
+  errors.ts                    BoardError 与 messageOf
+  json.ts                      未知文档的字段读取
   types.ts                     接口类型（前端 import type 引用，不含运行时代码）
 cli/test/board.test.ts         接口、派生规则与通知过滤
 cli/web/                       前端构建产物（git 忽略，prepack 时构建）

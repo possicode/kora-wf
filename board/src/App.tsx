@@ -6,8 +6,8 @@ import { useSelection } from "./selection.ts";
 
 export function App() {
   const refresh = useRunChanges();
-  const workspace = useJson<WorkspaceInfo>("/api/workspace", refresh);
-  const workflows = useJson<WorkflowSummary[]>("/api/workflows", refresh);
+  const workspace = useJson<WorkspaceInfo>({ path: "/api/workspace" }, refresh);
+  const workflows = useJson<WorkflowSummary[]>({ path: "/api/workflows" }, refresh);
   const [selection, setSelection] = useSelection();
 
   const list = workflows.state === "ready" ? workflows.data : undefined;
