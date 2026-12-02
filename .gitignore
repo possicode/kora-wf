@@ -6,7 +6,7 @@ cli/dist/
 .workflow/
 .trae/
 coverage/
-cli/assets/
+cli/skills/
 cli/web/
 cli/*.tgz
 .agents/skills/kora-wf/scripts/run.mjs

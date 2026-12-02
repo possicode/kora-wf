@@ -12,7 +12,7 @@
   "license": "MIT",
   "files": [
     "dist",
-    "assets",
+    "skills",
     "web",
     "README.md",
     "LICENSE"
@@ -29,12 +29,10 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "assets:build-engine": "npm --prefix ../engine run build",
-    "assets:build-board": "npm --prefix ../board run build",
-    "assets:prepare": "node scripts/prepare-assets.mjs",
-    "assets:clean": "node scripts/clean-assets.mjs",
-    "prepack": "npm run build && npm run assets:build-engine && npm run assets:build-board && npm run assets:prepare",
-    "postpack": "npm run assets:clean",
+    "build:engine": "npm --prefix ../engine run build",
+    "build:board": "npm --prefix ../board run build",
+    "build:skills": "node scripts/prepare-skills.mjs",
+    "prepack": "npm run build && npm run build:engine && npm run build:board && npm run build:skills",
     "test": "node --import tsx --test test/*.test.ts",
     "prepublishOnly": "npm run typecheck && npm test"
   },

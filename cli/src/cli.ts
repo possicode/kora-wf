@@ -25,7 +25,7 @@ program
   .showSuggestionAfterError();
 
 registerInstallCommand(program, {
-  sourceRoot: path.join(packageRoot, "assets"),
+  sourceRoot: path.join(packageRoot, "skills"),
 });
 
 registerBoardCommand(program, {

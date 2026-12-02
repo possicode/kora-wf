@@ -98,7 +98,7 @@ describe("installWorkflowAssets", () => {
 
 async function createSource(): Promise<string> {
   const root = await createTemporaryRoot("source");
-  const workflowSkill = path.join(root, "skills", "kora-wf");
+  const workflowSkill = path.join(root, "kora-wf");
   await mkdir(workflowSkill, { recursive: true });
   await writeFile(path.join(workflowSkill, "SKILL.md"), "skill", "utf8");
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");
