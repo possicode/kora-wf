@@ -1,17 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
-import { type BoardOverview, type WorkspaceInfo, useJson } from "../api.ts";
+import { type BoardOverview, type WorkspaceInfo, useJson, useRunChanges } from "../api.ts";
 import { RunBadge, formatTime } from "../status.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 
-interface Props {
-  /** run 变化信号，变化即重拉。 */
-  refresh: number;
-}
-
 /** 首页：工作区信息 + run 记录列表；新建入口在右上角。 */
-export function RunList({ refresh }: Props) {
+export function RunList() {
+  const refresh = useRunChanges();
   const overview = useJson<BoardOverview>({ path: "/api/overview" }, refresh);
   const [creating, setCreating] = useState(false);
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ApiError } from "../../cli/src/board/types.ts";
+import type { ApiError, RunChangedEvent } from "../../cli/src/board/types.ts";
 
 export type * from "../../cli/src/board/types.ts";
 
@@ -80,22 +80,39 @@ export function useJson<T>(request: ApiRequest | null, refresh: number): Loadabl
 }
 
 /**
- * 订阅 engine 经 board 转发的 run 变化。每次收到事件或断线重连成功，计数加一；
- * 页面以它作为重拉信号。board 不缓存状态，重拉即可拿到正确结果。
+ * 订阅 engine 经 board 转发的 run 变化，返回重拉信号。
+ * - 不传 runId：任意 run 变化都计数（列表页）。
+ * - 传 runId：只有该 run 的变化才计数（详情页）。
+ * 断线重连成功一律计数一次，因为期间可能漏过通知。
  */
-export function useRunChanges(): number {
+export function useRunChanges(runId?: string): number {
   const [tick, setTick] = useState(0);
+  const filter = runId ?? null;
+
   useEffect(() => {
     const source = new EventSource("/api/events");
     let opened = false;
     const bump = () => setTick((value) => value + 1);
-    source.addEventListener("run-changed", bump);
+
+    const onRunChanged = (event: Event) => {
+      if (filter === null) return bump();
+      try {
+        const payload = JSON.parse((event as MessageEvent<string>).data) as RunChangedEvent;
+        if (payload.run_id === filter) bump();
+      } catch {
+        // 事件格式异常时保守重拉，避免漏更新
+        bump();
+      }
+    };
+
+    source.addEventListener("run-changed", onRunChanged);
     source.addEventListener("open", () => {
       // 首次连接不需要重拉；重连说明期间可能漏了通知
       if (opened) bump();
       opened = true;
     });
     return () => source.close();
-  }, []);
+  }, [filter]);
+
   return tick;
 }

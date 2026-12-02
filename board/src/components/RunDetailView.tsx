@@ -1,20 +1,16 @@
 import { type ReactNode, useState } from "react";
 import { Link, useParams } from "react-router";
-import { type RunDetail, useJson } from "../api.ts";
+import { type RunDetail, useJson, useRunChanges } from "../api.ts";
 import { RunBadge } from "../status.tsx";
 import { CommandDialog, type CommandRequest } from "./CommandDialog.tsx";
 import { CopyButton } from "./CopyButton.tsx";
 import { FlowGraph } from "./FlowGraph.tsx";
 import { NodePanel } from "./NodePanel.tsx";
 
-interface Props {
-  /** run 变化信号，变化即重拉。 */
-  refresh: number;
-}
-
 /** run 详情：按 run 快照画图并叠加节点状态；run_id 只展示，不可切换。 */
-export function RunDetailView({ refresh }: Props) {
+export function RunDetailView() {
   const { runId = "" } = useParams();
+  const refresh = useRunChanges(runId);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
   const [dialog, setDialog] = useState<CommandRequest | null>(null);
 
