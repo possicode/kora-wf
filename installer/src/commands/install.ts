@@ -23,13 +23,10 @@ export function registerInstallCommand(
 ): void {
   program
     .command("install")
-    .description("向当前项目或用户根目录增量安装或更新 workflow skills")
-    .option(
-      "--scope <scope>",
-      "安装级别：project（当前命令目录）或 user（用户根目录）",
-    )
-    .option("--dry-run", "只输出变更计划，不修改文件")
-    .option("--json", "输出机器可读 JSON")
+    .description("安装或更新 workflow skills")
+    .option("--scope <scope>", "安装级别：project 或 user")
+    .option("--dry-run", "只输出计划，不写入文件")
+    .option("--json", "输出 JSON")
     .action(async (options: InstallCommandOptions) => {
       try {
         const scope = await resolveInstallScope(options);
@@ -79,8 +76,8 @@ async function promptInstallScope(): Promise<InstallScope> {
   try {
     const answer = await readline.question(
       [
-        "请选择 workflow skills 的安装级别：",
-        `  1) project  当前命令目录：${process.cwd()}`,
+        "选择安装级别：",
+        `  1) project  ${process.cwd()}`,
         "  2) user     用户根目录",
         "输入序号或名称（默认 1）：",
       ].join("\n") + " ",
@@ -88,7 +85,7 @@ async function promptInstallScope(): Promise<InstallScope> {
     return interpretScopeAnswer(answer);
   } catch (error) {
     if (isAbortError(error)) {
-      throw new Error("已取消安装：未选择安装级别");
+      throw new Error("已取消：未选择安装级别");
     }
     throw error;
   } finally {
@@ -136,18 +133,15 @@ function printResult(
     return;
   }
 
-  const action = result.dryRun ? "将执行" : "已执行";
   process.stdout.write(
     [
-      `${action}工作流资产增量安装`,
-      `安装级别：${scope}${scope === "user" ? "（用户根目录）" : "（当前命令目录）"}`,
-      `源目录：${result.sourceRoot}`,
-      `目标目录：${result.targetRoot}`,
-      `新增目录：${result.createdDirectories.length}`,
-      `新增文件：${result.createdFiles.length}`,
-      `覆盖文件：${result.updatedFiles.length}`,
-      `冲突：${result.conflicts.length}`,
-      result.dryRun ? "模式：dry-run，未写入文件" : "模式：实际写入",
+      result.dryRun ? "dry-run，未写入文件" : "安装完成",
+      `  级别：${scope}`,
+      `  源：${result.sourceRoot}`,
+      `  目标：${result.targetRoot}`,
+      `  新增：${result.createdDirectories.length} 个目录，${result.createdFiles.length} 个文件`,
+      `  覆盖：${result.updatedFiles.length} 个文件`,
+      `  冲突：${result.conflicts.length}`,
     ].join("\n") + "\n",
   );
 }
