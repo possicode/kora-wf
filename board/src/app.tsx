@@ -1,6 +1,6 @@
 import { Navigate, Route, Routes } from "react-router";
-import { RunDetailView } from "./components/RunDetailView.tsx";
-import { RunList } from "./components/RunList.tsx";
+import { RunDetailPage } from "./run-detail/run-detail-page.tsx";
+import { RunListPage } from "./run-list/run-list-page.tsx";
 
 export function App() {
   return (
@@ -12,8 +12,8 @@ export function App() {
         </span>
       </header>
       <Routes>
-        <Route path="/" element={<RunList />} />
-        <Route path="/runs/:runId" element={<RunDetailView />} />
+        <Route path="/" element={<RunListPage />} />
+        <Route path="/runs/:runId" element={<RunDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>

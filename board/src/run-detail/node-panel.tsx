@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
-import type { NodeState, RunDetail, Step, WorkflowNode } from "../api.ts";
-import { NODE_STATUS, formatTime } from "../status.tsx";
-import { CopyButton } from "./CopyButton.tsx";
+import type { NodeState, RunDetail, WorkflowNode } from "../contract.ts";
+import { NODE_STATUS } from "../status.ts";
+import { Tag } from "../ui/badge.tsx";
+import { PathLine } from "../ui/copy-button.tsx";
+import { StepHistory } from "./step-history.tsx";
 
 interface Props {
   node: WorkflowNode;
@@ -101,15 +103,7 @@ export function NodePanel({ node, run, onRetry, onClose }: Props) {
 
         {run && (
           <Section title="执行历史">
-            {steps.length === 0 ? (
-              <p className="text-slate-400">尚未执行</p>
-            ) : (
-              <ol className="space-y-2">
-                {steps.map((step) => (
-                  <StepItem key={step.seq} step={step} />
-                ))}
-              </ol>
-            )}
+            <StepHistory steps={steps} />
           </Section>
         )}
       </div>
@@ -131,48 +125,6 @@ export function NodePanel({ node, run, onRetry, onClose }: Props) {
   );
 }
 
-function StepItem({ step }: { step: Step }) {
-  const status = NODE_STATUS[step.status];
-  const superseded = step.superseded_by !== undefined;
-  return (
-    <li className={`rounded border border-slate-200 p-2 ${superseded ? "opacity-50" : ""}`}>
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-xs text-slate-500">#{step.seq}</span>
-        <span className={`h-2 w-2 rounded-full ${status.dot}`} />
-        <span className="text-slate-800">{status.label}</span>
-        {step.branch && <Tag>分支 {step.branch}</Tag>}
-        {superseded && <Tag>已被 #{step.superseded_by} 重跑作废</Tag>}
-      </div>
-      <div className="mt-1 text-xs text-slate-500">
-        {formatTime(step.started_at)}
-        {step.finished_at && ` → ${formatTime(step.finished_at)}`}
-      </div>
-      {step.error && <p className="mt-1 whitespace-pre-wrap text-xs text-red-700">{step.error}</p>}
-      {step.interactions.map((item, index) => (
-        <div key={index} className="mt-1 rounded bg-slate-50 p-1.5 text-xs">
-          <div className="text-slate-700">问：{item.question}</div>
-          <div className="text-slate-500">答：{item.answer ?? "（未回答）"}</div>
-        </div>
-      ))}
-      {Object.entries(step.outputs ?? {}).map(([name, record]) => (
-        <div key={name} className="mt-1 text-xs">
-          <span className="font-mono text-slate-700">{name}</span>
-          <PathLine path={record.path} />
-        </div>
-      ))}
-    </li>
-  );
-}
-
-function PathLine({ path }: { path: string }) {
-  return (
-    <div className="mt-1 flex items-start gap-2">
-      <code className="min-w-0 flex-1 break-all text-xs text-slate-600">{path}</code>
-      <CopyButton text={path} />
-    </div>
-  );
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
@@ -189,8 +141,4 @@ function Field({ label, value, mono = false }: { label: string; value: string; m
       <span className={`whitespace-pre-wrap text-slate-800 ${mono ? "font-mono" : ""}`}>{value}</span>
     </div>
   );
-}
-
-function Tag({ children }: { children: ReactNode }) {
-  return <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600">{children}</span>;
 }

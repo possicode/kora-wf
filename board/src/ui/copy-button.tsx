@@ -40,3 +40,13 @@ export function CopyButton({
     </button>
   );
 }
+
+/** 单行路径 + 复制按钮。 */
+export function PathLine({ path }: { path: string }) {
+  return (
+    <div className="mt-1 flex items-start gap-2">
+      <code className="min-w-0 flex-1 break-all text-xs text-slate-600">{path}</code>
+      <CopyButton text={path} />
+    </div>
+  );
+}

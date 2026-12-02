@@ -1,21 +1,27 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router";
-import { type BoardOverview, type WorkspaceInfo, useJson, useRunChanges } from "../api.ts";
-import { RunBadge, formatTime } from "../status.tsx";
-import { CopyButton } from "./CopyButton.tsx";
-import { NewRunDialog } from "./NewRunDialog.tsx";
+import { postJson } from "../api.ts";
+import type { BoardOverview } from "../contract.ts";
+import { formatTime } from "../format.ts";
+import { useQuery } from "../hooks/use-query.ts";
+import { useRunChanges } from "../hooks/use-run-changes.ts";
+import { RUN_STATUS } from "../status.ts";
+import { Badge } from "../ui/badge.tsx";
+import { EmptyState } from "../ui/empty-state.tsx";
+import { NewRunDialog } from "./new-run-dialog.tsx";
+import { WorkspacePanel } from "./workspace-panel.tsx";
 
 /** 首页：工作区信息 + run 记录列表；新建入口在右上角。 */
-export function RunList() {
-  const refresh = useRunChanges();
-  const overview = useJson<BoardOverview>({ path: "/api/overview" }, refresh);
+export function RunListPage() {
+  const refresh = useRunChanges(null);
+  const overview = useQuery("overview", () => postJson<BoardOverview>("/api/overview"), refresh);
   const [creating, setCreating] = useState(false);
 
   if (overview.state === "loading") {
-    return <Centered>加载中…</Centered>;
+    return <EmptyState className="flex-1">加载中…</EmptyState>;
   }
   if (overview.state === "error") {
-    return <Centered>{overview.error.message}</Centered>;
+    return <EmptyState className="flex-1">{overview.error.message}</EmptyState>;
   }
 
   const { workspace, workflows, runs } = overview.data;
@@ -40,7 +46,7 @@ export function RunList() {
           </button>
         </div>
 
-        <AddressPanel workspace={workspace} />
+        <WorkspacePanel workspace={workspace} />
 
         <section className="overflow-hidden rounded-lg border border-slate-200 bg-white">
           <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-2">
@@ -62,7 +68,9 @@ export function RunList() {
                     to={`/runs/${run.run_id}`}
                     className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
                   >
-                    <RunBadge status={run.status} />
+                    <Badge className={RUN_STATUS[run.status].badge}>
+                      {RUN_STATUS[run.status].label}
+                    </Badge>
                     <span className="min-w-0">
                       <span className="block truncate font-mono text-sm text-slate-900">
                         {run.run_id}
@@ -96,44 +104,6 @@ export function RunList() {
           onClose={() => setCreating(false)}
         />
       )}
-    </div>
-  );
-}
-
-function AddressPanel({ workspace }: { workspace: WorkspaceInfo }) {
-  return (
-    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-      <AddressRow label="工作区" value={workspace.root} />
-      {workspace.workflow_dir ? (
-        <AddressRow label="工作流目录" value={workspace.workflow_dir} />
-      ) : (
-        <div className="flex items-center gap-3 px-4 py-2 text-sm">
-          <span className="w-20 shrink-0 text-slate-500">工作流目录</span>
-          <span className="text-slate-600">
-            未安装 kora-wf 技能，先运行 <code className="font-mono text-xs">kora-wf install</code>
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AddressRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center gap-3 px-4 py-2 text-sm">
-      <span className="w-20 shrink-0 text-slate-500">{label}</span>
-      <code className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700" title={value}>
-        {value}
-      </code>
-      <CopyButton text={value} />
-    </div>
-  );
-}
-
-function Centered({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center p-8 text-center text-sm text-slate-500">
-      {children}
     </div>
   );
 }

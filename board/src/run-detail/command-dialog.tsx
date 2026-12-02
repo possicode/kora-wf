@@ -1,6 +1,6 @@
 import { continueCommand, retryCommand } from "../command.ts";
-import { CopyButton } from "./CopyButton.tsx";
-import { Modal } from "./Modal.tsx";
+import { CommandBlock } from "../ui/command-block.tsx";
+import { Modal } from "../ui/modal.tsx";
 
 export type CommandRequest =
   | { kind: "continue"; runId: string }
@@ -29,16 +29,7 @@ export function CommandDialog({ request, workspaceRoot, onClose }: Props) {
     <Modal title={TITLES[request.kind]} onClose={onClose}>
       <div className="space-y-4">
         <p className="rounded bg-amber-50 p-2 text-amber-800">{hint}</p>
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs text-slate-500">在以下工作目录的 agent 会话中粘贴：</span>
-            <CopyButton text={command} label="复制指令" />
-          </div>
-          <code className="mb-2 block break-all text-xs text-slate-500">{workspaceRoot}</code>
-          <pre className="rounded bg-slate-900 p-3 font-mono text-sm whitespace-pre-wrap text-slate-100">
-            {command}
-          </pre>
-        </div>
+        <CommandBlock command={command} workspaceRoot={workspaceRoot} />
       </div>
     </Modal>
   );

@@ -4,7 +4,8 @@ import path from "node:path";
 import { styleText } from "node:util";
 import { serve } from "@hono/node-server";
 import { createBoardApp } from "./app.js";
-import { RunEvents } from "./events.js";
+import { errorMessage } from "./errors.js";
+import { EventBus } from "./event-bus.js";
 import { createWorkspace } from "./workspace.js";
 
 /** 只监听本机回环地址，不对局域网暴露 */
@@ -25,7 +26,7 @@ export async function startBoard({
   workspaceRoot = process.cwd(),
 }: StartBoardOptions): Promise<void> {
   const workspace = createWorkspace(workspaceRoot);
-  const app = createBoardApp({ workspace, events: new RunEvents(), staticRoot });
+  const app = createBoardApp({ workspace, bus: new EventBus(), staticRoot });
 
   const server = serve({ fetch: app.fetch, hostname: HOST, port: BOARD_PORT });
   try {
@@ -49,9 +50,10 @@ export async function startBoard({
   }
 }
 
+/** 端口占用换成可操作的提示，其余错误保留原始信息。 */
 function describeError(error: unknown): string {
   if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
     return `Port ${BOARD_PORT} is already in use; another kora-wf board may be running`;
   }
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }

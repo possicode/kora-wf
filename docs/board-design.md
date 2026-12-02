@@ -272,47 +272,57 @@ engine/src/
 .agents/skills/kora-wf/SKILL.md  指令表增加 param:
 AGENTS.md                      语法说明增加 param:
 cli/src/commands/board.ts      去掉 --port 选项
-cli/src/board/
+cli/src/board/                 分层：contract ← base ← domain ← server ← entry
+  contract.ts                  接口与领域类型（前端唯一 import type 对象，不含运行时代码）
+  errors.ts                    BoardError、错误码 → HTTP 状态、errorMessage
+  workspace.ts                 工作区约定：run 目录、工作流目录、run 文件路径
+  run/
+    schema.ts                  zod：runStateSchema、RUN_SCHEMA_VERSION、isRunId
+    read.ts                    run 列表与详情读取（唯一读 .workflow/runs/ 的地方）
+    query.ts                   纯派生：有效时间线、head、run 状态、节点状态
+  workflow/
+    schema.ts                  zod：workflowSchema、paramsSchema
+    read.ts                    工作流列表与 run 快照解析
+  event-bus.ts                 进程内广播（不依赖 hono）
+  sse.ts                       GET /api/events：EventBus → SSE，25s 心跳
+  app.ts                       createBoardApp：4 个接口、静态托管、错误映射
   index.ts                     startBoard：固定端口 4173；前端未构建时告警
-  app.ts                       createBoardApp：挂载路由、静态资源、错误码映射
-  routes/                      HTTP 边界，按资源分组
-    index.ts                   registerRoutes：汇总各资源路由
-    context.ts                 RouteContext：workspace / events
-    overview.ts                POST /api/overview
-    run.ts                     POST /api/run
-    body.ts                    JSON 请求体读取与字段校验
-    events.ts                  GET /api/events（SSE）与 POST /api/notify
-  run/                         run 领域
-    id.ts                      run id 规则（同时防路径穿越）
-    state.ts                   run.json 读取与校验（SUPPORTED_RUN_SCHEMA = 3）
-    query.ts                   run 列表、详情与节点状态派生
-  workflow/                    工作流领域
-    read.ts                    工作流列表（供新建弹窗选择）
-    parse.ts                   工作流定义解析（也用于 run 快照）
-  workspace.ts                 定位工作区与 kora-wf 技能目录
-  events.ts                    SSE 广播（25s 心跳）
-  errors.ts                    BoardError 与 messageOf
-  json.ts                      未知文档的字段读取
-  types.ts                     接口类型（前端 import type 引用，不含运行时代码）
 cli/test/board.test.ts         接口、派生规则与通知过滤
+cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server 层的运行时 import）
 cli/web/                       前端构建产物（git 忽略，prepack 时构建）
 board/                         React 前端（新增）
   rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
   src/
-    index.tsx                  BrowserRouter + 挂载
-    App.tsx                    路由表（/ 与 /runs/:runId）+ 顶栏
-    api.ts                     请求、SSE 订阅（断线重连后也重拉）
-    command.ts                 指令文本生成
-    status.tsx                 状态文案与颜色
-    components/
-      RunList.tsx              首页：地址 + run 记录 + 新建入口
-      RunDetailView.tsx        详情页：顶栏（run 展示、继续）+ 流程图 + 详情面板
-      NewRunDialog.tsx         新建运行：选工作流、填参数、复制启动指令
-      Modal.tsx                弹窗外壳（遮罩 / Esc 关闭）
-      FlowGraph.tsx            dagre 布局，回边虚线
-      NodePanel.tsx
-      CommandDialog.tsx        继续 / 重跑的指令弹窗
-      CopyButton.tsx
+    main.tsx                   BrowserRouter + 挂载
+    app.tsx                    顶栏 + 路由表（/ 与 /runs/:runId）
+    contract.ts                唯一跨包引用：export type * from cli/src/board/contract.ts
+    api.ts                     postJson、ApiFailure、subscribeRunChanges
+    command.ts                 /kora-wf 指令与参数默认值
+    status.ts                  节点 / run 状态文案与配色
+    format.ts                  时间格式化
+    hooks/
+      use-query.ts             通用加载 hook → Loadable<T>
+      use-run-changes.ts       SSE 订阅 → 重拉信号
+    ui/                        UI 原语，不 import contract.ts
+      modal.tsx                弹窗外壳（遮罩 / Esc 关闭）
+      copy-button.tsx          CopyButton、PathLine
+      command-block.tsx        工作目录提示 + 复制 + 指令块
+      badge.tsx                Badge、Tag
+      empty-state.tsx          居中的加载 / 空态 / 错误提示
+    run-list/
+      run-list-page.tsx        首页：地址 + run 记录 + 新建入口
+      workspace-panel.tsx      工作区 / 工作流目录两行
+      new-run-dialog.tsx       新建运行：选工作流、填参数、复制启动指令
+    run-detail/
+      run-detail-page.tsx      详情页编排：流程图 + 详情面板
+      run-toolbar.tsx          返回、工作流名、run_id、状态、继续
+      node-panel.tsx           右侧面板：定义、产物、重跑
+      step-history.tsx         执行历史
+      command-dialog.tsx       继续 / 重跑的指令弹窗
+    flow/
+      flow-graph.tsx           ReactFlow 容器
+      flow-layout.ts           纯函数：边生成、回边识别、dagre 布局
+      flow-nodes.tsx           StepNode、EndNode
 ```
 
 开发与构建：

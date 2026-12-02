@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { ParamSpec, WorkflowSummary } from "../api.ts";
-import { defaultText, missingParams, startCommand } from "../command.ts";
-import { CopyButton } from "./CopyButton.tsx";
-import { Modal } from "./Modal.tsx";
+import type { WorkflowSummary } from "../contract.ts";
+import { defaultValues, missingParams, startCommand } from "../command.ts";
+import { CommandBlock } from "../ui/command-block.tsx";
+import { Modal } from "../ui/modal.tsx";
 
 interface Props {
   workflows: WorkflowSummary[];
@@ -10,24 +10,18 @@ interface Props {
   onClose: () => void;
 }
 
-function initialValues(params: Record<string, ParamSpec>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(params).map(([key, spec]) => [key, defaultText(spec)]),
-  );
-}
-
 /** 新建运行：选工作流、填参数、复制启动指令；board 自身不执行引擎命令。 */
 export function NewRunDialog({ workflows, workspaceRoot, onClose }: Props) {
   const [workflowId, setWorkflowId] = useState(workflows[0]?.id ?? "");
   const workflow = workflows.find((item) => item.id === workflowId) ?? workflows[0];
-  const [values, setValues] = useState(() => initialValues(workflow?.params ?? {}));
+  const [values, setValues] = useState(() => defaultValues(workflow?.params ?? {}));
 
   if (!workflow) return null;
 
   const selectWorkflow = (id: string) => {
     const next = workflows.find((item) => item.id === id);
     setWorkflowId(id);
-    setValues(initialValues(next?.params ?? {}));
+    setValues(defaultValues(next?.params ?? {}));
   };
 
   const command = startCommand(workflow.id, workflow.params, values);
@@ -78,14 +72,11 @@ export function NewRunDialog({ workflows, workspaceRoot, onClose }: Props) {
         )}
 
         <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="text-xs text-slate-500">在以下工作目录的 agent 会话中粘贴：</span>
-            <CopyButton text={command} label="复制指令" disabled={missing.length > 0} />
-          </div>
-          <code className="mb-2 block break-all text-xs text-slate-500">{workspaceRoot}</code>
-          <pre className="rounded bg-slate-900 p-3 font-mono text-sm whitespace-pre-wrap text-slate-100">
-            {command}
-          </pre>
+          <CommandBlock
+            command={command}
+            workspaceRoot={workspaceRoot}
+            disabled={missing.length > 0}
+          />
           {missing.length > 0 && (
             <p className="mt-1 text-xs text-red-600">请填写必填参数：{missing.join("、")}</p>
           )}

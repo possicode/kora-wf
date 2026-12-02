@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { RunEvents } from "../src/board/events.js";
 import { createBoardApp } from "../src/board/app.js";
 import type {
   ApiError,
   BoardOverview,
   RunChangedEvent,
   RunDetail,
-} from "../src/board/types.js";
+} from "../src/board/contract.js";
+import { EventBus } from "../src/board/event-bus.js";
 import { createWorkspace, resolveWorkflowDir } from "../src/board/workspace.js";
 
 const temporaryRoots: string[] = [];
@@ -82,7 +82,7 @@ interface Fixture {
   request: (url: string, init?: RequestInit) => Promise<Response>;
   /** 除 SSE 外的接口统一 POST，参数走请求体。 */
   post: (path: string, body?: Record<string, unknown>) => Promise<Response>;
-  events: RunEvents;
+  events: EventBus;
 }
 
 async function createFixture({
@@ -117,8 +117,8 @@ async function createFixture({
     );
   }
 
-  const events = new RunEvents();
-  const app = createBoardApp({ workspace: createWorkspace(root, home), events });
+  const events = new EventBus();
+  const app = createBoardApp({ workspace: createWorkspace(root, home), bus: events });
   return {
     root,
     home,
@@ -397,7 +397,7 @@ describe("board static", () => {
     await writeFile(path.join(web, "index.html"), "<!doctype html><title>board</title>", "utf8");
     const app = createBoardApp({
       workspace: createWorkspace(root, home),
-      events: new RunEvents(),
+      bus: new EventBus(),
       staticRoot: web,
     });
 

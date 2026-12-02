@@ -8,7 +8,7 @@ const BOARD_ORIGIN = "http://127.0.0.1:4173";
 export default defineConfig({
   plugins: [pluginReact(), pluginTailwindcss()],
   source: {
-    entry: { index: "./src/index.tsx" },
+    entry: { index: "./src/main.tsx" },
   },
   html: {
     // 模板在 public/index.html，标题与骨架都由它决定
