@@ -1,7 +1,7 @@
 # @possicode/kora-wf
 
-把 kora-wf 工作流技能及其内置的工作流定义增量安装到当前项目或用户根目录，适用于支持
-`.agents/skills/` 约定的 agent。
+kora-wf 命令行工具：`install` 把 kora-wf 工作流技能及其内置的工作流定义增量安装到当前项目或
+用户根目录，适用于支持 `.agents/skills/` 约定的 agent；`board` 启动工作流面板服务。
 
 ## 使用
 

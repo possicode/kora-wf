@@ -1,12 +1,12 @@
 {
   "name": "@possicode/kora-wf",
   "version": "0.1.0",
-  "description": "Install kora-wf agent workflow skills (with bundled workflow definitions) at project or user scope without deleting existing files.",
+  "description": "kora-wf CLI: install agent workflow skills (with bundled workflow definitions) at project or user scope, and serve the workflow board.",
   "keywords": [
     "agent",
     "skills",
     "workflow",
-    "installer"
+    "cli"
   ],
   "type": "module",
   "license": "MIT",

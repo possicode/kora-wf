@@ -2,12 +2,12 @@ import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const installerRoot = path.resolve(
+const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const repositoryRoot = path.resolve(installerRoot, "..");
-const assetsRoot = path.join(installerRoot, "assets");
+const repositoryRoot = path.resolve(packageRoot, "..");
+const assetsRoot = path.join(packageRoot, "assets");
 
 await rm(assetsRoot, { recursive: true, force: true });
 await mkdir(assetsRoot, { recursive: true });
