@@ -26,6 +26,7 @@
     ".agents/skills/kora-wf/scripts/run.mjs"
   ],
   "cSpell.words": [
+    "codegraph",
     "codex",
     "datetime",
     "esbuild",
@@ -35,6 +36,7 @@
     "outfile",
     "possicode",
     "postpack",
+    "trae",
     "tsx",
     "typecheck",
     "vitest"
