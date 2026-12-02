@@ -19,7 +19,8 @@ import { readState, type RunState } from "./state.js";
  * - 有效时间线 = 去掉带 superseded_by 的 step；head = 有效时间线最后一个 step；
  * - run 状态由 head 决定，节点状态由该节点在有效时间线上最近一次 step 决定。
  */
-export async function listRuns(dataDir: string, workflowId?: string): Promise<RunSummary[]> {
+/** 列出本工作区的全部 run；按创建时间倒序。 */
+export async function listRuns(dataDir: string): Promise<RunSummary[]> {
   const runsDir = path.join(dataDir, "runs");
   if (!existsSync(runsDir)) return [];
 
@@ -27,10 +28,7 @@ export async function listRuns(dataDir: string, workflowId?: string): Promise<Ru
   for (const entry of await readdir(runsDir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !isRunId(entry.name)) continue;
     try {
-      const state = await readState(path.join(runsDir, entry.name, "run.json"));
-      if (workflowId === undefined || state.workflow_id === workflowId) {
-        summaries.push(summarize(state));
-      }
+      summaries.push(summarize(await readState(path.join(runsDir, entry.name, "run.json"))));
     } catch {
       // 无法读取或版本不兼容的 run 跳过
     }

@@ -22,6 +22,8 @@ export default defineConfig({
   },
   server: {
     port: 3000,
+    // 前端使用 BrowserRouter，刷新 /runs/<id> 时回退到 index.html
+    historyApiFallback: true,
     proxy: { "/api": BOARD_ORIGIN },
   },
 });

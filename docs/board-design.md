@@ -1,6 +1,6 @@
 # Kora WF Board 方案
 
-> 状态：已实施（第 7 节 A–D 组全部确认）。
+> 状态：已实施（第 7 节 A–D 组全部确认；页面与接口已按「运行记录列表 + run 详情」重构）。
 
 ## 0. 摘要
 
@@ -22,7 +22,7 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 
 ### 1.1 目标
 
-- **极简**：一个页面，三个动作（启动、继续、重跑），全部落到复制指令。
+- **极简**：一个列表页 + 一个 run 详情页，三个动作（启动、继续、重跑），全部落到复制指令。
 - **与 agent 一致**：board 读到的工作流与 run，必须和 agent 实际使用的是同一份。
 - **engine 为准**：board 的派生结果只用于展示；与 engine 不一致时以 engine 为准，board 跟进修正。
 
@@ -30,7 +30,8 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 
 做：
 
-- 列出可用工作流；有多个时先在选择页选，只有一个时直接进入。
+- 首页列出工作区、工作流目录与本工作区的 run 记录；点击记录进入 run 详情。
+- 右上角「新建」选择工作流、填写参数，复制启动指令。
 - 按定义画编排图（含分支、循环）；有 run 时按 run 快照画图并叠加节点状态。
 - 实时刷新节点状态。
 - 生成并复制 `/kora-wf` 指令：启动（可填参数）、继续、从节点重跑。
@@ -79,7 +80,8 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 - 定位工作区与工作流目录。
 - 读取工作流定义与 run，派生节点状态（自行实现，见 3.2）。
 - 接收 engine 上报，经 SSE 广播给前端（见 3.4）。
-- 托管前端静态资源（现有 `serveStatic` 兜底不变）。
+- 托管前端静态资源；前端路由的导航请求（`Accept` 含 `text/html`）在未命中文件时回退 `index.html`，
+  静态资源缺失仍返回 404。
 
 ### 3.2 读取与派生（board 自行实现）
 
@@ -87,10 +89,9 @@ board 不依赖 engine 代码，自己实现以下只读逻辑，cli 新增 `yam
 
 - **工作流列表**：扫描 `workflows/*.yaml`，取 `id`、`description`、`params`；
   `id` 与文件名不一致或解析失败的跳过（与 engine `listWorkflows` 行为一致）。
-- **工作流定义**：只解析画图需要的字段（`nodes` 的 `id`、`name`、`skill`、`next`、`branch`、
-  `max_visits`、`outputs`）。不做 engine 的完整校验；解析失败时返回错误信息，前端展示。
-- **run**：读 `run.json` 与 `workflow.json`。`schema` 不是 board 支持的版本时返回
-  「run 版本不兼容」，不尝试解析。
+- **run**：读 `run.json` 与 `workflow.json`，快照按同一套解析器只取画图需要的字段
+  （`nodes` 的 `id`、`name`、`skill`、`next`、`branch`、`max_visits`、`outputs`）。
+  `schema` 不是 board 支持的版本时返回「run 版本不兼容」，不尝试解析；快照无法解析时返回 `run_invalid`。
 - **派生规则**（对应 engine `query.ts`）：
   - 有效时间线 = 去掉带 `superseded_by` 的 step；head = 有效时间线最后一个 step。
   - run 状态：head 为 `running` / `waiting` → 进行中；`completed` → 成功；`failed` → 失败。
@@ -105,9 +106,10 @@ board 不依赖 engine 代码，自己实现以下只读逻辑，cli 新增 `yam
 
 - 目录：根目录 `board/`，构建产物输出到 `cli/web/`，替换现有占位 `index.html`。
 - 技术栈：只保留主要框架，即 rsbuild、React 19、Tailwind 4、TypeScript。暂不引入 eslint、
-  prettier、stylelint、husky、commitlint、react-router、zustand；选择状态放 URL 参数。
+  prettier、stylelint、husky、commitlint、zustand。
+- 路由：`react-router` v7 + `BrowserRouter`，`/` 为列表页、`/runs/:runId` 为详情页，未匹配路径重定向到列表页。
 - 流程图：`@xyflow/react` + `dagre` 自动布局，回边单独用虚线表示。
-- 开发：`rsbuild dev` 通过 proxy 转发 `/api` 到 `127.0.0.1:4173`。
+- 开发：`rsbuild dev` 通过 proxy 转发 `/api` 到 `127.0.0.1:4173`，并开启 `historyApiFallback`。
 - 类型：接口类型在 `cli/src/board/` 定义，前端只引用类型，不建共享包。
 
 ### 3.4 实时刷新：engine 上报
@@ -123,7 +125,7 @@ board 不依赖 engine 代码，自己实现以下只读逻辑，cli 新增 `yam
 4. board 收到后校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接 204 忽略，
    避免其他工作区的 engine 误通知），然后经 SSE 广播 `run-changed { run_id }`。
    board 没有缓存，不需要“刷新后台”，只负责转发通知。
-5. 前端收到后，若是当前工作流的 run，就重拉 run 列表和当前 run。
+5. 前端收到后重拉概览（run 记录列表）与当前 run 详情。
 
 约束：
 
@@ -168,23 +170,38 @@ board 端表单规则：
 
 | 接口 | 说明 |
 | --- | --- |
-| `POST /api/workspace` | `{ root, workflowDir }`，用于提示用户在同一目录的 agent 中粘贴指令；无参数 |
-| `POST /api/workflows` | 工作流列表：`id`、`description`、`params`、最近一次 run 的状态；无参数 |
-| `POST /api/workflow` | body `{ id }`；定义与图结构；解析失败时返回错误信息 |
-| `POST /api/runs` | body `{ workflow_id? }`；该工作流的 run 列表：`run_id`、状态、当前节点、`created_at`，按创建时间倒序 |
-| `POST /api/run` | body `{ run_id }`；工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容时返回错误 |
+| `POST /api/overview` | 列表页一次拿全：`workspace { root, workflow_dir }`、工作流列表（`id`、`description`、`params`）、本工作区全部 run（`run_id`、`workflow_id`、状态、当前节点、`created_at`，按创建时间倒序）；无参数 |
+| `POST /api/run` | body `{ run_id }`；工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容或快照不可解析时返回错误 |
 | `GET /api/events` | SSE，事件 `run-changed { run_id }` |
 | `POST /api/notify` | engine 上报，body `{ workspace_root, run_id }`；工作区不一致时忽略；只广播，不读写磁盘，返回 204 |
 
-未命中的 `/api/*`（含对上述接口使用其他方法）统一返回 404 JSON。
+未命中的 `/api/*`（含对上述接口使用其他方法）统一返回 404 JSON。前端路由由 `BrowserRouter` 处理；
+非 API 的导航请求未命中文件时返回 `index.html`，静态资源缺失仍为 404。
 
 ## 5. 页面
 
 ### 5.1 结构
 
+列表页：
+
 ```text
 ┌─────────────────────────────────────────────────────────────┐
-│ 工作流: [webapp ▾]   run: [最近一次 ▾]   [启动] [继续]       │
+│ kora-wf board                                    [新建]     │
+├─────────────────────────────────────────────────────────────┤
+│ 工作区      /path/to/workspace                     [复制]   │
+│ 工作流目录  .../kora-wf/workflows                  [复制]   │
+├─────────────────────────────────────────────────────────────┤
+│ 本工作区 run 3                          engine 上报后自动刷新│
+│ [进行中] webapp-20261202-093000        当前节点 solution  › │
+│          工作流 webapp                        2026/12/2 09:30│
+└─────────────────────────────────────────────────────────────┘
+```
+
+run 详情页：
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│ ← 运行记录  webapp      run <run_id> [复制] [进行中] [继续]  │
 ├───────────────────────────────────────────┬─────────────────┤
 │                                           │ 节点详情         │
 │              编排流程图                    │ - 名称 / skill   │
@@ -195,12 +212,13 @@ board 端表单规则：
 └───────────────────────────────────────────┴─────────────────┘
 ```
 
-- URL：`/?workflow=<id>&run=<run_id>`，刷新后保留选择。
-- 工作流选择页：可用工作流多于一个时，单独一页展示工作流卡片（`id`、`description`、
-  最近一次 run 状态），选中后进入流程图；只有一个时跳过选择页直接进入；没有可用工作流时显示空状态。
-- run 选择：顶部 run 下拉框默认选最近一个；当前选中的是最新 run 时，有新 run 出现自动切过去
-  （用户粘贴启动指令后无需手动刷新）。手动选了历史 run 则不自动切换。
-- 已选工作流但没有 run：只画定义图，节点均为「未执行」，只有启动按钮可用。
+- 路由：`/` 列表页，`/runs/<run_id>` 详情页，未知路径重定向到 `/`；行记录是链接，可新开标签页。
+- 列表页：顶部展示工作区与工作流目录（可复制）；下方是本工作区全部 run，按创建时间倒序，
+  每条显示状态、`run_id`、`workflow_id`、当前节点、创建时间，点击进入详情。
+- 新建：右上角「新建」打开弹窗 → 选择工作流、填写参数 → 复制启动指令；创建成功后 engine 上报，
+  列表自动刷新。没有可用工作流时按钮禁用并提示 `kora-wf install`。
+- 详情页：`run_id` 只展示不可切换；顶栏显示工作流名称（`id` + 描述），不重复展示列表页的地址。
+  有 run 时一律按 `workflow.json` 快照画图并叠加节点状态。
 
 ### 5.2 节点状态
 
@@ -221,13 +239,13 @@ board 端表单规则：
 
 | 按钮 | 显示条件 | 指令 |
 | --- | --- | --- |
-| 启动 | 已选工作流 | `/kora-wf`<br>`workflow: <id>`<br>`param: <key>=<value>`（可选，可多行，见 3.5） |
+| 启动 | 列表页右上角「新建」（有可用工作流） | `/kora-wf`<br>`workflow: <id>`<br>`param: <key>=<value>`（可选，可多行，见 3.5） |
 | 继续 | 当前 run 进行中（head 为 `running` / `waiting`） | `/kora-wf`<br>`run_id: <run_id>` |
 | 重跑（右侧面板） | 该节点在当前 run 有执行记录 | `/kora-wf`<br>`run_id: <run_id>`<br>`retry: <node_id>` |
 
 弹窗内容：
 
-- 启动：参数表单（工作流没有 `params` 时不显示表单）+ 实时生成的指令。
+- 启动：工作流下拉框 + 参数表单（工作流没有 `params` 时不显示表单）+ 实时生成的指令。
 - 继续：提示「若 agent 会话已中断，用此指令接续」。
 - 重跑：提示「将作废该节点最近一次执行及之后的所有步骤；若 agent 正在执行该 run，其后续提交会失效」。
 
@@ -258,10 +276,9 @@ cli/src/board/
   app.ts                       createBoardApp：挂载路由、静态资源、错误码映射
   routes/                      HTTP 边界，按资源分组
     index.ts                   registerRoutes：汇总各资源路由
-    context.ts                 RouteContext：workspace / events / 工作流目录解析
-    workspace.ts               POST /api/workspace
-    workflows.ts               POST /api/workflows、/api/workflow
-    runs.ts                    POST /api/runs、/api/run
+    context.ts                 RouteContext：workspace / events
+    overview.ts                POST /api/overview
+    run.ts                     POST /api/run
     body.ts                    JSON 请求体读取与字段校验
     events.ts                  GET /api/events（SSE）与 POST /api/notify
   run/                         run 领域
@@ -269,7 +286,7 @@ cli/src/board/
     state.ts                   run.json 读取与校验（SUPPORTED_RUN_SCHEMA = 3）
     query.ts                   run 列表、详情与节点状态派生
   workflow/                    工作流领域
-    read.ts                    工作流列表与按 id 读取
+    read.ts                    工作流列表（供新建弹窗选择）
     parse.ts                   工作流定义解析（也用于 run 快照）
   workspace.ts                 定位工作区与 kora-wf 技能目录
   events.ts                    SSE 广播（25s 心跳）
@@ -281,17 +298,19 @@ cli/web/                       前端构建产物（git 忽略，prepack 时构�
 board/                         React 前端（新增）
   rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
   src/
-    App.tsx                    工作流选择 / 只有一个时直接进入
+    index.tsx                  BrowserRouter + 挂载
+    App.tsx                    路由表（/ 与 /runs/:runId）+ 顶栏
     api.ts                     请求、SSE 订阅（断线重连后也重拉）
-    selection.ts               URL 查询参数中的选择状态
     command.ts                 指令文本生成
     status.tsx                 状态文案与颜色
     components/
-      WorkflowPicker.tsx
-      WorkflowView.tsx         顶栏（run 下拉、启动、继续）+ 流程图 + 详情面板
+      RunList.tsx              首页：地址 + run 记录 + 新建入口
+      RunDetailView.tsx        详情页：顶栏（run 展示、继续）+ 流程图 + 详情面板
+      NewRunDialog.tsx         新建运行：选工作流、填参数、复制启动指令
+      Modal.tsx                弹窗外壳（遮罩 / Esc 关闭）
       FlowGraph.tsx            dagre 布局，回边虚线
       NodePanel.tsx
-      CommandDialog.tsx
+      CommandDialog.tsx        继续 / 重跑的指令弹窗
       CopyButton.tsx
 ```
 
@@ -309,8 +328,8 @@ npm --prefix board run dev                               # 前端开发，需同
 
 | # | 问题 | 决定 |
 | --- | --- | --- |
-| A1 | 同一工作流有多个 run 时如何选择？ | 按建议：顶部 run 下拉框，默认选最近一个；当前选中的是最新 run 时，新 run 出现自动切换（见 5.1） |
-| A2 | 首页形态？ | 多个工作流时单独一页选卡片；只有一个时直接进入流程图（见 5.1） |
+| A1 | 同一工作流有多个 run 时如何选择？ | 列表页直接列出全部 run 记录，点击进入；详情页 `run_id` 只展示，不再提供下拉切换（首版为 run 下拉框，已调整） |
+| A2 | 首页形态？ | 首页即运行记录列表（工作区 + 工作流目录 + run 记录），右上角「新建」；首版的“工作流选择页 / 只有一个时直接进入”已取消 |
 | A3 | 节点状态粒度？ | 按建议：5 种状态 + 执行次数；作废 step 不上图，仅在历史中灰显（见 5.2） |
 | A4 | `running` 可能已无人执行，是否提示？ | 按建议：不判断，仅在「继续」弹窗中提示可用于接续中断的会话（见 5.3） |
 | A5 | 详情面板深度？是否预览产物内容？ | 不预览产物内容，但要展示产物：产物名、类型、是否必需、实际路径（见 5.4） |
@@ -327,6 +346,7 @@ npm --prefix board run dev                               # 前端开发，需同
 | B4 | 图布局依赖？ | 按建议：`@xyflow/react` + `dagre`，回边用虚线 |
 | B5 | 前端目录名与技术栈？ | 目录 `board/`；只要主要框架 rsbuild、React 19、Tailwind 4、TypeScript，暂不引入任何 lint / 格式化工具（见 3.3） |
 | B6 | 前后端类型共享方式？ | 按建议：服务端定义，前端只引用类型，不建共享包 |
+| B7 | 前端路由？ | `react-router` v7 + `BrowserRouter`；服务端对导航请求回退 `index.html`（首版为自建 URL 参数，已调整） |
 
 ### C. 范围（已确认）
 

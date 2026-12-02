@@ -51,8 +51,6 @@ export interface WorkflowSummary {
   id: string;
   description?: string;
   params: Record<string, ParamSpec>;
-  /** 本工作区该工作流最近一次 run；没有则为 null。 */
-  latest_run: RunSummary | null;
 }
 
 // ─── run ────────────────────────────────────────────────────────────────────
@@ -129,6 +127,14 @@ export interface WorkspaceInfo {
   root: string;
   /** 实际使用的工作流目录；未安装 kora-wf 技能时为 null。 */
   workflow_dir: string | null;
+}
+
+/** `POST /api/overview`：列表页一次拿全，避免多次请求之间的状态不一致。 */
+export interface BoardOverview {
+  workspace: WorkspaceInfo;
+  workflows: WorkflowSummary[];
+  /** 本工作区的全部 run，按创建时间倒序。 */
+  runs: RunSummary[];
 }
 
 export type ApiErrorCode =
