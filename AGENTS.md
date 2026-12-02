@@ -9,11 +9,13 @@
 /kora-wf
 ```
 
-新起并直接指定工作流，`workflow:` 是工作流标识，跳过选择直接开工：
+新起并直接指定工作流，`workflow:` 是工作流标识，跳过选择直接开工；可选的 `param:` 行覆盖工作流参数默认值，
+每行一个，可重复：
 
 ```text
 /kora-wf
 workflow: <workflow-name>
+param: <key>=<value>
 ```
 
 继续已有 run：
@@ -31,10 +33,11 @@ run_id: <run-id>
 retry: <node-id>
 ```
 
-`workflow:` 只能指定工作流，不解读需求内容，也不决定工作流参数；做什么由工作流编排的节点决定。
+`workflow:` 只能指定工作流，不解读需求内容；工作流参数只能由 `param:` 行显式给出，不从需求内容推断。
+做什么由工作流编排的节点决定。
 
 Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行 `choose`、`start`、
-`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名、run id 或重试节点。
+`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名、参数、run id 或重试节点。
 
 `.agents/skills/kora-wf/scripts/run.mjs` 是 `engine/` 的构建产物，不提交到仓库。在本仓库中
 处理 `/kora-wf` 前，若该文件不存在，或 `engine/src/` 有改动尚未重新构建，先执行：

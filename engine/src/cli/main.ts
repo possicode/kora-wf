@@ -7,15 +7,19 @@ import { retryRun } from "../engine/commands/retry.js";
 import { startRun } from "../engine/commands/start.js";
 import { type EngineEnv, type EngineResult, reportStatuses } from "../protocol/commands.js";
 import { EngineError, ErrorCode, toErrorResult } from "../protocol/errors.js";
+import { notifyBoard } from "./notify.js";
 import { optionalText, parseAnswer, parseNodeReport, parseParams } from "./parse.js";
 
 /**
  * CLI 边界：解析命令行 → 调用 engine → 把结果或错误打印成一个 JSON 对象。
  * 成功返回 0；命令错误返回 1，输出 { error: { code, message } }。
+ * 写命令成功后通知工作流面板，通知失败不影响输出与退出码。
  */
 export async function main(args: readonly string[], env: EngineEnv): Promise<number> {
-  const program = buildProgram(env, async (command) => {
-    printJson(await command);
+  const program = buildProgram(env, async (command, { changesRun }) => {
+    const result = await command;
+    printJson(result);
+    if (changesRun && "run_id" in result) await notifyBoard(env.workspaceRoot, result.run_id);
   });
 
   try {
@@ -40,9 +44,17 @@ interface AdvanceFlags {
   error?: string;
 }
 
+interface RunOptions {
+  /** 写命令：成功后通知工作流面板 run 已变化。 */
+  changesRun: boolean;
+}
+
+const READ: RunOptions = { changesRun: false };
+const WRITE: RunOptions = { changesRun: true };
+
 function buildProgram(
   env: EngineEnv,
-  run: (command: Promise<EngineResult>) => Promise<void>,
+  run: (command: Promise<EngineResult>, options: RunOptions) => Promise<void>,
 ): Command {
   const program = new Command()
     .name("kora-wf")
@@ -56,20 +68,20 @@ function buildProgram(
 
   command("choose")
     .description("列出可用工作流")
-    .action(() => run(chooseWorkflow(env)));
+    .action(() => run(chooseWorkflow(env), READ));
 
   command("start")
     .description("开一个新 run，返回入口节点")
     .argument("<workflow>", "工作流名称")
     .option("--param <key=value>", "覆盖参数默认值，可重复", collect, [])
     .action((workflow: string, options: { param: string[] }) =>
-      run(startRun(env, { workflow, params: parseParams(options.param) })),
+      run(startRun(env, { workflow, params: parseParams(options.param) }), WRITE),
     );
 
   command("continue")
     .description("返回 run 的当前状态：执行中的节点、等待中的问题或终态结果")
     .argument("<run-id>")
-    .action((runId: string) => run(continueRun(env, { runId })));
+    .action((runId: string) => run(continueRun(env, { runId }), READ));
 
   command("advance")
     .description("提交当前节点结果并推进")
@@ -86,6 +98,7 @@ function buildProgram(
           ticket: optionalText(options.ticket),
           report: parseNodeReport(options),
         }),
+        WRITE,
       ),
     );
 
@@ -101,6 +114,7 @@ function buildProgram(
           ticket: optionalText(options.ticket),
           answer: parseAnswer(options.text),
         }),
+        WRITE,
       ),
     );
 
@@ -109,7 +123,7 @@ function buildProgram(
     .argument("<run-id>")
     .requiredOption("--node <id>", "要重试的节点 id")
     .action((runId: string, options: { node: string }) =>
-      run(retryRun(env, { runId, node: options.node })),
+      run(retryRun(env, { runId, node: options.node }), WRITE),
     );
 
   return program;

@@ -1,58 +1,57 @@
+import { existsSync } from "node:fs";
 import { once } from "node:events";
+import path from "node:path";
 import { styleText } from "node:util";
 import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
-import { InvalidArgumentError } from "commander";
-import { Hono } from "hono";
+import { RunEvents } from "./events.js";
+import { createBoardApp } from "./routes.js";
+import { createWorkspace } from "./workspace.js";
 
 /** 只监听本机回环地址，不对局域网暴露 */
 const HOST = "127.0.0.1";
-export const DEFAULT_PORT = 4173;
+/** 固定端口：engine 写命令成功后向它上报。与 engine/src/bin.ts 的 BOARD_PORT 保持一致。 */
+export const BOARD_PORT = 4173;
 
 export interface StartBoardOptions {
   /** 前端静态资源根目录（绝对路径），需包含 index.html */
   staticRoot: string;
-  port: number;
+  /** 工作区根目录，默认为当前工作目录（与 engine 一致） */
+  workspaceRoot?: string;
 }
 
 /** `kora-wf board` 入口：启动服务并打印访问地址；启动失败写 stderr 并设置 exitCode */
 export async function startBoard({
   staticRoot,
-  port,
+  workspaceRoot = process.cwd(),
 }: StartBoardOptions): Promise<void> {
-  // 路由在此追加；静态资源放最后兜底，目录回退到 index.html
-  const app = new Hono();
-  app.use("*", serveStatic({ root: staticRoot }));
+  const workspace = createWorkspace(workspaceRoot);
+  const app = createBoardApp({ workspace, events: new RunEvents(), staticRoot });
 
-  const server = serve({ fetch: app.fetch, hostname: HOST, port });
+  const server = serve({ fetch: app.fetch, hostname: HOST, port: BOARD_PORT });
   try {
     // once 在 'error' 先于 'listening' 触发时会 reject，用来捕获端口占用等启动失败
     await once(server, "listening");
   } catch (error) {
-    process.stderr.write(`${describeError(error, port)}\n`);
+    process.stderr.write(`${describeError(error)}\n`);
     process.exitCode = 1;
     return;
   }
   // styleText 会自动处理非 TTY / NO_COLOR / FORCE_COLOR
-  const url = `http://${HOST}:${port}`;
+  const url = `http://${HOST}:${BOARD_PORT}`;
   process.stdout.write(
-    `kora-wf board listening on ${styleText("cyan", url)}\n`,
+    `kora-wf board listening on ${styleText("cyan", url)}\n` +
+      `workspace: ${workspace.root}\n`,
   );
-}
-
-/** commander 参数解析器：非法端口抛 InvalidArgumentError，由 commander 统一报错退出 */
-export function parsePort(value: string): number {
-  const text = value.trim();
-  const port = Number(text);
-  if (!/^\d+$/.test(text) || port < 1 || port > 65535) {
-    throw new InvalidArgumentError("expected an integer between 1 and 65535");
+  if (!existsSync(path.join(staticRoot, "index.html"))) {
+    process.stderr.write(
+      `${styleText("yellow", "warning")}: board frontend is not built (${staticRoot}); run \`npm --prefix board run build\` in the kora-wf repository\n`,
+    );
   }
-  return port;
 }
 
-function describeError(error: unknown, port: number): string {
+function describeError(error: unknown): string {
   if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
-    return `Port ${port} is already in use, specify a different port with --port`;
+    return `Port ${BOARD_PORT} is already in use; another kora-wf board may be running`;
   }
   return error instanceof Error ? error.message : String(error);
 }

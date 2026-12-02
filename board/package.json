@@ -1,0 +1,29 @@
+{
+  "name": "@possicode/kora-wf-board",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "rsbuild dev",
+    "build": "rsbuild build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "2.3.7",
+    "@rsbuild/plugin-react": "2.1.1",
+    "@rsbuild/plugin-tailwindcss": "2.0.3",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@xyflow/react": "13.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

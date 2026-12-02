@@ -1,0 +1,327 @@
+# Kora WF Board 方案
+
+> 状态：已实施（第 7 节 A–D 组全部确认）。
+
+## 0. 摘要
+
+Board 是工作流观察面板：**看编排图、看节点实时状态、复制 `/kora-wf` 指令**。
+它不执行引擎命令、不写任何文件、不存任何状态；真正推进 run 的始终是 agent。
+
+| 维度 | 决定 |
+| --- | --- |
+| 存储 | 无数据库、无缓存；每次请求直接读工作流 YAML 与 `.workflow/runs/` |
+| 写操作 | 不写任何文件。按钮只生成指令，由用户粘贴到 agent 会话 |
+| 服务范围 | 仅启动 board 时的工作目录（与 engine 的 `process.cwd()` 一致） |
+| 实时性 | engine 写命令成功后上报 board → board 经 SSE 通知前端 → 前端重拉 |
+| 读取逻辑 | board 自行实现 run / 工作流的读取与状态派生，与 engine 是两份逻辑 |
+| 启动参数 | board 提供参数表单，生成带参数的启动指令（需扩展指令语法，见 3.5） |
+| 前端 | 根目录新增 `board/`，只用 rsbuild + React 19 + Tailwind 4 + TypeScript，产物输出到 `cli/web/` |
+| 后端 | `cli/src/board/`（Hono），固定监听 `127.0.0.1:4173` |
+
+## 1. 目标与边界
+
+### 1.1 目标
+
+- **极简**：一个页面，三个动作（启动、继续、重跑），全部落到复制指令。
+- **与 agent 一致**：board 读到的工作流与 run，必须和 agent 实际使用的是同一份。
+- **engine 为准**：board 的派生结果只用于展示；与 engine 不一致时以 engine 为准，board 跟进修正。
+
+### 1.2 做 / 不做
+
+做：
+
+- 列出可用工作流；有多个时先在选择页选，只有一个时直接进入。
+- 按定义画编排图（含分支、循环）；有 run 时按 run 快照画图并叠加节点状态。
+- 实时刷新节点状态。
+- 生成并复制 `/kora-wf` 指令：启动（可填参数）、继续、从节点重跑。
+- 右侧面板展示节点定义、产物与执行历史。
+
+不做：
+
+- 不调用会改数据的引擎命令（`start` / `advance` / `answer` / `retry`），不写 `.workflow/runs/`。
+- 不在 board 上回答问题、推进节点、删除 run。
+- 不做鉴权（只监听本机回环地址）；不支持多工作区。
+
+## 2. 现有引擎事实（设计依据）
+
+| 事实 | 出处 | 对 board 的影响 |
+| --- | --- | --- |
+| run 存于 `<cwd>/.workflow/runs/<run_id>/`，含 `run.json`、`workflow.json` 快照 | `engine/src/run/layout.ts`、`engine/src/bin.ts` | board 必须在同一工作目录启动 |
+| 工作流 YAML 只从 `<kora-wf 技能目录>/workflows/` 读取 | `engine/src/bin.ts` | board 要定位已安装的 kora-wf 技能目录 |
+| `run.json` 是只追加时间线，当前节点 / run 状态都是派生量 | `engine/src/run/schema.ts`、`engine/src/run/query.ts` | 不需要额外存储，读文件 + 派生即可 |
+| `run.json` 带 `schema` 版本号（当前为 3） | `engine/src/run/schema.ts` | board 按版本号判断能否解析，不兼容时提示而不是误读 |
+| `run.json` 先写临时文件再 rename，原子替换 | `engine/src/run/store.ts` | 读者不会读到半个文件，board 无需缓存兜底 |
+| 续跑只读快照，不再读 YAML | `engine/src/definition/source.ts` | 有 run 时**必须按 `workflow.json` 画图**，不能用当前 YAML |
+| 只有执行过的节点能 retry；任意 run 状态都可 retry；不受 `max_visits` 限制 | `engine/src/engine/commands/retry.ts` | 重跑按钮只在节点有执行记录时可用 |
+| retry 把目标 step 及之后的 step 标记 `superseded_by`，保留在磁盘 | 同上 | 作废 step 不上图，只在历史中灰显 |
+| `continue` 只读；对终态 run 只返回终态结果 | `engine/src/engine/commands/continue.ts` | 继续按钮只在 run 进行中时显示 |
+| step 为 `running` 仅表示派发后未上报，不代表 agent 仍在运行 | `engine/src/run/schema.ts` | board 无法判断 agent 是否还活着，不做此判断 |
+| 允许循环（如 `verify --rework--> build`），节点可多次执行 | `webapp.yaml` | 图布局要处理回边；节点显示执行次数 |
+| `start` 支持 `--param key=value`（可重复），字符串按参数 `default` 的类型解析 | `engine/src/cli/main.ts`、`engine/src/definition/params.ts` | 引擎已具备传参能力，缺的只是 skill 指令语法 |
+| skill 目前规定 `start <workflow-name>` 不传参数 | `.agents/skills/kora-wf/SKILL.md` | board 填参数需要先扩展指令语法 |
+| engine 不读环境变量、不拼宿主路径，宿主约定由 `bin.ts` 注入 `EngineEnv` | `engine/src/protocol/commands.ts`、`engine/src/bin.ts` | 上报 board 放在 CLI 层，不占 `EngineEnv` |
+
+## 3. 架构
+
+```text
+              ① 写命令成功后 POST /api/notify
+ engine ─────────────────────────────────────────┐
+   │ 写                                           ▼
+   ▼                                   cli/src/board (Hono)
+ .workflow/runs/ ◀──── ② 每次请求直接读 ────────┤
+ kora-wf/workflows/                              │ ③ SSE run-changed
+                                                 ▼
+                                   board/ (React) ──构建──> cli/web/
+```
+
+### 3.1 后端职责
+
+- 定位工作区与工作流目录。
+- 读取工作流定义与 run，派生节点状态（自行实现，见 3.2）。
+- 接收 engine 上报，经 SSE 广播给前端（见 3.4）。
+- 托管前端静态资源（现有 `serveStatic` 兜底不变）。
+
+### 3.2 读取与派生（board 自行实现）
+
+board 不依赖 engine 代码，自己实现以下只读逻辑，cli 新增 `yaml` 依赖：
+
+- **工作流列表**：扫描 `workflows/*.yaml`，取 `id`、`description`、`params`；
+  `id` 与文件名不一致或解析失败的跳过（与 engine `listWorkflows` 行为一致）。
+- **工作流定义**：只解析画图需要的字段（`nodes` 的 `id`、`name`、`skill`、`next`、`branch`、
+  `max_visits`、`outputs`）。不做 engine 的完整校验；解析失败时返回错误信息，前端展示。
+- **run**：读 `run.json` 与 `workflow.json`。`schema` 不是 board 支持的版本时返回
+  「run 版本不兼容」，不尝试解析。
+- **派生规则**（对应 engine `query.ts`）：
+  - 有效时间线 = 去掉带 `superseded_by` 的 step；head = 有效时间线最后一个 step。
+  - run 状态：head 为 `running` / `waiting` → 进行中；`completed` → 成功；`failed` → 失败。
+  - 节点状态：有效时间线上该节点最近一次 step 的状态，无 step 为「未执行」。
+  - 执行次数：有效时间线上该节点的 step 数。
+  - 产物：该节点最近一次 `completed` step 的 `outputs`。
+
+维护约定：engine 修改 `run.json` 结构或派生规则时（必然伴随 `RUN_SCHEMA_VERSION` 变化），
+同一次改动必须同步 board，并在 engine 设计文档中注明。
+
+### 3.3 前端
+
+- 目录：根目录 `board/`，构建产物输出到 `cli/web/`，替换现有占位 `index.html`。
+- 技术栈：只保留主要框架，即 rsbuild、React 19、Tailwind 4、TypeScript。暂不引入 eslint、
+  prettier、stylelint、husky、commitlint、react-router、zustand；选择状态放 URL 参数。
+- 流程图：`@xyflow/react` + `dagre` 自动布局，回边单独用虚线表示。
+- 开发：`rsbuild dev` 通过 proxy 转发 `/api` 到 `127.0.0.1:4173`。
+- 类型：接口类型在 `cli/src/board/` 定义，前端只引用类型，不建共享包。
+
+### 3.4 实时刷新：engine 上报
+
+流程：
+
+1. board 固定监听 `127.0.0.1:4173`，不再提供 `--port` 选项；端口被占用时启动失败并报错。
+2. CLI 层在写命令（`start` / `advance` / `answer` / `retry`）落盘成功后，直接调用
+   `engine/src/cli/notify.ts` 的 `notifyBoard(workspaceRoot, runId)`。`choose` / `continue` 不触发。
+   不经过 `EngineEnv`：这不是宿主适配，engine 内部也完全不需要知道 board。
+3. `notifyBoard` 请求 `POST http://127.0.0.1:4173/api/notify`，
+   body 为 `{ "workspace_root": "<cwd>", "run_id": "<id>" }`，超时 300ms，端口可用第三参数覆盖（测试用）。
+4. board 收到后校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接 204 忽略，
+   避免其他工作区的 engine 误通知），然后经 SSE 广播 `run-changed { run_id }`。
+   board 没有缓存，不需要“刷新后台”，只负责转发通知。
+5. 前端收到后，若是当前工作流的 run，就重拉 run 列表和当前 run。
+
+约束：
+
+- **上报失败不影响 engine**：连接失败、超时、非 2xx 一律静默忽略，不改变命令输出和退出码。
+  board 未启动时连接会立即被拒绝，几乎不增加耗时。
+- **engine 核心不认识 board**：通知在 CLI 层（`cli/main.ts` → `cli/notify.ts`）一次完成，
+  不进入 `EngineEnv`、不进入 engine 内部；`bin.ts` 只负责组装环境。
+- **端口常量两处各一份**：`engine/src/cli/notify.ts` 与 `cli/src/board/index.ts` 各自声明 `4173`，修改时必须同步。
+- **不监听文件、不轮询**：上报是唯一的实时来源。漏报时（board 运行中途重启、agent 沙箱禁止访问本机网络），
+  刷新页面或 SSE 重连后重拉即可得到正确状态，因为 board 每次请求都直接读磁盘。
+- **同一时间只能运行一个 board**：固定端口决定了本机只能有一个 board，与「不支持多工作区」一致。
+
+### 3.5 启动参数
+
+指令语法在 `workflow:` 之后增加可重复的 `param:` 行，值取第一个 `=` 之后的整行：
+
+```text
+/kora-wf
+workflow: webapp
+param: project_dir=./my-app
+```
+
+对应引擎命令：`start webapp --param project_dir=./my-app`。
+
+需要同步修改：
+
+- `.agents/skills/kora-wf/SKILL.md`：指令表中 `workflow:` 一行补充 `param:`，映射为 `--param`，并要求
+  agent 原样传值、保证 shell 引号转义正确；`choose_workflow` 分支仍不传参数。
+- `AGENTS.md`：「`workflow:` 不决定工作流参数」改为参数只能通过 `param:` 行显式给出，并补充语法示例。
+
+board 端表单规则：
+
+- 按工作流 `params` 逐项生成输入框，显示 `description`。
+- 有 `default` 的预填默认值（字符串原样显示，其他类型显示为 JSON）；`required` 的标必填。
+- 只为「值与默认值不同」以及「必填」的参数生成 `param:` 行，指令尽量短。
+- 必填项为空时禁用复制。board 不做类型校验，由 engine 在 `start` 时校验。
+- 值不允许换行。
+
+## 4. 接口
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/workspace` | `{ root, workflowDir }`，用于提示用户在同一目录的 agent 中粘贴指令 |
+| `GET /api/workflows` | 工作流列表：`id`、`description`、`params`、最近一次 run 的状态 |
+| `GET /api/workflows/:id` | 定义与图结构；解析失败时返回错误信息 |
+| `GET /api/runs?workflow=:id` | 该工作流的 run 列表：`run_id`、状态、当前节点、`created_at`，按创建时间倒序 |
+| `GET /api/runs/:id` | 工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容时返回错误 |
+| `GET /api/events` | SSE，事件 `run-changed { run_id }` |
+| `POST /api/notify` | engine 上报，body `{ workspace_root, run_id }`；工作区不一致时忽略；只广播，不读写磁盘，返回 204 |
+
+## 5. 页面
+
+### 5.1 结构
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│ 工作流: [webapp ▾]   run: [最近一次 ▾]   [启动] [继续]       │
+├───────────────────────────────────────────┬─────────────────┤
+│                                           │ 节点详情         │
+│              编排流程图                    │ - 名称 / skill   │
+│   (节点颜色 = 状态，角标 = 执行次数)        │ - 分支去向       │
+│                                           │ - 产物           │
+│                                           │ - 执行历史       │
+│                                           │ [重跑]           │
+└───────────────────────────────────────────┴─────────────────┘
+```
+
+- URL：`/?workflow=<id>&run=<run_id>`，刷新后保留选择。
+- 工作流选择页：可用工作流多于一个时，单独一页展示工作流卡片（`id`、`description`、
+  最近一次 run 状态），选中后进入流程图；只有一个时跳过选择页直接进入；没有可用工作流时显示空状态。
+- run 选择：顶部 run 下拉框默认选最近一个；当前选中的是最新 run 时，有新 run 出现自动切过去
+  （用户粘贴启动指令后无需手动刷新）。手动选了历史 run 则不自动切换。
+- 已选工作流但没有 run：只画定义图，节点均为「未执行」，只有启动按钮可用。
+
+### 5.2 节点状态
+
+| 状态 | 颜色 | 派生规则（有效时间线上该节点最近一次 step） |
+| --- | --- | --- |
+| 未执行 | 灰 | 无 step |
+| 执行中 | 蓝 | `running` |
+| 等待回答 | 黄（警告） | `waiting`，节点上显示警告标识，面板中显示问题原文并提示到 agent 会话中回答 |
+| 已完成 | 绿 | `completed`，显示选中的分支 |
+| 已失败 | 红 | `failed`，显示 `error` |
+
+执行次数取有效时间线上的执行次数；作废 step 只出现在详情面板的历史里，灰显。
+`running` 不判断 agent 是否仍在执行。
+
+### 5.3 按钮与指令
+
+指令在前端生成，弹窗中展示多行文本并一键复制，同时显示工作区路径作为提醒。
+
+| 按钮 | 显示条件 | 指令 |
+| --- | --- | --- |
+| 启动 | 已选工作流 | `/kora-wf`<br>`workflow: <id>`<br>`param: <key>=<value>`（可选，可多行，见 3.5） |
+| 继续 | 当前 run 进行中（head 为 `running` / `waiting`） | `/kora-wf`<br>`run_id: <run_id>` |
+| 重跑（右侧面板） | 该节点在当前 run 有执行记录 | `/kora-wf`<br>`run_id: <run_id>`<br>`retry: <node_id>` |
+
+弹窗内容：
+
+- 启动：参数表单（工作流没有 `params` 时不显示表单）+ 实时生成的指令。
+- 继续：提示「若 agent 会话已中断，用此指令接续」。
+- 重跑：提示「将作废该节点最近一次执行及之后的所有步骤；若 agent 正在执行该 run，其后续提交会失效」。
+
+### 5.4 详情面板
+
+点击节点后在右侧展示，只读：
+
+- **定义**：名称、`id`、`skill`、`next` 或分支去向、`max_visits`。
+- **产物**：按节点定义的 `outputs` 逐项列出产物名、类型（file / directory）、是否必需；
+  该节点最近一次完成的执行已产出的，显示实际绝对路径（可复制），未产出的标「未产出」。
+  不预览产物内容，不新增读文件接口。
+- **执行历史**：该节点的全部 step，按 `seq` 倒序：状态、开始 / 结束时间、选中的分支、
+  失败原因、问答记录（问题与回答）、该次产出的产物路径；作废 step 灰显并标注被哪次重跑作废。
+- **重跑**：该节点在当前 run 有执行记录时可用，点击打开指令弹窗。
+
+## 6. 模块划分
+
+```text
+engine/src/
+  cli/notify.ts                notifyBoard：POST 127.0.0.1:4173/api/notify（固定端口与超时都在这里）
+  cli/main.ts                  写命令成功后调用 notifyBoard
+  tests/notify.test.ts         通知时机、请求内容、board 未启动时的容错
+.agents/skills/kora-wf/SKILL.md  指令表增加 param:
+AGENTS.md                      语法说明增加 param:
+cli/src/commands/board.ts      去掉 --port 选项
+cli/src/board/
+  index.ts                     startBoard：固定端口 4173；前端未构建时告警
+  workspace.ts                 定位工作区与 kora-wf 技能目录
+  workflows.ts                 工作流列表与定义解析（也用于 run 快照）
+  runs.ts                      run 读取与状态派生（SUPPORTED_RUN_SCHEMA = 3）
+  events.ts                    SSE 广播（25s 心跳）
+  routes.ts                    REST 接口与 /api/notify
+  errors.ts                    BoardError 与未知文档的字段读取
+  types.ts                     接口类型（前端 import type 引用，不含运行时代码）
+cli/test/board.test.ts         接口、派生规则与通知过滤
+cli/web/                       前端构建产物（git 忽略，prepack 时构建）
+board/                         React 前端（新增）
+  rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
+  src/
+    App.tsx                    工作流选择 / 只有一个时直接进入
+    api.ts                     请求、SSE 订阅（断线重连后也重拉）
+    selection.ts               URL 查询参数中的选择状态
+    command.ts                 指令文本生成
+    status.tsx                 状态文案与颜色
+    components/
+      WorkflowPicker.tsx
+      WorkflowView.tsx         顶栏（run 下拉、启动、继续）+ 流程图 + 详情面板
+      FlowGraph.tsx            dagre 布局，回边虚线
+      NodePanel.tsx
+      CommandDialog.tsx
+      CopyButton.tsx
+```
+
+开发与构建：
+
+```bash
+npm --prefix board ci && npm --prefix board run build   # 构建前端到 cli/web/
+npm --prefix cli run build && node cli/dist/cli.js board # 在当前目录启动 board
+npm --prefix board run dev                               # 前端开发，需同时运行 board 服务
+```
+
+## 7. 问题与决定
+
+### A. 范围与交互（已确认）
+
+| # | 问题 | 决定 |
+| --- | --- | --- |
+| A1 | 同一工作流有多个 run 时如何选择？ | 按建议：顶部 run 下拉框，默认选最近一个；当前选中的是最新 run 时，新 run 出现自动切换（见 5.1） |
+| A2 | 首页形态？ | 多个工作流时单独一页选卡片；只有一个时直接进入流程图（见 5.1） |
+| A3 | 节点状态粒度？ | 按建议：5 种状态 + 执行次数；作废 step 不上图，仅在历史中灰显（见 5.2） |
+| A4 | `running` 可能已无人执行，是否提示？ | 按建议：不判断，仅在「继续」弹窗中提示可用于接续中断的会话（见 5.3） |
+| A5 | 详情面板深度？是否预览产物内容？ | 不预览产物内容，但要展示产物：产物名、类型、是否必需、实际路径（见 5.4） |
+| A6 | 等待回答时 board 如何展示？ | 节点用黄色警告样式；面板显示问题原文，提示到 agent 会话中回答（见 5.2） |
+| A7 | 重跑的风险提示？包括 agent 正在执行时重跑会导致其提交报 `STALE_TICKET` | 按建议：弹窗中一句提示即可（见 5.3） |
+
+### B. 技术（已确认）
+
+| # | 问题 | 决定 |
+| --- | --- | --- |
+| B1 | board 如何复用 engine 读取逻辑？ | ③ board 自行实现，与 engine 是两份逻辑；以 `run.json` 的 `schema` 版本号对齐，engine 改结构时同步 board（见 3.2） |
+| B2 | 工作流目录定位？ | 按建议：项目级 `<cwd>/.agents/skills` 优先，其次用户级 `~/.agents/skills`；不合并两处 |
+| B3 | 实时机制？ | engine 写命令成功后上报 board，board 经 SSE 通知前端；不监听文件、不轮询（见 3.4） |
+| B4 | 图布局依赖？ | 按建议：`@xyflow/react` + `dagre`，回边用虚线 |
+| B5 | 前端目录名与技术栈？ | 目录 `board/`；只要主要框架 rsbuild、React 19、Tailwind 4、TypeScript，暂不引入任何 lint / 格式化工具（见 3.3） |
+| B6 | 前后端类型共享方式？ | 按建议：服务端定义，前端只引用类型，不建共享包 |
+
+### C. 范围（已确认）
+
+| # | 事项 | 决定 |
+| --- | --- | --- |
+| C1 | board 上填写启动参数 | 需要（见 3.5，涉及 D1） |
+| C2 | board 上回答问题、推进节点、删除 run | 不做 |
+| C3 | 鉴权、多工作区 | 不做 |
+
+### D. 实施引出的问题（已确认）
+
+| # | 问题 | 决定 |
+| --- | --- | --- |
+| D1 | 启动参数的指令语法？会改变 AGENTS.md 中「只展示四种语法」「`workflow:` 不决定参数」的约定 | 按建议：在 `workflow:` 后增加可重复的 `param: <key>=<value>` 行，不新增第五种语法（见 3.5） |
+| D2 | engine 如何找到 board？ | 固定端口 `4173`：board 去掉 `--port` 选项，engine 直接上报到该端口；上报带 `workspace_root`，board 只处理本工作区的通知（见 3.4） |
+| D3 | engine 上报超时时间？ | 按建议：300ms，宁可漏报也不拖慢 agent |
