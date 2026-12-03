@@ -12,7 +12,7 @@ import { BoardError } from "../errors.ts";
 import { readOverview } from "../overview.ts";
 import { loadRun } from "../run/read.ts";
 import type { Workspace } from "../workspace.ts";
-import type { EventBus } from "./event-bus.ts";
+import type { EventBus } from "../events/event-bus.ts";
 import { ApiResult, readBody } from "./http.ts";
 import { streamRunEvents } from "./sse.ts";
 

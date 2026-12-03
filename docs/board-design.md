@@ -315,22 +315,23 @@ board/                         board 功能，整体不发布
     src/index.ts               ApiResponse 与接口 / 领域类型、BoardEvents
     src/codes.ts               响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
     src/protocol.ts            BOARD_HOST/PORT、/api 路径、BOARD_EVENT、BoardNotifyRequest
-  transport/                  分层：base ← domain ← transport ← entry
+  server/                      board 服务端包
     src/errors.ts              BoardError（携带响应码）、errorMessage
     src/workspace.ts           工作区约定：工作区根、工作流目录（run 路径与派生都来自 engine）
     src/overview.ts            列表页数据：工作区 + 工作流 + run 一次读出
     src/run/
       read.ts                  run 列表与详情读取（唯一读 .workflow/runs/ 的地方，不校验结构）
       query.ts                 投影：engine 的派生结果 → 页面形状
-    src/transport/             唯一依赖 hono 的目录
+    src/events/
+      event-bus.ts             按事件名分组的进程内广播（事件表见 contract 的 BoardEvents）
+    src/http/                  唯一依赖 hono 的目录
       app.ts                   createBoardApp：挂载 /api、静态托管、onError
       api.ts                   /api 路由表：4 个接口 + 未知接口 404
       http.ts                  readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
       sse.ts                   GET /api/events：EventBus → SSE，25s 心跳
-      event-bus.ts             按事件名分组的进程内广播（事件表见 contract 的 BoardEvents）
     src/index.ts               startBoard：固定端口 4173；前端未构建时告警
     test/board.test.ts         接口、派生规则与通知过滤
-    test/board-layers.test.ts  模块依赖方向（hono 只在 server/，跨包只走包名）
+    test/board-layers.test.ts  模块依赖方向（hono 只在 http/，跨包只走包名）
   web/                         React 前端
     rsbuild.config.ts          产物输出到 dist，dev 代理 /api 到 4173
     src/

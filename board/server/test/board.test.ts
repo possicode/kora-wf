@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { createBoardApp } from "../src/transport/app.ts";
+import { createBoardApp } from "../src/http/app.ts";
 import type {
   ApiResponse,
   BoardOverview,
   RunChangedEvent,
   RunDetail,
 } from "@possicode/kora-wf-board-contract";
-import { EventBus } from "../src/transport/event-bus.ts";
+import { EventBus } from "../src/events/event-bus.ts";
 import { BOARD_EVENT, GENERAL_RES_CODE, RUN_RES_CODE } from "@possicode/kora-wf-board-contract";
 
 const RUN_CODE = RUN_RES_CODE.FIND_RUN_DETAIL;
