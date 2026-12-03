@@ -59,13 +59,3 @@ export function CopyButton({ text, label, disabled = false, className }: CopyBut
 		</IconButton>
 	);
 }
-
-/** 单行路径 + 复制按钮。 */
-export function PathLine({ path }: { path: string }): ReactElement {
-	return (
-		<div className="mt-1 flex items-start gap-2">
-			<code className="min-w-0 flex-1 break-all font-mono text-xs text-c08">{path}</code>
-			<CopyButton text={path} />
-		</div>
-	);
-}

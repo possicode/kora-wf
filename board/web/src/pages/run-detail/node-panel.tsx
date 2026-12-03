@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { NodeState, RunDetail, WorkflowNode } from "@possicode/kora-wf-board-contract";
-import { Badge, Button, Callout, IconButton, PathLine } from "@src/components";
+import { ArtifactPath, Badge, Button, Callout, IconButton } from "@src/components";
 import { NODE_STATUS } from "@src/configs";
 import { CloseIcon, WarningIcon } from "@src/icons";
 import { StepHistory } from "./step-history";
@@ -78,21 +78,20 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 					{Object.keys(node.outputs).length === 0 ? (
 						<p className="text-c08">无</p>
 					) : (
-						<ul className="space-y-2">
+						<ul className="space-y-1.5">
 							{Object.entries(node.outputs).map(([name, spec]) => {
 								const produced = state?.outputs[name];
 								return (
-									<li key={name} className="rounded-lg border border-c06 p-2.5">
-										<div className="flex items-center gap-1.5">
-											<span className="font-mono font-medium text-c07">{name}</span>
-											<Badge size="sm">{spec.type === "directory" ? "目录" : "文件"}</Badge>
-											<Badge size="sm">{spec.required ? "必需" : "可选"}</Badge>
-										</div>
-										{produced ? (
-											<PathLine path={produced.path} />
-										) : (
-											run && <div className="mt-1 text-xs text-c08">未产出</div>
-										)}
+									<li
+										key={name}
+										className="rounded-md border border-c06 px-2.5 py-2 transition-colors duration-200 hover:bg-c12"
+									>
+										<ArtifactPath name={name} path={produced?.path} note={run ? "未产出" : undefined}>
+											<span className="shrink-0 text-[11px] text-c08">
+												{spec.type === "directory" ? "目录" : "文件"}
+											</span>
+											{spec.required && <Badge size="sm">必需</Badge>}
+										</ArtifactPath>
 									</li>
 								);
 							})}

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { Step } from "@possicode/kora-wf-board-contract";
-import { Badge, PathLine } from "@src/components";
+import { ArtifactPath, Badge } from "@src/components";
 import { NODE_STATUS } from "@src/configs";
 import { cx, formatTime } from "@src/utils";
 
@@ -43,12 +43,15 @@ function StepItem({ step }: { step: Step }): ReactElement {
 					<div className="mt-0.5 text-c08">答：{item.answer ?? "（未回答）"}</div>
 				</div>
 			))}
-			{Object.entries(step.outputs ?? {}).map(([name, record]) => (
-				<div key={name} className="mt-1 text-xs">
-					<span className="font-mono text-c07">{name}</span>
-					<PathLine path={record.path} />
+			{Object.keys(step.outputs ?? {}).length > 0 && (
+				<div className="mt-1.5 space-y-1">
+					{Object.entries(step.outputs ?? {}).map(([name, record]) => (
+						<div key={name} className="rounded-md bg-c12 px-2 py-1.5">
+							<ArtifactPath name={name} path={record.path} />
+						</div>
+					))}
 				</div>
-			))}
+			)}
 		</li>
 	);
 }

@@ -1,3 +1,4 @@
+export * from "./artifact-path";
 export * from "./badge";
 export * from "./button";
 export * from "./callout";

@@ -29,9 +29,25 @@
 	}
 }
 
+/* 悬停浮层：只做透明度入场，位移交给内联 transform 控制位置 */
+.animate-tooltip-enter {
+	animation: tooltip-enter 0.14s ease-out both;
+}
+
+@keyframes tooltip-enter {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.animate-dialog-mask-enter,
-	.animate-dialog-panel-enter {
+	.animate-dialog-panel-enter,
+	.animate-tooltip-enter {
 		animation-duration: 0.01s;
 	}
 }
