@@ -43,7 +43,7 @@ Node.js engine 及其内部控制参数都保持为内部实现。不要让用�
 处理 `/kora-wf` 前，若该文件不存在，或 `engine/src/` 有改动尚未重新构建，先执行：
 
 ```bash
-npm --prefix engine ci && npm --prefix engine run build
+pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run build
 ```
 
 # 节点技能规范

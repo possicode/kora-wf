@@ -1,6 +1,8 @@
 # Kora WF Board 方案
 
 > 状态：已实施（第 7 节 A–D 组全部确认；页面与接口已按「运行记录列表 + run 详情」重构）。
+> 目录与包管理：board 已拆为 `contract` / `server` / `web` 三个包，仓库改为 pnpm workspace，
+> 详见 `docs/board-packages.md`；本文的 §6 目录与 §7 B6 已按该方案更新。
 
 ## 0. 摘要
 
@@ -15,8 +17,9 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 | 实时性 | engine 写命令成功后上报 board → board 经 SSE 通知前端 → 前端重拉 |
 | 读取逻辑 | 复用 engine 的对外入口 `engine/src/index.ts`，board 只做形状投影，不再校验 |
 | 启动参数 | board 提供参数表单，生成带参数的启动指令（需扩展指令语法，见 3.5） |
-| 前端 | 根目录新增 `board/`，只用 rsbuild + React 19 + Tailwind 4 + TypeScript，产物输出到 `cli/web/` |
-| 后端 | `cli/src/board/`（Hono），固定监听 `127.0.0.1:4173` |
+| 前端 | `board/web/`，只用 rsbuild + React 19 + Tailwind 4 + TypeScript，产物输出到 `board/web/dist/`，打包时由 cli 复制到 `cli/web/` |
+| 后端 | `board/server/`（Hono），固定监听 `127.0.0.1:4173` |
+| 协议 | `board/contract/`，零依赖的 DTO 与线上常量，server / web / engine 共同消费 |
 
 ## 1. 目标与边界
 
@@ -68,11 +71,11 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
               ① 写命令成功后 POST /api/notify
  engine ─────────────────────────────────────────┐
    │ 写                                           ▼
-   ▼                                   cli/src/board (Hono)
+   ▼                                   board/server (Hono)
  .workflow/runs/ ◀──── ② 每次请求直接读 ────────┤
  kora-wf/workflows/                              │ ③ SSE run-changed
                                                  ▼
-                                   board/ (React) ──构建──> cli/web/
+                                   board/web (React) ──构建──> board/web/dist ──复制──> cli/web/
 ```
 
 ### 3.1 后端职责
@@ -93,9 +96,10 @@ board 不重复实现读取与派生，统一从 `engine/src/index.ts` 取：
   解析失败的跳过、`id` 与文件名不一致的跳过；board 只去掉返回里的 `source` 路径。
 - **派生规则**：`headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` /
   `pendingQuestion`（`engine/src/run/query.ts`）；board 的 `run/query.ts` 只把它们投影成页面形状。
-- **数据结构**：`RunState`、`Workflow` 等类型直接复用；前端契约 `contract.ts` 保持自包含
-  （engine 源码依赖 Node，前端 tsconfig 用 `types: []` 屏蔽了 Node 全局），server 层把 engine
-  的返回值赋给这些 DTO，字段漂移会在 typecheck 时报错。
+- **数据结构**：`RunState`、`Workflow` 等类型直接复用；前端契约是独立的零依赖包
+  `board/contract/src/index.ts`（engine 源码依赖 Node，前端 tsconfig 用 `types: []` 屏蔽了
+  Node 全局，不能反向引用 engine），server 层把 engine 的返回值赋给这些 DTO，字段漂移会在
+  typecheck 时报错。
 
 **board 不再校验 engine 写出的文件**：`run.json`、`workflow.json` 都是 engine 校验后原子写入的，
 board 只挡两件事——`schema` 版本不受支持（提示升级 kora-wf），以及文件读不出来 / 不是一个快照
@@ -103,13 +107,13 @@ board 只挡两件事——`schema` 版本不受支持（提示升级 kora-wf）
 
 ### 3.3 前端
 
-- 目录：根目录 `board/`，构建产物输出到 `cli/web/`，替换现有占位 `index.html`。
+- 目录：`board/web/`，构建产物输出到 `board/web/dist/`，由 cli 在打包时复制到 `cli/web/`。
 - 技术栈：只保留主要框架，即 rsbuild、React 19、Tailwind 4、TypeScript。暂不引入 eslint、
   prettier、stylelint、husky、commitlint、zustand。
 - 路由：`react-router` v7 + `BrowserRouter`，`/` 为列表页、`/runs/:runId` 为详情页，未匹配路径重定向到列表页。
 - 流程图：`@xyflow/react` + `dagre` 自动布局，回边单独用虚线表示。
 - 开发：`rsbuild dev` 通过 proxy 转发 `/api` 到 `127.0.0.1:4173`，并开启 `historyApiFallback`。
-- 类型：接口类型在 `cli/src/board/` 定义，前端只引用类型，不建共享包。
+- 类型：接口类型在零依赖的 `board/contract/src/index.ts` 定义，前端只引用类型。
 
 ### 3.4 实时刷新：engine 上报
 
@@ -133,7 +137,7 @@ board 只挡两件事——`schema` 版本不受支持（提示升级 kora-wf）
   board 未启动时连接会立即被拒绝，几乎不增加耗时。
 - **engine 核心不认识 board**：通知在 CLI 层（`cli/main.ts` → `cli/notify.ts`）一次完成，
   不进入 `EngineEnv`、不进入 engine 内部；`bin.ts` 只负责组装环境。
-- **端口常量两处各一份**：`engine/src/cli/notify.ts` 与 `cli/src/board/index.ts` 各自声明 `4173`，修改时必须同步。
+- **端口常量两处各一份**：`board/contract/src/protocol.ts` 定义 `BOARD_HOST` / `BOARD_PORT` 与 notify 路径，engine 与 board 共同消费。
 - **不监听文件、不轮询**：上报是唯一的实时来源。漏报时（board 运行中途重启、agent 沙箱禁止访问本机网络），
   刷新页面或 SSE 重连后重拉即可得到正确状态，因为 board 每次请求都直接读磁盘。
 - **同一时间只能运行一个 board**：固定端口决定了本机只能有一个 board，与「不支持多工作区」一致。
@@ -167,7 +171,7 @@ board 端表单规则：
 ## 4. 接口
 
 除 SSE（`GET /api/events`，EventSource 只能用 GET 且无参数）外，接口一律 POST，参数全部走 JSON 请求体，
-响应统一包装为 `ApiResponse<T>`（类型见 `cli/src/board/contract.ts`）。HTTP 状态恒为 200，
+响应统一包装为 `ApiResponse<T>`（类型见 `board/contract/src/index.ts`）。HTTP 状态恒为 200，
 只按 `code` 判断结果：0 成功，非 0 失败。
 
 ```json
@@ -175,7 +179,7 @@ board 端表单规则：
 { "code": 110101, "msg": "run 不存在: <run_id>", "data": null }
 ```
 
-响应码集中定义在 `cli/src/board/response-codes.ts`，格式参考 task-flow-server：通用码从 0 递增；
+响应码集中定义在 `board/contract/src/codes.ts`，格式参考 task-flow-server：通用码从 0 递增；
 业务码为 `MM SS XX`（模块 / 接口 / 具体错误）。
 
 | code | 常量 | 含义 |
@@ -291,73 +295,67 @@ run 详情页：
 ```text
 engine/src/
   index.ts                     对外入口：磁盘布局、run 结构与派生、工作流清单与类型（board 唯一依赖点）
-  cli/notify.ts                notifyBoard：POST 127.0.0.1:4173/api/notify（固定端口与超时都在这里）
+  cli/notify.ts                notifyBoard：地址、路径与请求体取自 board/contract（固定端口与超时都在这里）
   cli/main.ts                  写命令成功后调用 notifyBoard
   tests/notify.test.ts         通知时机、请求内容、board 未启动时的容错
 .agents/skills/kora-wf/SKILL.md  指令表增加 param:
 AGENTS.md                      语法说明增加 param:
-cli/esbuild.config.mjs        esbuild 打包 dist/cli.js；第三方依赖保持 external（跨包复用 engine 源码，tsc 的 rootDir 装不下）
-cli/src/commands/board.ts      去掉 --port 选项
-cli/src/board/                 分层：contract ← base ← domain ← server ← entry
-  contract.ts                  响应包装 ApiResponse 与接口 / 领域类型（前端唯一 import type 对象，不含运行时代码）
-  response-codes.ts            响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
-  errors.ts                    BoardError（携带响应码）、errorMessage
-  workspace.ts                 工作区约定：工作区根、工作流目录（run 路径与派生都来自 engine）
-  overview.ts                  列表页数据：工作区 + 工作流 + run 一次读出
-  run/
-    read.ts                    run 列表与详情读取（唯一读 .workflow/runs/ 的地方，不校验结构）
-    query.ts                   投影：engine 的派生结果 → 页面形状
-  server/                      唯一依赖 hono 的目录
-    app.ts                     createBoardApp：挂载 /api、静态托管、onError
-    api.ts                     /api 路由表：4 个接口 + 未知接口 404
-    http.ts                    readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
-    sse.ts                     GET /api/events：EventBus → SSE，25s 心跳
-    event-bus.ts               按事件名分组的进程内广播（事件表见 contract.ts 的 BoardEvents）
-  index.ts                     startBoard：固定端口 4173；前端未构建时告警
-cli/test/board.test.ts         接口、派生规则与通知过滤
-cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server/，跨包只允许 engine/src/index.ts）
-cli/web/                       前端构建产物（git 忽略，prepack 时构建）
-board/                         React 前端（新增）
-  rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
-  src/
-    main.tsx                   BrowserRouter + 挂载
-    app.tsx                    顶栏 + 路由表（/ 与 /runs/:runId）
-    contract.ts                唯一跨包引用：export type * from cli/src/board/contract.ts
-    api.ts                     postJson、ApiFailure、subscribeRunChanges
-    command.ts                 /kora-wf 指令与参数默认值
-    status.ts                  节点 / run 状态文案与配色
-    format.ts                  时间格式化
-    hooks/
-      use-query.ts             通用加载 hook → Loadable<T>
-      use-run-changes.ts       SSE 订阅 → 重拉信号
-    ui/                        UI 原语，不 import contract.ts
-      modal.tsx                弹窗外壳（遮罩 / Esc 关闭）
-      copy-button.tsx          CopyButton、PathLine
-      command-block.tsx        工作目录提示 + 复制 + 指令块
-      badge.tsx                Badge、Tag
-      empty-state.tsx          居中的加载 / 空态 / 错误提示
-    run-list/
-      run-list-page.tsx        首页：地址 + run 记录 + 新建入口
-      workspace-panel.tsx      工作区 / 工作流目录两行
-      new-run-dialog.tsx       新建运行：选工作流、填参数、复制启动指令
-    run-detail/
-      run-detail-page.tsx      详情页编排：流程图 + 详情面板
-      run-toolbar.tsx          返回、工作流名、run_id、状态、继续
-      node-panel.tsx           右侧面板：定义、产物、重跑
-      step-history.tsx         执行历史
-      command-dialog.tsx       继续 / 重跑的指令弹窗
-    flow/
-      flow-graph.tsx           ReactFlow 容器
-      flow-layout.ts           纯函数：边生成、回边识别、dagre 布局
-      flow-nodes.tsx           StepNode、EndNode
+pnpm-workspace.yaml            workspace 与共享依赖 catalog（engine / cli / board/*）
+scripts/check-package-graph.mjs  包图门禁：每个包只能 import 白名单里的包
+cli/                           唯一发布物 @possicode/kora-wf
+  esbuild.config.mjs           esbuild 打包 dist/cli.js；内部包 bundle，第三方依赖保持 external
+  scripts/assemble-web.mjs     把 board/web/dist 复制到 cli/web
+  src/commands/board.ts        去掉 --port 选项，从 board/server 引入 startBoard
+  src/commands/install.ts      安装命令
+  src/installer.ts             安装器
+  src/scope.ts                 安装级别
+  web/                         前端构建产物（git 忽略，prepack 时由 assemble-web 生成）
+board/                         board 功能，整体不发布
+  contract/                    零依赖协议内核
+    src/index.ts               ApiResponse 与接口 / 领域类型、BoardEvents
+    src/codes.ts               响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
+    src/protocol.ts            BOARD_HOST/PORT、/api 路径、BOARD_EVENT、BoardNotifyRequest
+  server/                      分层：base ← domain ← server ← entry
+    src/errors.ts              BoardError（携带响应码）、errorMessage
+    src/workspace.ts           工作区约定：工作区根、工作流目录（run 路径与派生都来自 engine）
+    src/overview.ts            列表页数据：工作区 + 工作流 + run 一次读出
+    src/run/
+      read.ts                  run 列表与详情读取（唯一读 .workflow/runs/ 的地方，不校验结构）
+      query.ts                 投影：engine 的派生结果 → 页面形状
+    src/server/                唯一依赖 hono 的目录
+      app.ts                   createBoardApp：挂载 /api、静态托管、onError
+      api.ts                   /api 路由表：4 个接口 + 未知接口 404
+      http.ts                  readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
+      sse.ts                   GET /api/events：EventBus → SSE，25s 心跳
+      event-bus.ts             按事件名分组的进程内广播（事件表见 contract 的 BoardEvents）
+    src/index.ts               startBoard：固定端口 4173；前端未构建时告警
+    test/board.test.ts         接口、派生规则与通知过滤
+    test/board-layers.test.ts  模块依赖方向（hono 只在 server/，跨包只走包名）
+  web/                         React 前端
+    rsbuild.config.ts          产物输出到 dist，dev 代理 /api 到 4173
+    src/
+      main.tsx                 BrowserRouter + 挂载
+      app.tsx                  顶栏 + 路由表（/ 与 /runs/:runId）
+      api.ts                   postJson、ApiFailure、subscribeRunChanges
+      command.ts               /kora-wf 指令与参数默认值
+      status.ts                节点 / run 状态文案与配色
+      format.ts                时间格式化
+      hooks/
+        use-query.ts           通用加载 hook → Loadable<T>
+        use-run-changes.ts     SSE 订阅 → 重拉信号
+      ui/                      UI 原语，不 import contract
+      run-list/                首页与新建运行
+      run-detail/              详情页、右侧面板、执行历史、指令弹窗
+      flow/                    ReactFlow 容器、布局纯函数、节点
 ```
 
 开发与构建：
 
 ```bash
-npm --prefix board ci && npm --prefix board run build   # 构建前端到 cli/web/
-npm --prefix cli run build && node cli/dist/cli.js board # 在当前目录启动 board
-npm --prefix board run dev                               # 前端开发，需同时运行 board 服务
+pnpm install                                            # 根目录一次装齐所有 workspace 依赖
+pnpm run build                                          # 前端 → 组装 cli/web → cli → engine → skills
+node cli/dist/cli.js board                              # 在当前目录启动 board
+pnpm --filter @possicode/kora-wf-board-web run dev      # 前端开发，需同时运行 board 服务
 ```
 
 ## 7. 问题与决定
@@ -383,7 +381,7 @@ npm --prefix board run dev                               # 前端开发，需同
 | B3 | 实时机制？ | engine 写命令成功后上报 board，board 经 SSE 通知前端；不监听文件、不轮询（见 3.4） |
 | B4 | 图布局依赖？ | 按建议：`@xyflow/react` + `dagre`，回边用虚线 |
 | B5 | 前端目录名与技术栈？ | 目录 `board/`；只要主要框架 rsbuild、React 19、Tailwind 4、TypeScript，暂不引入任何 lint / 格式化工具（见 3.3） |
-| B6 | 前后端类型共享方式？ | 按建议：服务端定义，前端只引用类型，不建共享包 |
+| B6 | 前后端类型共享方式？ | 已由 `docs/board-packages.md` 取代：独立零依赖 `board/contract` 包，server / web / engine 共同消费 |
 | B7 | 前端路由？ | `react-router` v7 + `BrowserRouter`；服务端对导航请求回退 `index.html`（首版为自建 URL 参数，已调整） |
 
 ### C. 范围（已确认）

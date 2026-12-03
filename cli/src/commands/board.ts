@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { BOARD_PORT, startBoard } from "../board/index.ts";
+import { BOARD_PORT, startBoard } from "@possicode/kora-wf-board-server";
 
 interface RegisterBoardCommandContext {
   staticRoot: string;

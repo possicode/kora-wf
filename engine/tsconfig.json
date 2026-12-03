@@ -6,7 +6,9 @@
     "allowImportingTsExtensions": true,
     "lib": ["ES2023"],
     "types": ["node", "vitest/globals"],
-    "rootDir": ".",
+    "paths": {
+      "@possicode/kora-wf-board-contract": ["../board/contract/src/index.ts"]
+    },
     "noEmit": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,

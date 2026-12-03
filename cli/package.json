@@ -29,24 +29,27 @@
   "scripts": {
     "build": "node esbuild.config.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "build:engine": "npm --prefix ../engine run build",
-    "build:board": "npm --prefix ../board run build",
+    "build:web": "pnpm --filter @possicode/kora-wf-board-web run build",
+    "assemble:web": "node scripts/assemble-web.mjs",
+    "build:engine": "pnpm --filter @possicode/kora-wf-engine run build",
     "build:skills": "node scripts/prepare-skills.mjs",
-    "prepack": "npm run build && npm run build:engine && npm run build:board && npm run build:skills",
+    "release:build": "pnpm run build:web && pnpm run assemble:web && pnpm run build && pnpm run build:engine && pnpm run build:skills",
+    "prepack": "pnpm run release:build",
     "test": "node --import tsx --test test/*.test.ts",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "prepublishOnly": "pnpm -w run typecheck && pnpm -w run test"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "commander": "^15.1.0",
-    "hono": "^4.13.23",
-    "yaml": "^2.9.1",
-    "zod": "^4.6.7"
+    "@hono/node-server": "catalog:",
+    "commander": "catalog:",
+    "hono": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "esbuild": "^0.28.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "@possicode/kora-wf-board-server": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
   }
 }

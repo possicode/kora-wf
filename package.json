@@ -1,0 +1,14 @@
+{
+  "name": "kora-wf-workspace",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test && node scripts/check-package-graph.mjs",
+    "build": "pnpm --filter @possicode/kora-wf run release:build",
+    "pack": "pnpm -C cli pack"
+  }
+}

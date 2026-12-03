@@ -1,5 +1,9 @@
 # Board 重构方案
 
+> 目录与包管理（2026-12-03）：本文的目录划分与 npm 命令已由 `docs/board-packages.md` 取代，
+> board 现为 `board/contract` / `board/server` / `board/web` 三个包，仓库统一使用 pnpm workspace。
+> 本文其余重构结论继续有效，原文保留作历史记录。
+
 > 后续变更（2026-12-03）：board 改为复用 engine 的对外入口 `engine/src/index.ts`，
 > 本文第 3.2 节的 `run/schema.ts`、`workflow/` 目录与两份 zod schema 已删除，
 > 校验只剩 engine 一份；`cli` 构建改为 esbuild 打包。见 `docs/board-design.md` §3.2。
