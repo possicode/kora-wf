@@ -31,7 +31,7 @@ export function RunDetailPage() {
       />
 
       <div className="flex min-h-0 flex-1">
-        <main className="relative min-w-0 flex-1 bg-slate-50">
+        <main className="relative min-w-0 flex-1 bg-white">
           {detail ? (
             <FlowGraph
               workflow={detail.workflow}

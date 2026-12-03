@@ -28,6 +28,8 @@
   "cSpell.words": [
     "codegraph",
     "codex",
+    "dagre",
+    "dagrejs",
     "datetime",
     "esbuild",
     "frontmatter",
@@ -36,9 +38,11 @@
     "outfile",
     "possicode",
     "postpack",
+    "rsbuild",
     "trae",
     "tsx",
     "typecheck",
-    "vitest"
+    "vitest",
+    "xyflow"
   ]
 }
