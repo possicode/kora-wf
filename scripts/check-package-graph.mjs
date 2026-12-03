@@ -4,7 +4,7 @@ import path from "node:path";
 /**
  * 包图门禁：检查每个包的源码只 import 允许的包，跨包只走包名。
  *
- * 规则与 docs/board-packages.md §4.4.1 一致：
+ * 规则与 docs/architecture.md「仓库结构与包边界」一致：
  * - contract 只能有自身相对引用，且目录内不得出现 node:/document/window；
  * - 其余包按各自的白名单引用；
  * - 任何包不得 import 发布物 cli；
