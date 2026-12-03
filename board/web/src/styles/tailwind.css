@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+@theme {
+	/* 品牌色 */
+	--color-c01: var(--c01);
+	--color-c02: var(--c02);
+	--color-c03: var(--c03);
+
+	/* 中性色 */
+	--color-c04: var(--c04);
+	--color-c05: var(--c05);
+	--color-c06: var(--c06);
+	--color-c07: var(--c07);
+	--color-c08: var(--c08);
+
+	/* 功能色（仅非正常状态） */
+	--color-c10: var(--c10);
+	--color-c11: var(--c11);
+
+	/* 层次表面 */
+	--color-c12: var(--c12);
+	--color-c13: var(--c13);
+	--color-c15: var(--c15);
+
+	/* 圆角刻度（形状一致性锁，统一替换散落的圆角字面量） */
+	--radius-sm: 6px; /* Badge、小标签 */
+	--radius-md: 8px; /* Input、小卡片 */
+	--radius-lg: 12px; /* Button、列表卡片 */
+	--radius-xl: 16px; /* 弹窗 */
+
+	/* 阴影（中性偏蓝黑，双主题通用） */
+	--shadow-card: 0 1px 2px rgb(20, 24, 31, 0.04), 0 1px 1px rgb(20, 24, 31, 0.03);
+	--shadow-popover: 0 8px 24px rgb(20, 24, 31, 0.12), 0 2px 6px rgb(20, 24, 31, 0.06);
+
+	/* 字体（CJK + Latin 兼顾的系统字体栈；Tailwind v4 的默认正文字体引用 --font-sans） */
+	--font-sans:
+		system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', 'Roboto', 'Helvetica Neue', 'Arial',
+		sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji';
+}
