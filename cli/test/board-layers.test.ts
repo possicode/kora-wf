@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 
 /**
  * board 的模块依赖方向：每层只能依赖白名单里的层（同 engine/tests/layering.test.ts）。
- * 另外锁一条：`hono` 只能出现在 server 层的运行时 import 里；
- * 类型 import 放行（errors.ts 需要 ContentfulStatusCode）。
+ * 另外锁一条：`hono` 只能出现在 server 层。
  */
 
 const ALLOWED: Record<string, readonly string[]> = {
@@ -18,27 +17,34 @@ const ALLOWED: Record<string, readonly string[]> = {
   entry: ["contract", "base", "domain", "server"],
 };
 
-/** 顶层文件 → 层；run/ 与 workflow/ 都是 domain。 */
+/** 顶层文件 → 层；目录整体归层：run/、workflow/ 是 domain，server/ 是 server。 */
 const FILES: Record<string, string> = {
   "contract.ts": "contract",
   "errors.ts": "base",
+  "response-codes.ts": "base",
   "workspace.ts": "base",
-  "event-bus.ts": "server",
-  "sse.ts": "server",
-  "app.ts": "server",
+  "overview.ts": "domain",
   "index.ts": "entry",
+};
+
+const DIRS: Record<string, string> = {
+  "run/": "domain",
+  "workflow/": "domain",
+  "server/": "server",
 };
 
 const SRC = fileURLToPath(new URL("../src/board/", import.meta.url));
 
 function layerOf(relative: string): string | null {
-  if (relative.startsWith("run/") || relative.startsWith("workflow/")) return "domain";
-  return FILES[relative] ?? null;
+  for (const [dir, layer] of Object.entries(DIRS)) {
+    if (relative.startsWith(dir)) return layer;
+  }
+  return FILES[relative] ?? FILES[`${relative}.ts`] ?? null;
 }
 
-/** 只看 import / export ... from，返回 specifier 与是否 type-only。 */
-function importStatements(source: string): Array<{ specifier: string; typeOnly: boolean }> {
-  const statements: Array<{ specifier: string; typeOnly: boolean }> = [];
+/** 只看 import / export ... from，返回 specifier。 */
+function importSpecifiers(source: string): string[] {
+  const specifiers: string[] = [];
   const lines = source.split("\n");
   for (let index = 0; index < lines.length; index += 1) {
     const first = (lines[index] ?? "").trim();
@@ -51,13 +57,9 @@ function importStatements(source: string): Array<{ specifier: string; typeOnly: 
       statement += ` ${(lines[index] ?? "").trim()}`;
     }
     const from = statement.match(/\bfrom\s+["']([^"']+)["']/);
-    if (!from) continue;
-    statements.push({
-      specifier: from[1] ?? "",
-      typeOnly: /^(import|export)\s+type\b/.test(statement),
-    });
+    if (from?.[1]) specifiers.push(from[1]);
   }
-  return statements;
+  return specifiers;
 }
 
 async function sourceFiles(dir: string): Promise<string[]> {
@@ -79,7 +81,7 @@ describe("board module layering", () => {
       const layer = layerOf(relative);
       assert.ok(layer, `unmapped board file: ${relative}`);
 
-      for (const { specifier } of importStatements(await readFile(file, "utf8"))) {
+      for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
         if (!specifier.startsWith(".")) continue;
         const target = path
           .relative(SRC, path.resolve(path.dirname(file), specifier))
@@ -101,9 +103,9 @@ describe("board module layering", () => {
     for (const file of await sourceFiles(SRC)) {
       const relative = path.relative(SRC, file).split(path.sep).join("/");
       const layer = layerOf(relative);
-      for (const { specifier, typeOnly } of importStatements(await readFile(file, "utf8"))) {
+      for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
         const isHono = specifier === "hono" || specifier.startsWith("hono/");
-        if (isHono && !typeOnly && layer !== "server") {
+        if (isHono && layer !== "server") {
           violations.push(`${relative} → ${specifier}`);
         }
       }

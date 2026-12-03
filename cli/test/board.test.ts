@@ -3,14 +3,17 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { createBoardApp } from "../src/board/app.js";
+import { createBoardApp } from "../src/board/server/app.js";
 import type {
-  ApiError,
+  ApiResponse,
   BoardOverview,
   RunChangedEvent,
   RunDetail,
 } from "../src/board/contract.js";
-import { EventBus } from "../src/board/event-bus.js";
+import { EventBus } from "../src/board/server/event-bus.js";
+import { GENERAL_RES_CODE, RUN_RES_CODE } from "../src/board/response-codes.js";
+
+const RUN_CODE = RUN_RES_CODE.FIND_RUN_DETAIL;
 import { createWorkspace, resolveWorkflowDir } from "../src/board/workspace.js";
 
 const temporaryRoots: string[] = [];
@@ -172,8 +175,27 @@ async function writeRun(
   await writeFile(path.join(dir, "workflow.json"), JSON.stringify(LOOP_SNAPSHOT), "utf8");
 }
 
-async function json<T>(response: Response | Promise<Response>): Promise<T> {
-  return (await (await response).json()) as T;
+/** 读取响应体；接口的 HTTP 状态恒为 200，结果只看 code。 */
+async function body<T>(response: Response | Promise<Response>): Promise<ApiResponse<T>> {
+  const resolved = await response;
+  assert.equal(resolved.status, 200);
+  return (await resolved.json()) as ApiResponse<T>;
+}
+
+/** 成功响应：断言 code 为 0 并取出 data。 */
+async function data<T>(response: Response | Promise<Response>): Promise<T> {
+  const result = await body<T>(response);
+  assert.deepEqual([result.code, result.msg], [0, "success"]);
+  return result.data;
+}
+
+/** 失败响应：断言 data 为 null、msg 非空，返回失败码。 */
+async function errorCode(response: Response | Promise<Response>): Promise<number> {
+  const result = await body<unknown>(response);
+  assert.notEqual(result.code, 0);
+  assert.equal(result.data, null);
+  assert.ok(result.msg);
+  return result.code;
 }
 
 describe("board workspace", () => {
@@ -192,7 +214,7 @@ describe("board workspace", () => {
 
     const none = await createFixture({ install: "none" });
     assert.equal(resolveWorkflowDir(createWorkspace(none.root, none.home)), null);
-    assert.deepEqual(await json<BoardOverview>(none.post("/api/overview")), {
+    assert.deepEqual(await data<BoardOverview>(none.post("/api/overview")), {
       workspace: { root: none.root, workflow_dir: null },
       workflows: [],
       runs: [],
@@ -212,7 +234,7 @@ describe("board overview api", () => {
       steps: [{ seq: 1, node: "build", status: "failed", error: "boom" }],
     });
 
-    const overview = await json<BoardOverview>(post("/api/overview"));
+    const overview = await data<BoardOverview>(post("/api/overview"));
     assert.equal(
       overview.workspace.workflow_dir,
       path.join(root, ".agents", "skills", "kora-wf", "workflows"),
@@ -258,7 +280,7 @@ describe("board runs api", () => {
       schema: 4,
     });
 
-    const overview = await json<BoardOverview>(post("/api/overview"));
+    const overview = await data<BoardOverview>(post("/api/overview"));
     assert.deepEqual(
       overview.runs.map((run) => [run.run_id, run.status, run.current_node]),
       [
@@ -268,14 +290,12 @@ describe("board runs api", () => {
       ],
     );
 
-    const unsupported = await post("/api/run", { run_id: "d" });
-    assert.equal(unsupported.status, 422);
-    assert.equal((await json<ApiError>(unsupported)).error.code, "run_unsupported");
-    assert.equal((await post("/api/run", { run_id: "missing" })).status, 404);
-    assert.equal((await post("/api/run", { run_id: "../x" })).status, 400);
+    assert.equal(await errorCode(post("/api/run", { run_id: "d" })), RUN_CODE.SCHEMA_UNSUPPORTED.code);
+    assert.equal(await errorCode(post("/api/run", { run_id: "missing" })), RUN_CODE.RUN_NOT_FOUND.code);
+    assert.equal(await errorCode(post("/api/run", { run_id: "../x" })), GENERAL_RES_CODE.PARAM_ERROR.code);
   });
 
-  it("工作流快照无法解析时返回 run_invalid", async () => {
+  it("工作流快照无法解析时返回 SNAPSHOT_INVALID", async () => {
     const { root, post } = await createFixture();
     await writeRun(root, "bad-snapshot", {
       createdAt: "2026-12-02T09:00:00.000+08:00",
@@ -287,15 +307,16 @@ describe("board runs api", () => {
       "utf8",
     );
 
-    const response = await post("/api/run", { run_id: "bad-snapshot" });
-    assert.equal(response.status, 422);
-    assert.equal((await json<ApiError>(response)).error.code, "run_invalid");
+    assert.equal(
+      await errorCode(post("/api/run", { run_id: "bad-snapshot" })),
+      RUN_CODE.SNAPSHOT_INVALID.code,
+    );
   });
 
   it("按有效时间线派生节点状态：作废 step 不计入，产物取最近一次完成", async () => {
     const { root, post } = await createFixture();
-    const report = (n: number) => ({
-      report: { path: `/abs/${n}/report.md`, type: "file" },
+    const report = (seq: number) => ({
+      report: { path: `/abs/${seq}/report.md`, type: "file" },
     });
     // build → verify(rework) → build → verify(failed) → 从 build 重跑：3、4 作废，5 为新的 build
     await writeRun(root, "loop-run", {
@@ -314,7 +335,7 @@ describe("board runs api", () => {
       ],
     });
 
-    const run = await json<RunDetail>(post("/api/run", { run_id: "loop-run" }));
+    const run = await data<RunDetail>(post("/api/run", { run_id: "loop-run" }));
     assert.equal(run.status, "active");
     assert.equal(run.current_node, "build");
     assert.equal(run.steps.length, 5);
@@ -347,17 +368,17 @@ describe("board runs api", () => {
       steps: [{ seq: 1, node: "build", status: "running" }],
     });
 
-    assert.equal((await json<RunDetail>(post("/api/run", { run_id: "done" }))).status, "succeeded");
-    const fresh = await json<RunDetail>(post("/api/run", { run_id: "fresh" }));
+    assert.equal((await data<RunDetail>(post("/api/run", { run_id: "done" }))).status, "succeeded");
+    const fresh = await data<RunDetail>(post("/api/run", { run_id: "fresh" }));
     assert.deepEqual(fresh.nodes.verify, { status: "idle", visits: 0, outputs: {} });
   });
 });
 
 describe("board notify", () => {
-  it("只广播本工作区的通知，非法请求返回 400", async () => {
+  it("只广播本工作区的通知，非法请求返回 PARAM_ERROR", async () => {
     const { root, request, events } = await createFixture();
     const received: RunChangedEvent[] = [];
-    events.subscribe((event) => received.push(event));
+    events.subscribe("run-changed", (event) => received.push(event));
 
     const post = (body: unknown) =>
       request("/api/notify", {
@@ -366,31 +387,39 @@ describe("board notify", () => {
         body: JSON.stringify(body),
       });
 
-    assert.equal((await post({ workspace_root: root, run_id: "r-1" })).status, 204);
+    assert.equal(await data<null>(post({ workspace_root: root, run_id: "r-1" })), null);
     assert.equal(
-      (await post({ workspace_root: path.join(root, "elsewhere"), run_id: "r-2" })).status,
-      204,
+      await data<null>(post({ workspace_root: path.join(root, "elsewhere"), run_id: "r-2" })),
+      null,
     );
-    assert.equal((await post({ workspace_root: root, run_id: "../x" })).status, 400);
-    assert.equal((await post({ run_id: "r-3" })).status, 400);
+    assert.equal(await errorCode(post({ workspace_root: root, run_id: "../x" })), GENERAL_RES_CODE.PARAM_ERROR.code);
+    assert.equal(await errorCode(post({ run_id: "r-3" })), GENERAL_RES_CODE.PARAM_ERROR.code);
 
     assert.deepEqual(received, [{ run_id: "r-1" }]);
   });
 
-  it("未知接口与旧 GET 形式都返回 404", async () => {
+  it("未知接口与旧 GET 形式都返回 NOT_FOUND", async () => {
     const { request, post } = await createFixture();
-    assert.equal((await request("/api/unknown")).status, 404);
-    assert.equal((await post("/api/unknown")).status, 404);
+    assert.equal(await errorCode(request("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
+    assert.equal(await errorCode(post("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
     // 接口改为 POST 后，GET 不再命中
-    assert.equal((await request("/api/overview")).status, 404);
+    assert.equal(await errorCode(request("/api/overview")), GENERAL_RES_CODE.NOT_FOUND.code);
     // 已合并进 /api/overview 的旧接口不再存在
-    assert.equal((await post("/api/workflows")).status, 404);
-    assert.equal((await post("/api/runs")).status, 404);
+    assert.equal(await errorCode(post("/api/workflows")), GENERAL_RES_CODE.NOT_FOUND.code);
+    assert.equal(await errorCode(post("/api/runs")), GENERAL_RES_CODE.NOT_FOUND.code);
+  });
+
+  it("未预期异常返回 SERVER_ERROR，HTTP 仍为 200", async () => {
+    const { root, post } = await createFixture();
+    // runs 目录被同名文件占用，readdir 抛 ENOTDIR
+    await mkdir(path.join(root, ".workflow"), { recursive: true });
+    await writeFile(path.join(root, ".workflow", "runs"), "", "utf8");
+    assert.equal(await errorCode(post("/api/overview")), GENERAL_RES_CODE.SERVER_ERROR.code);
   });
 });
 
 describe("board static", () => {
-  it("前端路由回退到 index.html，未知接口仍返回 404", async () => {
+  it("前端路由回退到 index.html，静态资源缺失 404，未知接口仍是 NOT_FOUND", async () => {
     const { root, home } = await createFixture();
     const web = path.join(root, "web");
     await mkdir(web, { recursive: true });
@@ -407,8 +436,8 @@ describe("board static", () => {
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>board<\/title>/);
 
-    // 静态资源缺失不回退，避免把 404 掩盖成 HTML
+    // 静态资源缺失不回退，避免把 404 掩盖成 HTML（这是文件服务，不走接口包装）
     assert.equal((await app.request("/missing.js", { headers: { accept: "*/*" } })).status, 404);
-    assert.equal((await app.request("/api/unknown")).status, 404);
+    assert.equal(await errorCode(app.request("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
   });
 });

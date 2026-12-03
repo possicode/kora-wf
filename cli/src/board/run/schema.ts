@@ -13,6 +13,9 @@ export function isRunId(value: unknown): value is string {
   return typeof value === "string" && RUN_ID.test(value);
 }
 
+/** 请求体里的 run_id。 */
+export const runIdSchema = z.string().regex(RUN_ID, `run_id must match ${RUN_ID.source}`);
+
 const artifactSchema = z.object({
   path: z.string().min(1),
   type: z.enum(["file", "directory"]),

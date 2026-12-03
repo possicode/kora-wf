@@ -5,7 +5,20 @@
  * 不能引入任何运行时代码、enum 或 Node 类型。
  */
 
-// ─── 接口 ──────────────────────────────────────────────────────────────────
+// ─── 响应包装 ──────────────────────────────────────────────────────────────
+
+/**
+ * 统一响应格式。除 SSE（`GET /api/events`）外，所有接口的 HTTP 状态恒为 200，
+ * 只按 code 判断结果：0 成功；非 0 失败，此时 data 为 null。
+ * 响应码定义见 response-codes.ts。
+ */
+export interface ApiResponse<T = unknown> {
+  code: number;
+  msg: string;
+  data: T;
+}
+
+// ─── 接口数据 ──────────────────────────────────────────────────────────────
 
 /** 派生的 run 状态。 */
 export type RunStatus = "active" | "succeeded" | "failed";
@@ -14,17 +27,6 @@ export type StepStatus = "running" | "waiting" | "completed" | "failed";
 
 /** 节点状态：有效时间线上最近一次 step 的状态；没有 step 为 idle。 */
 export type NodeStatus = "idle" | StepStatus;
-
-export type ApiErrorCode =
-  | "not_found"
-  | "invalid_input"
-  | "workflow_invalid"
-  | "run_unsupported"
-  | "run_invalid";
-
-export interface ApiError {
-  error: { code: ApiErrorCode; message: string };
-}
 
 export interface WorkspaceInfo {
   root: string;
@@ -73,9 +75,17 @@ export interface RunDetail extends RunSummary {
   nodes: Record<string, NodeState>;
 }
 
-/** SSE 事件 `run-changed` 的数据。 */
+/** SSE 事件 `run-changed` 的数据。SSE 不套 ApiResponse：事件名即类型，没有成功 / 失败语义。 */
 export interface RunChangedEvent {
   run_id: string;
+}
+
+/**
+ * 推送事件表：事件名 → 数据。EventBus 按它约束 subscribe / publish，
+ * 新增事件在这里加一行即可。
+ */
+export interface BoardEvents {
+  "run-changed": RunChangedEvent;
 }
 
 // ─── 领域类型（RunDetail 内嵌） ────────────────────────────────────────────

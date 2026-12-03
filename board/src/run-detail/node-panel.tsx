@@ -18,7 +18,7 @@ export function NodePanel({ node, run, onRetry, onClose }: Props) {
   const state: NodeState | undefined = run?.nodes[node.id];
   const steps = (run?.steps ?? [])
     .filter((step) => step.node === node.id)
-    .sort((a, b) => b.seq - a.seq);
+    .sort((left, right) => right.seq - left.seq);
   const status = NODE_STATUS[state?.status ?? "idle"];
   const canRetry = run !== undefined && (state?.visits ?? 0) > 0;
 

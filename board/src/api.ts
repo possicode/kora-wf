@@ -1,9 +1,19 @@
-import type { ApiError, RunChangedEvent } from "./contract.ts";
+import type { ApiResponse, RunChangedEvent } from "./contract.ts";
 
-/** 接口错误：带服务端错误码，供页面区分展示。 */
+/** 前端自身产生的失败码，取负数以免与服务端响应码（cli/src/board/response-codes.ts）冲突。 */
+export const CLIENT_ERROR = {
+  /** 连不上 board 服务 */
+  offline: -1,
+  /** 响应体不是 ApiResponse */
+  badResponse: -2,
+  /** 其他未预期异常 */
+  unknown: -3,
+} as const;
+
+/** 接口错误：带失败码，供页面区分展示。 */
 export class ApiFailure extends Error {
   constructor(
-    readonly code: string,
+    readonly code: number,
     message: string,
   ) {
     super(message);
@@ -11,7 +21,8 @@ export class ApiFailure extends Error {
 }
 
 /**
- * 一次接口调用。除 SSE（`/api/events`）外，board 接口统一 POST，参数全部走请求体。
+ * 一次接口调用。除 SSE（`/api/events`）外，board 接口统一 POST，参数全部走请求体；
+ * 响应统一为 `{ code, msg, data }`，`code` 为 0 时返回 data，否则抛 ApiFailure。
  */
 export async function postJson<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
   let response: Response;
@@ -22,14 +33,14 @@ export async function postJson<T>(path: string, body: Record<string, unknown> = 
       body: JSON.stringify(body),
     });
   } catch {
-    throw new ApiFailure("offline", "无法连接 board 服务，请确认 `kora-wf board` 仍在运行");
+    throw new ApiFailure(CLIENT_ERROR.offline, "无法连接 board 服务，请确认 `kora-wf board` 仍在运行");
   }
-  const document: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    const error = (document as ApiError | undefined)?.error;
-    throw new ApiFailure(error?.code ?? "http", error?.message ?? `HTTP ${response.status}`);
+  const result = (await response.json().catch(() => undefined)) as ApiResponse<T> | undefined;
+  if (typeof result?.code !== "number") {
+    throw new ApiFailure(CLIENT_ERROR.badResponse, `Unexpected response (HTTP ${response.status})`);
   }
-  return document as T;
+  if (result.code !== 0) throw new ApiFailure(result.code, result.msg);
+  return result.data;
 }
 
 /**

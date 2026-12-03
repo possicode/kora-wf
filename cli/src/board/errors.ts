@@ -1,24 +1,18 @@
-import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type { ApiErrorCode } from "./contract.js";
+import type { ResCodeItem } from "./response-codes.js";
 
-/** 可预期的读取错误，边界层按 code 映射为 HTTP 状态码。 */
+/**
+ * 业务异常：携带响应码，server 层原样写入响应体。
+ * detail 是本次的具体原因（文件路径、校验错误等），追加在响应码的 msg 之后。
+ */
 export class BoardError extends Error {
-  constructor(
-    readonly code: ApiErrorCode,
-    message: string,
-  ) {
-    super(message);
+  readonly code: number;
+
+  constructor(item: ResCodeItem, detail?: string) {
+    super(detail ? `${item.msg}: ${detail}` : item.msg);
     this.name = "BoardError";
+    this.code = item.code;
   }
 }
-
-export const HTTP_STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
-  not_found: 404,
-  invalid_input: 400,
-  workflow_invalid: 422,
-  run_unsupported: 422,
-  run_invalid: 422,
-};
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

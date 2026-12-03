@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiFailure } from "../api.ts";
+import { ApiFailure, CLIENT_ERROR } from "../api.ts";
 
 export type Loadable<T> =
   | { state: "loading" }
@@ -33,7 +33,7 @@ export function useQuery<T>(key: string, load: () => Promise<T>, refresh: number
       (error: unknown) => {
         if (cancelled) return;
         const failure =
-          error instanceof ApiFailure ? error : new ApiFailure("unknown", String(error));
+          error instanceof ApiFailure ? error : new ApiFailure(CLIENT_ERROR.unknown, String(error));
         setResult({ key, value: { state: "error", error: failure } });
       },
     );

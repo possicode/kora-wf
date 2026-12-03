@@ -13,7 +13,7 @@ const paramSchema = z.looseObject({
 });
 
 /** params 可整体缺省（YAML 与快照都允许）。 */
-export const paramsSchema = z
+const paramsSchema = z
   .record(z.string(), paramSchema)
   .nullish()
   .transform((value) => value ?? {});
@@ -39,4 +39,11 @@ export const workflowSchema = z.looseObject({
   description: z.string().optional(),
   params: paramsSchema,
   nodes: z.array(nodeSchema).min(1),
+});
+
+/** 列表只需要的字段：不校验 nodes，结构问题留到 engine start 时报告。 */
+export const workflowSummarySchema = z.looseObject({
+  id: z.string(),
+  description: z.string().optional(),
+  params: paramsSchema,
 });

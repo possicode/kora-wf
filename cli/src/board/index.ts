@@ -3,9 +3,9 @@ import { once } from "node:events";
 import path from "node:path";
 import { styleText } from "node:util";
 import { serve } from "@hono/node-server";
-import { createBoardApp } from "./app.js";
 import { errorMessage } from "./errors.js";
-import { EventBus } from "./event-bus.js";
+import { createBoardApp } from "./server/app.js";
+import { EventBus } from "./server/event-bus.js";
 import { createWorkspace } from "./workspace.js";
 
 /** 只监听本机回环地址，不对局域网暴露 */

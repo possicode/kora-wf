@@ -167,17 +167,42 @@ board 端表单规则：
 
 ## 4. 接口
 
-除 SSE（`GET /api/events`，EventSource 只能用 GET 且无参数）外，接口一律 POST，参数全部走 JSON 请求体。
+除 SSE（`GET /api/events`，EventSource 只能用 GET 且无参数）外，接口一律 POST，参数全部走 JSON 请求体，
+响应统一包装为 `ApiResponse<T>`（类型见 `cli/src/board/contract.ts`）。HTTP 状态恒为 200，
+只按 `code` 判断结果：0 成功，非 0 失败。
+
+```json
+{ "code": 0, "msg": "success", "data": { } }
+{ "code": 110101, "msg": "run 不存在: <run_id>", "data": null }
+```
+
+响应码集中定义在 `cli/src/board/response-codes.ts`，格式参考 task-flow-server：通用码从 0 递增；
+业务码为 `MM SS XX`（模块 / 接口 / 具体错误）。
+
+| code | 常量 | 含义 |
+| --- | --- | --- |
+| 0 | `GENERAL_RES_CODE.SUCCESS` | 成功 |
+| 1 | `GENERAL_RES_CODE.SERVER_ERROR` | 服务内部错误（未预期异常） |
+| 3 | `GENERAL_RES_CODE.PARAM_ERROR` | 参数错误 |
+| 4 | `GENERAL_RES_CODE.NOT_FOUND` | 接口不存在 |
+| 110101 | `RUN_RES_CODE.FIND_RUN_DETAIL.RUN_NOT_FOUND` | run 不存在 |
+| 110102 | `RUN_RES_CODE.FIND_RUN_DETAIL.SCHEMA_UNSUPPORTED` | run 数据版本不受支持，需升级 kora-wf |
+| 110103 | `RUN_RES_CODE.FIND_RUN_DETAIL.STATE_INVALID` | run.json 已损坏 |
+| 110104 | `RUN_RES_CODE.FIND_RUN_DETAIL.SNAPSHOT_INVALID` | 工作流快照 workflow.json 已损坏 |
+
+业务代码抛 `new BoardError(<响应码>, 细节?)`，`msg` 为响应码的文案，有细节时追加在 `: ` 之后；
+`server/http.ts` 原样写入响应体。前端自身的失败（连不上服务、响应体不合法等）用负数码，不与上表冲突。
+SSE 不包装：事件名即类型，`data` 直接是事件数据。
 
 | 接口 | 说明 |
 | --- | --- |
 | `POST /api/overview` | 列表页一次拿全：`workspace { root, workflow_dir }`、工作流列表（`id`、`description`、`params`）、本工作区全部 run（`run_id`、`workflow_id`、状态、当前节点、`created_at`，按创建时间倒序）；无参数 |
 | `POST /api/run` | body `{ run_id }`；工作流快照 + 时间线 + 每个节点的派生状态；版本不兼容或快照不可解析时返回错误 |
 | `GET /api/events` | SSE，事件 `run-changed { run_id }` |
-| `POST /api/notify` | engine 上报，body `{ workspace_root, run_id }`；工作区不一致时忽略；只广播，不读写磁盘，返回 204 |
+| `POST /api/notify` | engine 上报，body `{ workspace_root, run_id }`；工作区不一致时忽略；只广播，不读写磁盘，`data` 为 `null` |
 
-未命中的 `/api/*`（含对上述接口使用其他方法）统一返回 404 JSON。前端路由由 `BrowserRouter` 处理；
-非 API 的导航请求未命中文件时返回 `index.html`，静态资源缺失仍为 404。
+未命中的 `/api/*`（含对上述接口使用其他方法）统一返回 `code: 4`。前端路由由 `BrowserRouter` 处理；
+非 API 的导航请求未命中文件时返回 `index.html`，静态资源缺失仍为 HTTP 404（文件服务，不走接口包装）。
 
 ## 5. 页面
 
@@ -273,22 +298,27 @@ engine/src/
 AGENTS.md                      语法说明增加 param:
 cli/src/commands/board.ts      去掉 --port 选项
 cli/src/board/                 分层：contract ← base ← domain ← server ← entry
-  contract.ts                  接口与领域类型（前端唯一 import type 对象，不含运行时代码）
-  errors.ts                    BoardError、错误码 → HTTP 状态、errorMessage
+  contract.ts                  响应包装 ApiResponse 与接口 / 领域类型（前端唯一 import type 对象，不含运行时代码）
+  response-codes.ts            响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
+  errors.ts                    BoardError（携带响应码）、errorMessage
   workspace.ts                 工作区约定：run 目录、工作流目录、run 文件路径
+  overview.ts                  列表页数据：工作区 + 工作流 + run 一次读出
   run/
-    schema.ts                  zod：runStateSchema、RUN_SCHEMA_VERSION、isRunId
+    schema.ts                  zod：runStateSchema、RUN_SCHEMA_VERSION、isRunId、runIdSchema
     read.ts                    run 列表与详情读取（唯一读 .workflow/runs/ 的地方）
-    query.ts                   纯派生：有效时间线、head、run 状态、节点状态
+    query.ts                   纯派生：summarize、nodeStates
   workflow/
-    schema.ts                  zod：workflowSchema、paramsSchema
+    schema.ts                  zod：workflowSchema、workflowSummarySchema
     read.ts                    工作流列表与 run 快照解析
-  event-bus.ts                 进程内广播（不依赖 hono）
-  sse.ts                       GET /api/events：EventBus → SSE，25s 心跳
-  app.ts                       createBoardApp：4 个接口、静态托管、错误映射
+  server/                      唯一依赖 hono 的目录
+    app.ts                     createBoardApp：挂载 /api、静态托管、onError
+    api.ts                     /api 路由表：4 个接口 + 未知接口 404
+    http.ts                    readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
+    sse.ts                     GET /api/events：EventBus → SSE，25s 心跳
+    event-bus.ts               按事件名分组的进程内广播（事件表见 contract.ts 的 BoardEvents）
   index.ts                     startBoard：固定端口 4173；前端未构建时告警
 cli/test/board.test.ts         接口、派生规则与通知过滤
-cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server 层的运行时 import）
+cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server/）
 cli/web/                       前端构建产物（git 忽略，prepack 时构建）
 board/                         React 前端（新增）
   rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
