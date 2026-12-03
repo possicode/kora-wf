@@ -315,14 +315,14 @@ board/                         board 功能，整体不发布
     src/index.ts               ApiResponse 与接口 / 领域类型、BoardEvents
     src/codes.ts               响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
     src/protocol.ts            BOARD_HOST/PORT、/api 路径、BOARD_EVENT、BoardNotifyRequest
-  server/                      分层：base ← domain ← server ← entry
+  transport/                  分层：base ← domain ← transport ← entry
     src/errors.ts              BoardError（携带响应码）、errorMessage
     src/workspace.ts           工作区约定：工作区根、工作流目录（run 路径与派生都来自 engine）
     src/overview.ts            列表页数据：工作区 + 工作流 + run 一次读出
     src/run/
       read.ts                  run 列表与详情读取（唯一读 .workflow/runs/ 的地方，不校验结构）
       query.ts                 投影：engine 的派生结果 → 页面形状
-    src/server/                唯一依赖 hono 的目录
+    src/transport/             唯一依赖 hono 的目录
       app.ts                   createBoardApp：挂载 /api、静态托管、onError
       api.ts                   /api 路由表：4 个接口 + 未知接口 404
       http.ts                  readBody（zod 校验）、ApiResult.success / failure（统一响应包装）

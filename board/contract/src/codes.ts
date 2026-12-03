@@ -9,7 +9,7 @@
  *   - SS：服务标识（01-99），对应一个接口或操作
  *   - XX：服务内具体错误（01-99）
  *
- * 业务代码抛 `new BoardError(<响应码>, 细节?)`，server 层原样写入响应体，HTTP 状态恒为 200。
+ * 业务代码抛 `new BoardError(<响应码>, 细节?)`，服务端原样写入响应体，HTTP 状态恒为 200。
  */
 
 export interface ResCodeItem {

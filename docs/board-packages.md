@@ -82,7 +82,7 @@ board/                             # board 功能，整体不发布
       overview.ts
       index.ts                     # startBoard
       run/{query,read}.ts
-      server/{api,app,event-bus,http,sse}.ts
+      transport/{api,app,event-bus,http,sse}.ts
     test/
       board.test.ts
       board-layers.test.ts
@@ -157,7 +157,7 @@ engine    ←  server
 ```text
 base     errors.ts、workspace.ts
 domain   overview.ts、run/
-server   server/（唯一允许 import hono 的目录）
+transport   transport/（唯一允许 import hono 的目录）
 entry    index.ts（startBoard）
 ```
 
@@ -195,9 +195,10 @@ entry    index.ts（startBoard）
 
 `board-layers.test.ts` 随代码迁入 `board/server/test/`，规则调整为：
 
-- 层只保留 `base / domain / server / entry`，`contract` 不再是被测目录里的层。
+- 层只保留 `base / domain / transport / entry`，`contract` 不再是被测目录里的层。
 - 新增外部 import 白名单，只允许上面列出的包。
-- 保留“hono 只能出现在 `server/`”与“相对引用不得逃出 `src/`”两条。
+- 保留“hono 只能出现在 `transport/`”与“相对引用不得逃出 `src/`”两条。
+- 内层目录使用 `transport/`（承载 HTTP、SSE 与事件总线），避免出现 `board/server/src/server/` 这种重复命名。
 
 ### 3.3 `board/web`
 
@@ -356,7 +357,7 @@ git mv cli/test/board-layers.test.ts board/server/test/
 | `cli/src/board/overview.ts` | `board/server/src/overview.ts` |
 | `cli/src/board/index.ts` | `board/server/src/index.ts` |
 | `cli/src/board/run/` | `board/server/src/run/` |
-| `cli/src/board/server/` | `board/server/src/server/` |
+| `cli/src/board/server/` | `board/server/src/transport/` |
 | `cli/test/board.test.ts` | `board/server/test/board.test.ts` |
 | `cli/test/board-layers.test.ts` | `board/server/test/board-layers.test.ts` |
 | `board/src/` | `board/web/src/` |
@@ -555,9 +556,9 @@ export interface BoardNotifyRequest {
 #### 4.3.3 board 使用同一份常量
 
 - `board/server/src/index.ts`：`BOARD_PORT` 从 contract 引入并 re-export，供 `cli` 使用。
-- `board/server/src/server/app.ts`：`app.route(BOARD_API_PREFIX, createApi(...))`。
-- `board/server/src/server/api.ts`：`api.post(BOARD_NOTIFY_ROUTE, ...)`，请求体 schema 用 `BoardNotifyRequest` 约束，`bus.publish(BOARD_EVENT.RUN_CHANGED, ...)`。
-- `board/server/src/server/sse.ts`：`FORWARDED` 使用 `BOARD_EVENT.RUN_CHANGED`。
+- `board/server/src/transport/app.ts`：`app.route(BOARD_API_PREFIX, createApi(...))`。
+- `board/server/src/transport/api.ts`：`api.post(BOARD_NOTIFY_ROUTE, ...)`，请求体 schema 用 `BoardNotifyRequest` 约束，`bus.publish(BOARD_EVENT.RUN_CHANGED, ...)`。
+- `board/server/src/transport/sse.ts`：`FORWARDED` 使用 `BOARD_EVENT.RUN_CHANGED`。
 - `board/web/src/api.ts`：`source.addEventListener(BOARD_EVENT.RUN_CHANGED, ...)`；`postJson` 的成功码改用 `GENERAL_RES_CODE.SUCCESS.code`。
 - `board/web/rsbuild.config.ts`：代理目标改为 `http://${BOARD_HOST}:${BOARD_PORT}`。
 
