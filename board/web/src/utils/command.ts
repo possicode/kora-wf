@@ -14,7 +14,7 @@ export function retryCommand(runId: string, nodeId: string): string {
 }
 
 /** 参数默认值在输入框中的文本：字符串原样，其他类型为 JSON，无默认值为空。 */
-export function defaultText(spec: ParamSpec): string {
+function defaultText(spec: ParamSpec): string {
   if (!Object.hasOwn(spec, "default")) return "";
   const value = spec.default as JsonValue;
   return typeof value === "string" ? value : JSON.stringify(value);

@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { CheckIcon, CopyIcon } from "@src/icons";
-import { cx } from "@src/utils/cx";
 import { Button } from "./button";
+import { IconButton } from "./icon-button";
 
 interface CopyButtonProps {
 	text: string;
@@ -48,22 +48,15 @@ export function CopyButton({ text, label, disabled = false, className }: CopyBut
 	}
 
 	return (
-		<button
-			type="button"
+		<IconButton
+			label={copied ? "已复制" : "复制"}
+			active={copied}
 			disabled={disabled}
 			onClick={() => void copy()}
-			title={copied ? "已复制" : "复制"}
-			aria-label={copied ? "已复制" : "复制"}
-			className={cx(
-				"inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors duration-200",
-				copied ? "text-c01" : "text-c08 hover:bg-c12 hover:text-c07",
-				"focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none",
-				"disabled:pointer-events-none disabled:opacity-50",
-				className,
-			)}
+			className={className}
 		>
 			{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-		</button>
+		</IconButton>
 	);
 }
 

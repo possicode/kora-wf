@@ -85,5 +85,3 @@ export function Button(props: ButtonProps): ReactElement {
 		</button>
 	);
 }
-
-export type { ButtonProps, ButtonVariant, ButtonSize };

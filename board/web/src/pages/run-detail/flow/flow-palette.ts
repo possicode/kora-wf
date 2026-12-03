@@ -4,7 +4,7 @@ import type { Theme } from "@src/configs";
  * 流程图 SVG 色板：Background 网格点、边线与箭头是 SVG 属性，吃不到 CSS 变量，
  * 由组件按当前主题从这里取色；DOM 部分（节点卡片、边标签）仍走 Tailwind 令牌。
  */
-export interface FlowPalette {
+interface FlowPalette {
 	/** 背景网格点 */
 	grid: string;
 	/** 常规边线 */

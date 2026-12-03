@@ -1,7 +1,7 @@
 import type { NodeStatus, RunStatus } from "@possicode/kora-wf-board-contract";
 import type { BadgeVariant } from "@src/components/ui/badge";
 
-export interface StatusMeta {
+interface StatusMeta {
 	label: string;
 	/**
 	 * 语义色：Badge 变体与流程图节点卡片共用同一套语义。

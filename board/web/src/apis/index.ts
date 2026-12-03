@@ -2,8 +2,6 @@ import { BOARD_EVENT, GENERAL_RES_CODE } from "@possicode/kora-wf-board-contract
 import type { BoardOverview, RunChangedEvent, RunDetail } from "@possicode/kora-wf-board-contract";
 import request from "./request";
 
-export type { RequestConfig } from "./request";
-
 /**
  * 接口失败由请求层统一提示并返回失败结构，这里只按 code 取出数据：
  * 成功返回数据，失败返回 null，调用方无需处理异常。

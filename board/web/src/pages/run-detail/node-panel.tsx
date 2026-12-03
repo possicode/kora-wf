@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type { NodeState, RunDetail, WorkflowNode } from "@possicode/kora-wf-board-contract";
-import { Badge, Button, PathLine } from "@src/components";
+import { Badge, Button, Callout, IconButton, PathLine } from "@src/components";
 import { NODE_STATUS } from "@src/configs";
 import { CloseIcon, WarningIcon } from "@src/icons";
 import { StepHistory } from "./step-history";
@@ -34,32 +34,27 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 						{state && state.visits > 0 && <span>执行 {state.visits} 次</span>}
 					</div>
 				</div>
-				<button
-					type="button"
-					onClick={onClose}
-					aria-label="关闭"
-					className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-c08 transition-colors duration-200 hover:bg-c12 hover:text-c07 focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none"
-				>
+				<IconButton label="关闭" onClick={onClose}>
 					<CloseIcon className="size-4" />
-				</button>
+				</IconButton>
 			</header>
 
 			<div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm">
 				{state?.status === "waiting" && (
-					<div className="rounded-lg border border-c10/40 bg-c10/10 p-3 text-[color-mix(in_oklab,var(--c10)_65%,var(--c07))]">
+					<Callout tone="warning" className="space-y-1 p-3">
 						<div className="flex items-center gap-1.5 font-medium">
 							<WarningIcon className="size-4 shrink-0" />
 							等待回答
 						</div>
-						<p className="mt-1 whitespace-pre-wrap">{state.question}</p>
-						<p className="mt-2 text-xs opacity-80">请到 agent 会话中回答。</p>
-					</div>
+						<p className="whitespace-pre-wrap">{state.question}</p>
+						<p className="text-xs opacity-80">请到 agent 会话中回答。</p>
+					</Callout>
 				)}
 				{state?.status === "failed" && (
-					<div className="rounded-lg border border-c11/40 bg-c11/10 p-3 text-[color-mix(in_oklab,var(--c11)_65%,var(--c07))]">
+					<Callout tone="danger" className="space-y-1 p-3">
 						<div className="font-medium">失败原因</div>
-						<p className="mt-1 whitespace-pre-wrap">{state.error}</p>
-					</div>
+						<p className="whitespace-pre-wrap">{state.error}</p>
+					</Callout>
 				)}
 
 				<Section title="定义">

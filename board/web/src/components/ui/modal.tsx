@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { CloseIcon } from "@src/icons";
+import { IconButton } from "./icon-button";
 
 interface Props {
 	title: string;
@@ -37,14 +38,9 @@ export function Modal({ title, onClose, children }: Props): ReactElement {
 			>
 				<header className="flex items-center justify-between gap-4 px-6 pt-5">
 					<h2 className="text-base font-semibold text-c07">{title}</h2>
-					<button
-						type="button"
-						onClick={onClose}
-						aria-label="关闭"
-						className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-c08 transition-colors duration-200 hover:bg-c12 hover:text-c07 focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none"
-					>
+					<IconButton label="关闭" onClick={onClose}>
 						<CloseIcon className="size-4" />
-					</button>
+					</IconButton>
 				</header>
 				<div className="overflow-y-auto px-6 pt-4 pb-6 text-sm text-c07">{children}</div>
 			</div>

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { CommandBlock, Modal } from "@src/components";
+import { Callout, CommandBlock, Modal } from "@src/components";
 import { WarningIcon } from "@src/icons";
 import { continueCommand, retryCommand } from "@src/utils";
 
@@ -29,10 +29,10 @@ export function CommandDialog({ request, workspaceRoot, onClose }: Props): React
 	return (
 		<Modal title={TITLES[request.kind]} onClose={onClose}>
 			<div className="space-y-4">
-				<p className="flex items-start gap-1.5 rounded-lg border border-c10/40 bg-c10/10 p-2.5 text-[13px] text-[color-mix(in_oklab,var(--c10)_65%,var(--c07))]">
+				<Callout tone="warning" className="flex items-start gap-1.5 p-2.5 text-[13px]">
 					<WarningIcon className="mt-px size-4 shrink-0" />
 					{hint}
-				</p>
+				</Callout>
 				<CommandBlock command={command} workspaceRoot={workspaceRoot} />
 			</div>
 		</Modal>

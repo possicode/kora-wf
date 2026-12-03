@@ -2,7 +2,7 @@ import { GENERAL_RES_CODE, type ApiResponse } from "@possicode/kora-wf-board-con
 import { toastError } from "@src/components/ui/toast";
 
 /** 前端自身产生的失败码，取负数以免与服务端响应码（board/contract/src/codes.ts）冲突。 */
-export const CLIENT_ERROR = {
+const CLIENT_ERROR = {
 	/** 连不上 board 服务 */
 	offline: -1,
 	/** 响应体不是 ApiResponse */
@@ -12,7 +12,7 @@ export const CLIENT_ERROR = {
 } as const;
 
 /** 扩展 fetch 请求配置，所有参数走请求体。 */
-export interface RequestConfig {
+interface RequestConfig {
 	/** 单次请求超时（毫秒），默认用全局 REQUEST_TIMEOUT */
 	timeout?: number;
 	/** 外部取消信号；传入后由调用方接管取消，超时不再生效 */

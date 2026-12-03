@@ -1,10 +1,10 @@
 import dagre from "@dagrejs/dagre";
-import { type Edge, MarkerType, type Node } from "@xyflow/react";
+import { type Edge, type Node } from "@xyflow/react";
 import type { NodeState, WorkflowDefinition, WorkflowNode } from "@possicode/kora-wf-board-contract";
 
 /** 画图用的纯函数：边生成、回边识别、dagre 布局与节点尺寸估算。 */
 
-export const END_ID = "__end__";
+const END_ID = "__end__";
 const END = "$end";
 const NODE_HEIGHT = 32;
 const NODE_MIN_WIDTH = 112;
@@ -13,7 +13,7 @@ const NODE_MAX_WIDTH = 240;
 const END_WIDTH = 56;
 const END_HEIGHT = 32;
 
-export interface NodeProgress {
+interface NodeProgress {
   done: number;
   total: number;
 }
@@ -26,13 +26,13 @@ export type StepData = {
   progress: NodeProgress;
 };
 export type StepFlowNode = Node<StepData, "step">;
-export type EndFlowNode = Node<Record<string, never>, "end">;
+type EndFlowNode = Node<Record<string, never>, "end">;
 export type FlowNode = StepFlowNode | EndFlowNode;
 
-export type FlowEdgeData = { back: boolean; label?: string; active?: boolean };
+type FlowEdgeData = { back: boolean; label?: string; active?: boolean };
 export type FlowEdge = Edge<FlowEdgeData, "flow">;
 
-export interface FlowLayout {
+interface FlowLayout {
   nodes: FlowNode[];
   edges: FlowEdge[];
 }
@@ -139,8 +139,6 @@ function buildEdges(workflow: WorkflowDefinition): { edges: FlowEdge[]; hasEnd: 
       type: "flow",
       sourceHandle: back ? "loop-out" : "out",
       targetHandle: back ? "loop-in" : "in",
-      markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: "#94a3b8" },
-      ...(label ? { label } : {}),
       data: { back, ...(label ? { label } : {}) },
     });
   };

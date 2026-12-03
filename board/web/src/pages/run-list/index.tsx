@@ -52,11 +52,11 @@ export function RunListPage(): ReactElement {
 						<span className="ml-auto text-xs text-c08">engine 上报后自动刷新</span>
 					</header>
 					{runs.length === 0 ? (
-						<p className="p-8 text-center text-sm text-c08">
+						<EmptyState>
 							{canCreate
 								? "还没有运行记录。点击右上角「新建」，选择工作流并复制启动指令。"
 								: "还没有运行记录。"}
-						</p>
+						</EmptyState>
 					) : (
 						<ul className="divide-y divide-c06">
 							{runs.map((run) => (
