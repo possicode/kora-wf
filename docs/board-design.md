@@ -324,14 +324,14 @@ board/                         board 功能，整体不发布
       query.ts                 投影：engine 的派生结果 → 页面形状
     src/events/
       event-bus.ts             按事件名分组的进程内广播（事件表见 contract 的 BoardEvents）
-    src/http/                  唯一依赖 hono 的目录
+    src/api/                   唯一依赖 hono 的目录
       app.ts                   createBoardApp：挂载 /api、静态托管、onError
-      api.ts                   /api 路由表：4 个接口 + 未知接口 404
+      routes.ts                /api 路由表：4 个接口 + 未知接口 404
       http.ts                  readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
       sse.ts                   GET /api/events：EventBus → SSE，25s 心跳
     src/index.ts               startBoard：固定端口 4173；前端未构建时告警
     test/board.test.ts         接口、派生规则与通知过滤
-    test/board-layers.test.ts  模块依赖方向（hono 只在 http/，跨包只走包名）
+    test/board-layers.test.ts  模块依赖方向（hono 只在 api/，跨包只走包名）
   web/                         React 前端
     rsbuild.config.ts          产物输出到 dist，dev 代理 /api 到 4173
     src/

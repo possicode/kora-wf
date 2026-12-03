@@ -5,7 +5,7 @@ import { styleText } from "node:util";
 import { serve } from "@hono/node-server";
 import { BOARD_HOST, BOARD_PORT } from "@possicode/kora-wf-board-contract";
 import { errorMessage } from "./errors.ts";
-import { createBoardApp } from "./http/app.ts";
+import { createBoardApp } from "./api/app.ts";
 import { EventBus } from "./events/event-bus.ts";
 import { createWorkspace } from "./workspace.ts";
 

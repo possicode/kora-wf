@@ -1,7 +1,7 @@
 import type { ResCodeItem } from "@possicode/kora-wf-board-contract";
 
 /**
- * 业务异常：携带响应码，http 层原样写入响应体。
+ * 业务异常：携带响应码，api 层原样写入响应体。
  * detail 是本次的具体原因（文件路径、校验错误等），追加在响应码的 msg 之后。
  */
 export class BoardError extends Error {

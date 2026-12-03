@@ -6,18 +6,18 @@ import { fileURLToPath } from "node:url";
 
 /**
  * board/server 的模块依赖方向：每层只能依赖白名单里的层（同 engine/tests/layering.test.ts）。
- * 另外锁三条：`hono` 只能出现在 http 层；跨包只能按包名引用；相对引用不得逃出 src。
+ * 另外锁三条：`hono` 只能出现在 api 层；跨包只能按包名引用；相对引用不得逃出 src。
  */
 
 const ALLOWED: Record<string, readonly string[]> = {
   base: [],
   domain: ["base"],
   events: [],
-  http: ["base", "domain", "events"],
-  entry: ["base", "domain", "events", "http"],
+  api: ["base", "domain", "events"],
+  entry: ["base", "domain", "events", "api"],
 };
 
-/** 顶层文件 → 层；目录整体归层：run/ 是 domain，events/ 是 events，http/ 是 http。 */
+/** 顶层文件 → 层；目录整体归层：run/ 是 domain，events/ 是 events，api/ 是 api。 */
 const FILES: Record<string, string> = {
   "errors.ts": "base",
   "workspace.ts": "base",
@@ -28,12 +28,12 @@ const FILES: Record<string, string> = {
 const DIRS: Record<string, string> = {
   "run/": "domain",
   "events/": "events",
-  "http/": "http",
+  "api/": "api",
 };
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));
 
-/** 允许的跨包 import：协议、engine 对外入口、http 层的第三方依赖。 */
+/** 允许的跨包 import：协议、engine 对外入口、api 层的第三方依赖。 */
 const ALLOWED_EXTERNAL = [
   "@possicode/kora-wf-board-contract",
   "@possicode/kora-wf-engine",
@@ -116,14 +116,14 @@ describe("board server module layering", () => {
     assert.deepEqual(violations, []);
   });
 
-  it("confines hono to the http layer", async () => {
+  it("confines hono to the api layer", async () => {
     const violations: string[] = [];
     for (const file of await sourceFiles(SRC)) {
       const relative = path.relative(SRC, file).split(path.sep).join("/");
       const layer = layerOf(relative);
       for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
         const isHono = specifier === "hono" || specifier.startsWith("hono/");
-        if (isHono && layer !== "http") {
+        if (isHono && layer !== "api") {
           violations.push(`${relative} → ${specifier}`);
         }
       }

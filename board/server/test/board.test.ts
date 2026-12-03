@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { createBoardApp } from "../src/http/app.ts";
+import { createBoardApp } from "../src/api/app.ts";
 import type {
   ApiResponse,
   BoardOverview,

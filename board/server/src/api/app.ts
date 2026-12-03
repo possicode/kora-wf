@@ -2,7 +2,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { BOARD_API_PREFIX } from "@possicode/kora-wf-board-contract";
 import type { Workspace } from "../workspace.ts";
-import { createApi } from "./api.ts";
+import { createApi } from "./routes.ts";
 import type { EventBus } from "../events/event-bus.ts";
 import { ApiResult } from "./http.ts";
 
