@@ -1,8 +1,7 @@
 import { build } from "esbuild";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const engineRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const engineRoot = import.meta.dirname;
 const repositoryRoot = path.resolve(engineRoot, "..");
 
 await build({
