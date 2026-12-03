@@ -21,12 +21,12 @@ catalogs:
     hono:
       specifier: ^4.13.23
       version: 4.13.23
-    tsx:
-      specifier: ^4.23.15
-      version: 4.23.15
     typescript:
       specifier: ^7.0.2
       version: 7.0.2
+    vitest:
+      specifier: ^5.1.0
+      version: 5.1.2
     yaml:
       specifier: ^2.9.1
       version: 2.9.1
@@ -65,51 +65,51 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.15
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   board/web:
     dependencies:
       '@dagrejs/dagre':
-        specifier: 3.1.4
+        specifier: ^3.1.4
         version: 3.1.4
       '@possicode/kora-wf-board-contract':
         specifier: workspace:*
         version: link:../contract
       '@xyflow/react':
-        specifier: 13.0.3
+        specifier: ^13.0.3
         version: 13.0.3(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
-        specifier: 19.3.1
+        specifier: ^19.3.1
         version: 19.3.1
       react-dom:
-        specifier: 19.3.1
+        specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       react-router:
         specifier: ^7.18.7
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@rsbuild/core':
-        specifier: 2.3.7
+        specifier: ^2.3.7
         version: 2.3.7
       '@rsbuild/plugin-react':
-        specifier: 2.1.1
+        specifier: ^2.1.1
         version: 2.1.1(@rsbuild/core@2.3.7)(@rspack/core@2.3.6(@swc/helpers@0.5.24))
       '@rsbuild/plugin-tailwindcss':
-        specifier: 2.0.3
+        specifier: ^2.0.3
         version: 2.0.3(@rsbuild/core@2.3.7)(@rspack/core@2.3.6(@swc/helpers@0.5.24))
       '@types/react':
-        specifier: 19.3.3
+        specifier: ^19.3.3
         version: 19.3.3
       '@types/react-dom':
-        specifier: 19.3.0
+        specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
       tailwindcss:
-        specifier: 4.3.5
+        specifier: ^4.3.5
         version: 4.3.5
       typescript:
         specifier: 'catalog:'
@@ -142,12 +142,12 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.15
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   engine:
     dependencies:
@@ -170,14 +170,11 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
-      tsx:
-        specifier: 'catalog:'
-        version: 4.23.15
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
       vitest:
-        specifier: ^5.1.0
+        specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
 packages:
@@ -2056,6 +2053,7 @@ snapshots:
       esbuild: 0.28.2
     optionalDependencies:
       fsevents: 2.3.3
+    optional: true
 
   typescript@7.0.2:
     optionalDependencies:

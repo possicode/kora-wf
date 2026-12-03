@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -97,7 +96,7 @@ describe("board server module layering", () => {
     for (const file of await sourceFiles(SRC)) {
       const relative = path.relative(SRC, file).split(path.sep).join("/");
       const layer = layerOf(relative);
-      assert.ok(layer, `unmapped board file: ${relative}`);
+      if (layer === null) throw new Error(`unmapped board file: ${relative}`);
 
       for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
         if (!specifier.startsWith(".")) continue;
@@ -113,7 +112,7 @@ describe("board server module layering", () => {
         }
       }
     }
-    assert.deepEqual(violations, []);
+    expect(violations).toEqual([]);
   });
 
   it("confines hono to the api layer", async () => {
@@ -128,7 +127,7 @@ describe("board server module layering", () => {
         }
       }
     }
-    assert.deepEqual(violations, []);
+    expect(violations).toEqual([]);
   });
 
   it("only reaches other packages through their entry", async () => {
@@ -147,6 +146,6 @@ describe("board server module layering", () => {
         }
       }
     }
-    assert.deepEqual(violations, []);
+    expect(violations).toEqual([]);
   });
 });

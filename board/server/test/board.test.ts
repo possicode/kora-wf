@@ -1,8 +1,7 @@
-import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, expect, it } from "vitest";
 import { createBoardApp } from "../src/api/app.ts";
 import type {
   ApiResponse,
@@ -178,43 +177,41 @@ async function writeRun(
 /** 读取响应体；接口的 HTTP 状态恒为 200，结果只看 code。 */
 async function body<T>(response: Response | Promise<Response>): Promise<ApiResponse<T>> {
   const resolved = await response;
-  assert.equal(resolved.status, 200);
+  expect(resolved.status).toBe(200);
   return (await resolved.json()) as ApiResponse<T>;
 }
 
 /** 成功响应：断言 code 为 0 并取出 data。 */
 async function data<T>(response: Response | Promise<Response>): Promise<T> {
   const result = await body<T>(response);
-  assert.deepEqual([result.code, result.msg], [0, "success"]);
+  expect([result.code, result.msg]).toEqual([0, "success"]);
   return result.data;
 }
 
 /** 失败响应：断言 data 为 null、msg 非空，返回失败码。 */
 async function errorCode(response: Response | Promise<Response>): Promise<number> {
   const result = await body<unknown>(response);
-  assert.notEqual(result.code, 0);
-  assert.equal(result.data, null);
-  assert.ok(result.msg);
+  expect(result.code).not.toBe(0);
+  expect(result.data).toBeNull();
+  expect(result.msg).toBeTruthy();
   return result.code;
 }
 
 describe("board workspace", () => {
   it("优先项目级 kora-wf，其次用户级，都没有时为 null", async () => {
     const project = await createFixture({ install: "project" });
-    assert.equal(
+    expect(
       resolveWorkflowDir(createWorkspace(project.root, project.home)),
-      path.join(project.root, ".agents", "skills", "kora-wf", "workflows"),
-    );
+    ).toBe(path.join(project.root, ".agents", "skills", "kora-wf", "workflows"));
 
     const user = await createFixture({ install: "user" });
-    assert.equal(
+    expect(
       resolveWorkflowDir(createWorkspace(user.root, user.home)),
-      path.join(user.home, ".agents", "skills", "kora-wf", "workflows"),
-    );
+    ).toBe(path.join(user.home, ".agents", "skills", "kora-wf", "workflows"));
 
     const none = await createFixture({ install: "none" });
-    assert.equal(resolveWorkflowDir(createWorkspace(none.root, none.home)), null);
-    assert.deepEqual(await data<BoardOverview>(none.post("/api/overview")), {
+    expect(resolveWorkflowDir(createWorkspace(none.root, none.home))).toBeNull();
+    expect(await data<BoardOverview>(none.post("/api/overview"))).toEqual({
       workspace: { root: none.root, workflow_dir: null },
       workflows: [],
       runs: [],
@@ -235,26 +232,24 @@ describe("board overview api", () => {
     });
 
     const overview = await data<BoardOverview>(post("/api/overview"));
-    assert.equal(
-      overview.workspace.workflow_dir,
+    expect(overview.workspace.workflow_dir).toBe(
       path.join(root, ".agents", "skills", "kora-wf", "workflows"),
     );
-    assert.deepEqual(
-      overview.workflows.map((workflow) => workflow.id),
-      ["broken", "loop"],
-    );
+    expect(overview.workflows.map((workflow) => workflow.id)).toEqual([
+      "broken",
+      "loop",
+    ]);
     const loop = overview.workflows.find((workflow) => workflow.id === "loop");
-    assert.equal(loop?.description, "构建与验收循环");
-    assert.deepEqual(loop?.params, {
+    expect(loop?.description).toBe("构建与验收循环");
+    expect(loop?.params).toEqual({
       project_dir: { default: "./app", description: "项目目录" },
     });
-    assert.deepEqual(
+    expect(
       overview.runs.map((run) => [run.run_id, run.workflow_id, run.status]),
-      [
-        ["run-new", "loop", "failed"],
-        ["run-old", "loop", "active"],
-      ],
-    );
+    ).toEqual([
+      ["run-new", "loop", "failed"],
+      ["run-old", "loop", "active"],
+    ]);
   });
 });
 
@@ -281,18 +276,17 @@ describe("board runs api", () => {
     });
 
     const overview = await data<BoardOverview>(post("/api/overview"));
-    assert.deepEqual(
+    expect(
       overview.runs.map((run) => [run.run_id, run.status, run.current_node]),
-      [
-        ["c", "active", "build"],
-        ["b", "active", "build"],
-        ["a", "active", "build"],
-      ],
-    );
+    ).toEqual([
+      ["c", "active", "build"],
+      ["b", "active", "build"],
+      ["a", "active", "build"],
+    ]);
 
-    assert.equal(await errorCode(post("/api/run", { run_id: "d" })), RUN_CODE.SCHEMA_UNSUPPORTED.code);
-    assert.equal(await errorCode(post("/api/run", { run_id: "missing" })), RUN_CODE.RUN_NOT_FOUND.code);
-    assert.equal(await errorCode(post("/api/run", { run_id: "../x" })), GENERAL_RES_CODE.PARAM_ERROR.code);
+    expect(await errorCode(post("/api/run", { run_id: "d" }))).toBe(RUN_CODE.SCHEMA_UNSUPPORTED.code);
+    expect(await errorCode(post("/api/run", { run_id: "missing" }))).toBe(RUN_CODE.RUN_NOT_FOUND.code);
+    expect(await errorCode(post("/api/run", { run_id: "../x" }))).toBe(GENERAL_RES_CODE.PARAM_ERROR.code);
   });
 
   it("工作流快照读不出来或不是一个快照时返回 SNAPSHOT_INVALID", async () => {
@@ -307,10 +301,9 @@ describe("board runs api", () => {
       "utf8",
     );
 
-    assert.equal(
+    expect(
       await errorCode(post("/api/run", { run_id: "bad-snapshot" })),
-      RUN_CODE.SNAPSHOT_INVALID.code,
-    );
+    ).toBe(RUN_CODE.SNAPSHOT_INVALID.code);
   });
 
   it("快照字段结构不再由 board 校验，原样交给前端画图", async () => {
@@ -327,8 +320,8 @@ describe("board runs api", () => {
     );
 
     const run = await data<RunDetail>(post("/api/run", { run_id: "sparse-snapshot" }));
-    assert.deepEqual(run.workflow.nodes, []);
-    assert.deepEqual(run.nodes, {});
+    expect(run.workflow.nodes).toEqual([]);
+    expect(run.nodes).toEqual({});
   });
 
   it("按有效时间线派生节点状态：作废 step 不计入，产物取最近一次完成", async () => {
@@ -354,17 +347,17 @@ describe("board runs api", () => {
     });
 
     const run = await data<RunDetail>(post("/api/run", { run_id: "loop-run" }));
-    assert.equal(run.status, "active");
-    assert.equal(run.current_node, "build");
-    assert.equal(run.steps.length, 5);
-    assert.equal(run.workflow.nodes.length, 2);
-    assert.deepEqual(run.nodes.build, {
+    expect(run.status).toBe("active");
+    expect(run.current_node).toBe("build");
+    expect(run.steps).toHaveLength(5);
+    expect(run.workflow.nodes).toHaveLength(2);
+    expect(run.nodes.build).toEqual({
       status: "waiting",
       visits: 2,
       question: "用哪个框架？",
       outputs: report(1),
     });
-    assert.deepEqual(run.nodes.verify, {
+    expect(run.nodes.verify).toEqual({
       status: "completed",
       visits: 1,
       branch: "rework",
@@ -386,9 +379,9 @@ describe("board runs api", () => {
       steps: [{ seq: 1, node: "build", status: "running" }],
     });
 
-    assert.equal((await data<RunDetail>(post("/api/run", { run_id: "done" }))).status, "succeeded");
+    expect((await data<RunDetail>(post("/api/run", { run_id: "done" }))).status).toBe("succeeded");
     const fresh = await data<RunDetail>(post("/api/run", { run_id: "fresh" }));
-    assert.deepEqual(fresh.nodes.verify, { status: "idle", visits: 0, outputs: {} });
+    expect(fresh.nodes.verify).toEqual({ status: "idle", visits: 0, outputs: {} });
   });
 });
 
@@ -405,26 +398,25 @@ describe("board notify", () => {
         body: JSON.stringify(body),
       });
 
-    assert.equal(await data<null>(post({ workspace_root: root, run_id: "r-1" })), null);
-    assert.equal(
+    expect(await data<null>(post({ workspace_root: root, run_id: "r-1" }))).toBeNull();
+    expect(
       await data<null>(post({ workspace_root: path.join(root, "elsewhere"), run_id: "r-2" })),
-      null,
-    );
-    assert.equal(await errorCode(post({ workspace_root: root, run_id: "../x" })), GENERAL_RES_CODE.PARAM_ERROR.code);
-    assert.equal(await errorCode(post({ run_id: "r-3" })), GENERAL_RES_CODE.PARAM_ERROR.code);
+    ).toBeNull();
+    expect(await errorCode(post({ workspace_root: root, run_id: "../x" }))).toBe(GENERAL_RES_CODE.PARAM_ERROR.code);
+    expect(await errorCode(post({ run_id: "r-3" }))).toBe(GENERAL_RES_CODE.PARAM_ERROR.code);
 
-    assert.deepEqual(received, [{ run_id: "r-1" }]);
+    expect(received).toEqual([{ run_id: "r-1" }]);
   });
 
   it("未知接口与旧 GET 形式都返回 NOT_FOUND", async () => {
     const { request, post } = await createFixture();
-    assert.equal(await errorCode(request("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
-    assert.equal(await errorCode(post("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
+    expect(await errorCode(request("/api/unknown"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
+    expect(await errorCode(post("/api/unknown"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
     // 接口改为 POST 后，GET 不再命中
-    assert.equal(await errorCode(request("/api/overview")), GENERAL_RES_CODE.NOT_FOUND.code);
+    expect(await errorCode(request("/api/overview"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
     // 已合并进 /api/overview 的旧接口不再存在
-    assert.equal(await errorCode(post("/api/workflows")), GENERAL_RES_CODE.NOT_FOUND.code);
-    assert.equal(await errorCode(post("/api/runs")), GENERAL_RES_CODE.NOT_FOUND.code);
+    expect(await errorCode(post("/api/workflows"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
+    expect(await errorCode(post("/api/runs"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
   });
 
   it("未预期异常返回 SERVER_ERROR，HTTP 仍为 200", async () => {
@@ -432,7 +424,7 @@ describe("board notify", () => {
     // runs 目录被同名文件占用，readdir 抛 ENOTDIR
     await mkdir(path.join(root, ".workflow"), { recursive: true });
     await writeFile(path.join(root, ".workflow", "runs"), "", "utf8");
-    assert.equal(await errorCode(post("/api/overview")), GENERAL_RES_CODE.SERVER_ERROR.code);
+    expect(await errorCode(post("/api/overview"))).toBe(GENERAL_RES_CODE.SERVER_ERROR.code);
   });
 });
 
@@ -451,11 +443,11 @@ describe("board static", () => {
     const page = await app.request("/runs/webapp-1", {
       headers: { accept: "text/html,application/xhtml+xml" },
     });
-    assert.equal(page.status, 200);
-    assert.match(await page.text(), /<title>board<\/title>/);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toMatch(/<title>board<\/title>/);
 
     // 静态资源缺失不回退，避免把 404 掩盖成 HTML（这是文件服务，不走接口包装）
-    assert.equal((await app.request("/missing.js", { headers: { accept: "*/*" } })).status, 404);
-    assert.equal(await errorCode(app.request("/api/unknown")), GENERAL_RES_CODE.NOT_FOUND.code);
+    expect((await app.request("/missing.js", { headers: { accept: "*/*" } })).status).toBe(404);
+    expect(await errorCode(app.request("/api/unknown"))).toBe(GENERAL_RES_CODE.NOT_FOUND.code);
   });
 });

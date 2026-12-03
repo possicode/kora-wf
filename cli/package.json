@@ -35,7 +35,7 @@
     "build:skills": "node scripts/prepare-skills.mjs",
     "release:build": "pnpm run build:web && pnpm run assemble:web && pnpm run build && pnpm run build:engine && pnpm run build:skills",
     "prepack": "pnpm run release:build",
-    "test": "node --import tsx --test test/*.test.ts",
+    "test": "vitest run",
     "prepublishOnly": "pnpm -w run typecheck && pnpm -w run test"
   },
   "dependencies": {
@@ -49,7 +49,7 @@
     "@possicode/kora-wf-board-server": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
-    "tsx": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

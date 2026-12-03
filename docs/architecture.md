@@ -692,8 +692,8 @@ node cli/dist/cli.js board                           # 当前目录启动 board
 | 范围 | 方式 |
 | --- | --- |
 | engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest） |
-| board server | `pnpm --filter @possicode/kora-wf-board-server test`（node:test，接口、派生、通知、静态回退、分层） |
-| cli | `pnpm --filter @possicode/kora-wf test`（安装器、安装级别） |
+| board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，安装器、安装级别） |
 | 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
 | 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
 
