@@ -2,7 +2,12 @@
  * Board 的服务端契约：接口 DTO 与领域类型。
  *
  * 前端以 `import type` 直接引用本文件，因此这里只能有类型声明，
- * 不能引入任何运行时代码、enum 或 Node 类型。
+ * 不能引入任何运行时代码、enum 或 Node 类型（engine 的源码依赖 node:fs / node:path，
+ * 前端 tsconfig 用 `types: []` 屏蔽了 Node 全局，不能反向引用 engine）。
+ *
+ * 领域类型与 engine（engine/src/index.ts 暴露的类型）结构一致；board 的读取层
+ * 直接把 engine 的返回值赋给这些 DTO，字段或类型一旦漂移，`npm run typecheck` 会报错，
+ * 不需要靠人工同步。
  */
 
 // ─── 响应包装 ──────────────────────────────────────────────────────────────

@@ -27,7 +27,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node esbuild.config.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:engine": "npm --prefix ../engine run build",
     "build:board": "npm --prefix ../board run build",
@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

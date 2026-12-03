@@ -16,6 +16,11 @@ import { EngineError, ErrorCode } from "../protocol/errors.ts";
 
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 
+/** run id 同时用作目录名，规则收紧以防路径穿越。 */
+export function isRunId(value: unknown): value is string {
+  return typeof value === "string" && RUN_ID.test(value);
+}
+
 export interface RunPaths {
   dir: string;
   stateFile: string;
@@ -29,11 +34,16 @@ export interface StepPaths {
   outputDir: string;
 }
 
+/** 全部 run 的存放目录。 */
+export function runsDir(dataDir: string): string {
+  return path.join(dataDir, "runs");
+}
+
 export function runPaths(dataDir: string, runId: string): RunPaths {
-  if (!RUN_ID.test(runId)) {
+  if (!isRunId(runId)) {
     throw new EngineError(ErrorCode.INVALID_INPUT, `Invalid run id: ${runId}`);
   }
-  const dir = path.join(dataDir, "runs", runId);
+  const dir = path.join(runsDir(dataDir), runId);
   return {
     dir,
     stateFile: path.join(dir, "run.json"),

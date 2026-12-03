@@ -13,7 +13,7 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 | 写操作 | 不写任何文件。按钮只生成指令，由用户粘贴到 agent 会话 |
 | 服务范围 | 仅启动 board 时的工作目录（与 engine 的 `process.cwd()` 一致） |
 | 实时性 | engine 写命令成功后上报 board → board 经 SSE 通知前端 → 前端重拉 |
-| 读取逻辑 | board 自行实现 run / 工作流的读取与状态派生，与 engine 是两份逻辑 |
+| 读取逻辑 | 复用 engine 的对外入口 `engine/src/index.ts`，board 只做形状投影，不再校验 |
 | 启动参数 | board 提供参数表单，生成带参数的启动指令（需扩展指令语法，见 3.5） |
 | 前端 | 根目录新增 `board/`，只用 rsbuild + React 19 + Tailwind 4 + TypeScript，产物输出到 `cli/web/` |
 | 后端 | `cli/src/board/`（Hono），固定监听 `127.0.0.1:4173` |
@@ -83,24 +83,23 @@ Board 是工作流观察面板：**看编排图、看节点实时状态、复制
 - 托管前端静态资源；前端路由的导航请求（`Accept` 含 `text/html`）在未命中文件时回退 `index.html`，
   静态资源缺失仍返回 404。
 
-### 3.2 读取与派生（board 自行实现）
+### 3.2 读取与派生（复用 engine 的对外入口）
 
-board 不依赖 engine 代码，自己实现以下只读逻辑，cli 新增 `yaml` 依赖：
+board 不重复实现读取与派生，统一从 `engine/src/index.ts` 取：
 
-- **工作流列表**：扫描 `workflows/*.yaml`，取 `id`、`description`、`params`；
-  `id` 与文件名不一致或解析失败的跳过（与 engine `listWorkflows` 行为一致）。
-- **run**：读 `run.json` 与 `workflow.json`，快照按同一套解析器只取画图需要的字段
-  （`nodes` 的 `id`、`name`、`skill`、`next`、`branch`、`max_visits`、`outputs`）。
-  `schema` 不是 board 支持的版本时返回「run 版本不兼容」，不尝试解析；快照无法解析时返回 `run_invalid`。
-- **派生规则**（对应 engine `query.ts`）：
-  - 有效时间线 = 去掉带 `superseded_by` 的 step；head = 有效时间线最后一个 step。
-  - run 状态：head 为 `running` / `waiting` → 进行中；`completed` → 成功；`failed` → 失败。
-  - 节点状态：有效时间线上该节点最近一次 step 的状态，无 step 为「未执行」。
-  - 执行次数：有效时间线上该节点的 step 数。
-  - 产物：该节点最近一次 `completed` step 的 `outputs`。
+- **磁盘布局**：`runsDir` / `runPaths`（`engine/src/run/layout.ts`）；board 不再自己拼
+  `.workflow/runs/<run_id>/run.json`。
+- **工作流列表**：`listWorkflows`（`engine/src/definition/source.ts`），扫描 `workflows/*.yaml`，
+  解析失败的跳过、`id` 与文件名不一致的跳过；board 只去掉返回里的 `source` 路径。
+- **派生规则**：`headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` /
+  `pendingQuestion`（`engine/src/run/query.ts`）；board 的 `run/query.ts` 只把它们投影成页面形状。
+- **数据结构**：`RunState`、`Workflow` 等类型直接复用；前端契约 `contract.ts` 保持自包含
+  （engine 源码依赖 Node，前端 tsconfig 用 `types: []` 屏蔽了 Node 全局），server 层把 engine
+  的返回值赋给这些 DTO，字段漂移会在 typecheck 时报错。
 
-维护约定：engine 修改 `run.json` 结构或派生规则时（必然伴随 `RUN_SCHEMA_VERSION` 变化），
-同一次改动必须同步 board，并在 engine 设计文档中注明。
+**board 不再校验 engine 写出的文件**：`run.json`、`workflow.json` 都是 engine 校验后原子写入的，
+board 只挡两件事——`schema` 版本不受支持（提示升级 kora-wf），以及文件读不出来 / 不是一个快照
+（JSON 解析失败、不是对象、缺少 `nodes` 数组）。字段级校验只有 engine 一份，board 升级时无需跟随。
 
 ### 3.3 前端
 
@@ -291,25 +290,23 @@ run 详情页：
 
 ```text
 engine/src/
+  index.ts                     对外入口：磁盘布局、run 结构与派生、工作流清单与类型（board 唯一依赖点）
   cli/notify.ts                notifyBoard：POST 127.0.0.1:4173/api/notify（固定端口与超时都在这里）
   cli/main.ts                  写命令成功后调用 notifyBoard
   tests/notify.test.ts         通知时机、请求内容、board 未启动时的容错
 .agents/skills/kora-wf/SKILL.md  指令表增加 param:
 AGENTS.md                      语法说明增加 param:
+cli/esbuild.config.mjs        esbuild 打包 dist/cli.js；第三方依赖保持 external（跨包复用 engine 源码，tsc 的 rootDir 装不下）
 cli/src/commands/board.ts      去掉 --port 选项
 cli/src/board/                 分层：contract ← base ← domain ← server ← entry
   contract.ts                  响应包装 ApiResponse 与接口 / 领域类型（前端唯一 import type 对象，不含运行时代码）
   response-codes.ts            响应码常量：GENERAL_RES_CODE、RUN_RES_CODE
   errors.ts                    BoardError（携带响应码）、errorMessage
-  workspace.ts                 工作区约定：run 目录、工作流目录、run 文件路径
+  workspace.ts                 工作区约定：工作区根、工作流目录（run 路径与派生都来自 engine）
   overview.ts                  列表页数据：工作区 + 工作流 + run 一次读出
   run/
-    schema.ts                  zod：runStateSchema、RUN_SCHEMA_VERSION、isRunId、runIdSchema
-    read.ts                    run 列表与详情读取（唯一读 .workflow/runs/ 的地方）
-    query.ts                   纯派生：summarize、nodeStates
-  workflow/
-    schema.ts                  zod：workflowSchema、workflowSummarySchema
-    read.ts                    工作流列表与 run 快照解析
+    read.ts                    run 列表与详情读取（唯一读 .workflow/runs/ 的地方，不校验结构）
+    query.ts                   投影：engine 的派生结果 → 页面形状
   server/                      唯一依赖 hono 的目录
     app.ts                     createBoardApp：挂载 /api、静态托管、onError
     api.ts                     /api 路由表：4 个接口 + 未知接口 404
@@ -318,7 +315,7 @@ cli/src/board/                 分层：contract ← base ← domain ← server 
     event-bus.ts               按事件名分组的进程内广播（事件表见 contract.ts 的 BoardEvents）
   index.ts                     startBoard：固定端口 4173；前端未构建时告警
 cli/test/board.test.ts         接口、派生规则与通知过滤
-cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server/）
+cli/test/board-layers.test.ts  模块依赖方向（hono 只在 server/，跨包只允许 engine/src/index.ts）
 cli/web/                       前端构建产物（git 忽略，prepack 时构建）
 board/                         React 前端（新增）
   rsbuild.config.ts            产物输出到 ../cli/web，dev 代理 /api 到 4173
@@ -381,7 +378,7 @@ npm --prefix board run dev                               # 前端开发，需同
 
 | # | 问题 | 决定 |
 | --- | --- | --- |
-| B1 | board 如何复用 engine 读取逻辑？ | ③ board 自行实现，与 engine 是两份逻辑；以 `run.json` 的 `schema` 版本号对齐，engine 改结构时同步 board（见 3.2） |
+| B1 | board 如何复用 engine 读取逻辑？ | ④ 直接复用 engine 的对外入口：磁盘布局、`run.json` 结构与派生、工作流清单只有 engine 一份，board 只做形状投影，也不再校验 engine 写出的文件。cli 因此改为 esbuild 打包（tsc 的 `rootDir` 装不下跨包源码），见 3.2 |
 | B2 | 工作流目录定位？ | 按建议：项目级 `<cwd>/.agents/skills` 优先，其次用户级 `~/.agents/skills`；不合并两处 |
 | B3 | 实时机制？ | engine 写命令成功后上报 board，board 经 SSE 通知前端；不监听文件、不轮询（见 3.4） |
 | B4 | 图布局依赖？ | 按建议：`@xyflow/react` + `dagre`，回边用虚线 |

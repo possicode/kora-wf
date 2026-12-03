@@ -1,27 +1,37 @@
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { z } from "zod";
-import type { RunDetail, RunSummary, WorkflowDefinition } from "../contract.ts";
+import {
+  isRunId,
+  runPaths,
+  runsDir,
+  RUN_SCHEMA_VERSION,
+  type RunPaths,
+  type RunState,
+  type Workflow,
+} from "../../../../engine/src/index.ts";
+import type { RunDetail, RunSummary } from "../contract.ts";
 import { BoardError, errorMessage } from "../errors.ts";
 import { GENERAL_RES_CODE, RUN_RES_CODE } from "../response-codes.ts";
-import { runFiles, type Workspace } from "../workspace.ts";
-import { parseSnapshot } from "../workflow/read.ts";
+import type { Workspace } from "../workspace.ts";
 import { nodeStates, summarize } from "./query.ts";
-import { isRunId, RUN_SCHEMA_VERSION, runStateSchema, type RunState } from "./schema.ts";
 
-/** 唯一读 `.workflow/runs/` 的地方。 */
+/**
+ * 唯一读 `.workflow/runs/` 的地方。路径、结构与派生规则都来自 engine（engine/src/index.ts），
+ * 这里只负责把文件读出来并按页面需要的形状组装。
+ */
 
 const CODE = RUN_RES_CODE.FIND_RUN_DETAIL;
 
 /** 列出本工作区的全部 run；按创建时间倒序，不可读或不兼容的 run 跳过。 */
 export async function listRunSummaries(workspace: Workspace): Promise<RunSummary[]> {
-  if (!existsSync(workspace.runsDir)) return [];
+  const dir = runsDir(workspace.dataDir);
+  if (!existsSync(dir)) return [];
 
   const summaries: RunSummary[] = [];
-  for (const entry of await readdir(workspace.runsDir, { withFileTypes: true })) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !isRunId(entry.name)) continue;
     try {
-      summaries.push(summarize(await readState(runFiles(workspace, entry.name).state)));
+      summaries.push(summarize(await readState(runPaths(workspace.dataDir, entry.name))));
     } catch {
       // 无法读取或版本不兼容的 run 跳过
     }
@@ -37,56 +47,66 @@ export async function listRunSummaries(workspace: Workspace): Promise<RunSummary
 export async function loadRun(workspace: Workspace, runId: string): Promise<RunDetail> {
   // runId 会拼进路径，这里不依赖调用方的校验
   if (!isRunId(runId)) throw new BoardError(GENERAL_RES_CODE.PARAM_ERROR, `invalid run id ${runId}`);
-  const files = runFiles(workspace, runId);
-  if (!existsSync(files.state)) throw new BoardError(CODE.RUN_NOT_FOUND, runId);
+  const paths = runPaths(workspace.dataDir, runId);
+  if (!existsSync(paths.stateFile)) throw new BoardError(CODE.RUN_NOT_FOUND, runId);
 
-  const state = await readState(files.state);
-  const workflow = await readSnapshot(files.snapshot);
-  return {
-    ...summarize(state),
-    workspace_root: state.workspace_root,
-    params: state.params,
-    workflow,
-    steps: state.steps,
-    nodes: nodeStates(workflow, state.steps),
-  };
+  const state = await readState(paths);
+  const workflow = await readSnapshot(paths.workflowFile);
+  try {
+    return {
+      ...summarize(state),
+      workspace_root: state.workspace_root,
+      params: state.params,
+      workflow,
+      steps: state.steps,
+      nodes: nodeStates(workflow, state),
+    };
+  } catch (error) {
+    // 有效时间线为空：engine 不会写出这种文件，只可能是被外部改坏
+    throw new BoardError(CODE.STATE_INVALID, `${paths.stateFile}: ${errorMessage(error)}`);
+  }
 }
 
 /**
- * 读取 run.json。版本不符 → SCHEMA_UNSUPPORTED（提示升级 kora-wf）；其余失败 → STATE_INVALID。
- * 版本号先单独判断，避免被 zod 的字段错误掩盖。
+ * 读取 run.json。结构由 engine 写入并保证，这里只挡两件事：
+ * 文件读不出来 / 不是对象，以及 schema 版本不是 board 支持的（提示升级 kora-wf）。
+ * 版本号先单独判断，避免与文件损坏混为一谈。
  */
-async function readState(file: string): Promise<RunState> {
-  const document = await readJson(file).catch((error: unknown) => {
-    throw new BoardError(CODE.STATE_INVALID, `${file}: ${errorMessage(error)}`);
-  });
+async function readState(paths: RunPaths): Promise<RunState> {
+  let document: unknown;
+  try {
+    document = JSON.parse(await readFile(paths.stateFile, "utf8"));
+  } catch (error) {
+    throw new BoardError(CODE.STATE_INVALID, `${paths.stateFile}: ${errorMessage(error)}`);
+  }
   if (!isRecord(document)) {
-    throw new BoardError(CODE.STATE_INVALID, `${file}: run state must be an object`);
+    throw new BoardError(CODE.STATE_INVALID, `${paths.stateFile}: run state must be an object`);
   }
   if (document.schema !== RUN_SCHEMA_VERSION) {
     throw new BoardError(
       CODE.SCHEMA_UNSUPPORTED,
-      `${file}: schema ${String(document.schema)}, board expects ${RUN_SCHEMA_VERSION}`,
+      `${paths.stateFile}: schema ${String(document.schema)}, board expects ${RUN_SCHEMA_VERSION}`,
     );
   }
-  const parsed = runStateSchema.safeParse(document);
-  if (!parsed.success) {
-    throw new BoardError(CODE.STATE_INVALID, `${file}: ${z.prettifyError(parsed.error)}`);
-  }
-  return parsed.data;
+  // 字段结构由 engine 保证，不再重复校验
+  return document as unknown as RunState;
 }
 
-/** 读取 workflow.json 快照；读取、JSON 解析、结构校验任一失败都是 SNAPSHOT_INVALID。 */
-async function readSnapshot(file: string): Promise<WorkflowDefinition> {
+/**
+ * 读取 workflow.json 快照。快照是 engine 校验后写入的，这里只挡「不是一个快照」：
+ * 读不出来、不是对象、没有 nodes 数组。字段级结构不再重复校验。
+ */
+async function readSnapshot(file: string): Promise<Workflow> {
+  let document: unknown;
   try {
-    return parseSnapshot(await readJson(file));
+    document = JSON.parse(await readFile(file, "utf8"));
   } catch (error) {
     throw new BoardError(CODE.SNAPSHOT_INVALID, `${file}: ${errorMessage(error)}`);
   }
-}
-
-async function readJson(file: string): Promise<unknown> {
-  return JSON.parse(await readFile(file, "utf8"));
+  if (!isRecord(document) || !Array.isArray(document.nodes)) {
+    throw new BoardError(CODE.SNAPSHOT_INVALID, `${file}: not a workflow snapshot`);
+  }
+  return document as unknown as Workflow;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

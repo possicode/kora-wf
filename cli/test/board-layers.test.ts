@@ -29,11 +29,13 @@ const FILES: Record<string, string> = {
 
 const DIRS: Record<string, string> = {
   "run/": "domain",
-  "workflow/": "domain",
   "server/": "server",
 };
 
 const SRC = fileURLToPath(new URL("../src/board/", import.meta.url));
+
+/** board 唯一的跨包入口：engine 的对外入口。 */
+const ENGINE_ENTRY = path.resolve(SRC, "../../../engine/src/index.ts");
 
 function layerOf(relative: string): string | null {
   for (const [dir, layer] of Object.entries(DIRS)) {
@@ -106,6 +108,22 @@ describe("board module layering", () => {
       for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
         const isHono = specifier === "hono" || specifier.startsWith("hono/");
         if (isHono && layer !== "server") {
+          violations.push(`${relative} → ${specifier}`);
+        }
+      }
+    }
+    assert.deepEqual(violations, []);
+  });
+
+  it("reaches engine only through its entry", async () => {
+    const violations: string[] = [];
+    for (const file of await sourceFiles(SRC)) {
+      const relative = path.relative(SRC, file).split(path.sep).join("/");
+      for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
+        if (!specifier.startsWith(".")) continue;
+        const resolved = path.resolve(path.dirname(file), specifier);
+        // 跨出 board 目录的相对引用只允许指向 engine/src/index.ts
+        if (!resolved.startsWith(SRC) && resolved !== ENGINE_ENTRY) {
           violations.push(`${relative} → ${specifier}`);
         }
       }

@@ -295,7 +295,7 @@ describe("board runs api", () => {
     assert.equal(await errorCode(post("/api/run", { run_id: "../x" })), GENERAL_RES_CODE.PARAM_ERROR.code);
   });
 
-  it("工作流快照无法解析时返回 SNAPSHOT_INVALID", async () => {
+  it("工作流快照读不出来或不是一个快照时返回 SNAPSHOT_INVALID", async () => {
     const { root, post } = await createFixture();
     await writeRun(root, "bad-snapshot", {
       createdAt: "2026-12-02T09:00:00.000+08:00",
@@ -303,7 +303,7 @@ describe("board runs api", () => {
     });
     await writeFile(
       path.join(root, ".workflow", "runs", "bad-snapshot", "workflow.json"),
-      JSON.stringify({ id: "loop", nodes: [] }),
+      JSON.stringify({ id: "loop" }),
       "utf8",
     );
 
@@ -311,6 +311,24 @@ describe("board runs api", () => {
       await errorCode(post("/api/run", { run_id: "bad-snapshot" })),
       RUN_CODE.SNAPSHOT_INVALID.code,
     );
+  });
+
+  it("快照字段结构不再由 board 校验，原样交给前端画图", async () => {
+    // 快照由 engine 校验后写入，board 无条件信任：只挡「不是一个快照」，字段级结构不再重复校验
+    const { root, post } = await createFixture();
+    await writeRun(root, "sparse-snapshot", {
+      createdAt: "2026-12-02T09:00:00.000+08:00",
+      steps: [{ seq: 1, node: "build", status: "running" }],
+    });
+    await writeFile(
+      path.join(root, ".workflow", "runs", "sparse-snapshot", "workflow.json"),
+      JSON.stringify({ id: "loop", params: {}, nodes: [] }),
+      "utf8",
+    );
+
+    const run = await data<RunDetail>(post("/api/run", { run_id: "sparse-snapshot" }));
+    assert.deepEqual(run.workflow.nodes, []);
+    assert.deepEqual(run.nodes, {});
   });
 
   it("按有效时间线派生节点状态：作废 step 不计入，产物取最近一次完成", async () => {

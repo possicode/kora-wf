@@ -1,15 +1,18 @@
 import { Hono } from "hono";
 import path from "node:path";
 import { z } from "zod";
+import { isRunId } from "../../../../engine/src/index.ts";
 import { BoardError } from "../errors.ts";
 import { GENERAL_RES_CODE } from "../response-codes.ts";
 import { readOverview } from "../overview.ts";
 import { loadRun } from "../run/read.ts";
-import { runIdSchema } from "../run/schema.ts";
 import type { Workspace } from "../workspace.ts";
 import type { EventBus } from "./event-bus.ts";
 import { ApiResult, readBody } from "./http.ts";
 import { streamRunEvents } from "./sse.ts";
+
+/** 请求体里的 run_id；与 engine 的 run 目录规则同一处定义。 */
+const runIdSchema = z.string().refine(isRunId, "invalid run_id");
 
 const runRequestSchema = z.object({ run_id: runIdSchema });
 

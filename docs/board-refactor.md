@@ -1,5 +1,9 @@
 # Board 重构方案
 
+> 后续变更（2026-12-03）：board 改为复用 engine 的对外入口 `engine/src/index.ts`，
+> 本文第 3.2 节的 `run/schema.ts`、`workflow/` 目录与两份 zod schema 已删除，
+> 校验只剩 engine 一份；`cli` 构建改为 esbuild 打包。见 `docs/board-design.md` §3.2。
+>
 > 状态：已实施（R1–R6 已落地，步骤见第 5 节）。验证：`cli` typecheck 通过、17 个测试通过
 > （含新增的 `board-layers.test.ts` 2 条）、`board` typecheck 与 build 通过（2026-12-02，
 > 分支 `feature/kora-wf_board_jiahaoxia`）。
