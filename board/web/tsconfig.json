@@ -12,6 +12,7 @@
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@src/*": ["./src/*"],
       "@possicode/kora-wf-board-contract": ["../contract/src/index.ts"]
     },
     "strict": true,

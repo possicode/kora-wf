@@ -6,6 +6,7 @@
   "editor.quickSuggestions": {
     "strings": true
   },
+  "tailwindCSS.lint.suggestCanonicalClasses": "ignore",
   "search.exclude": {
     "**/node_modules": true,
     "**/dist": true,
@@ -35,6 +36,7 @@
     "frontmatter",
     "hono",
     "kora",
+    "oklab",
     "outfile",
     "pnpm",
     "possicode",

@@ -9,7 +9,7 @@ const BOARD_ORIGIN = `http://${BOARD_HOST}:${BOARD_PORT}`;
 export default defineConfig({
   plugins: [pluginReact(), pluginTailwindcss()],
   source: {
-    entry: { index: "./src/main.tsx" },
+    entry: { index: "./src/index.tsx" },
   },
   html: {
     // 模板在 public/index.html，标题与骨架都由它决定

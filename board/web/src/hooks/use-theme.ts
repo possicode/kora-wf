@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { applyTheme, resolveTheme, setTheme, THEME_EVENT, THEME_KEY, type Theme } from "../lib/theme.ts";
+import { THEME_EVENT, THEME_KEY, type Theme } from "@src/configs";
+import { applyTheme, resolveTheme, setTheme } from "@src/utils";
 
 /**
  * 主题 Hook：useSyncExternalStore 订阅主题事件，组件间自动同步；
