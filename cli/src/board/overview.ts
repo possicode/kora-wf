@@ -1,7 +1,7 @@
 import {
   listWorkflows,
   type WorkflowSummary as EngineWorkflowSummary,
-} from "../../../engine/src/index.ts";
+} from "@engine";
 import type { BoardOverview, WorkflowSummary } from "./contract.ts";
 import { listRunSummaries } from "./run/read.ts";
 import { resolveWorkflowDir, type Workspace } from "./workspace.ts";

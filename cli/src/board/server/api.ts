@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import path from "node:path";
 import { z } from "zod";
-import { isRunId } from "../../../../engine/src/index.ts";
+import { isRunId } from "@engine";
 import { BoardError } from "../errors.ts";
 import { GENERAL_RES_CODE } from "../response-codes.ts";
 import { readOverview } from "../overview.ts";

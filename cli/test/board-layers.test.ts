@@ -34,8 +34,9 @@ const DIRS: Record<string, string> = {
 
 const SRC = fileURLToPath(new URL("../src/board/", import.meta.url));
 
-/** board 唯一的跨包入口：engine 的对外入口。 */
+/** board 唯一的跨包入口：engine 的对外入口，对应 tsconfig paths 里的 @engine。 */
 const ENGINE_ENTRY = path.resolve(SRC, "../../../engine/src/index.ts");
+const ENGINE_ENTRY_ALIAS = "@engine";
 
 function layerOf(relative: string): string | null {
   for (const [dir, layer] of Object.entries(DIRS)) {
@@ -120,10 +121,16 @@ describe("board module layering", () => {
     for (const file of await sourceFiles(SRC)) {
       const relative = path.relative(SRC, file).split(path.sep).join("/");
       for (const specifier of importSpecifiers(await readFile(file, "utf8"))) {
+        // 入口别名之外，不允许用别名触达 engine 内部结构。
+        if (specifier.startsWith(`${ENGINE_ENTRY_ALIAS}/`)) {
+          violations.push(`${relative} → ${specifier}`);
+          continue;
+        }
+        if (specifier === ENGINE_ENTRY_ALIAS) continue;
         if (!specifier.startsWith(".")) continue;
         const resolved = path.resolve(path.dirname(file), specifier);
         // 跨出 board 目录的相对引用只允许指向 engine/src/index.ts
-        if (!resolved.startsWith(SRC) && resolved !== ENGINE_ENTRY) {
+        if (path.relative(SRC, resolved).startsWith("..") && resolved !== ENGINE_ENTRY) {
           violations.push(`${relative} → ${specifier}`);
         }
       }

@@ -7,7 +7,7 @@ import {
   visitCount,
   type RunState,
   type Workflow,
-} from "../../../../engine/src/index.ts";
+} from "@engine";
 import type { NodeState, RunSummary } from "../contract.ts";
 
 /**

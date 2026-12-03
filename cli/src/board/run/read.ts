@@ -8,7 +8,7 @@ import {
   type RunPaths,
   type RunState,
   type Workflow,
-} from "../../../../engine/src/index.ts";
+} from "@engine";
 import type { RunDetail, RunSummary } from "../contract.ts";
 import { BoardError, errorMessage } from "../errors.ts";
 import { GENERAL_RES_CODE, RUN_RES_CODE } from "../response-codes.ts";

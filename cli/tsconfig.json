@@ -3,6 +3,10 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    // board 的跨包引用只允许走 engine 对外入口，由 test/board-layers.test.ts 约束。
+    "paths": {
+      "@engine": ["../engine/src/index.ts"]
+    },
     "rewriteRelativeImportExtensions": true,
     "lib": ["ES2023"],
     "types": ["node"],
