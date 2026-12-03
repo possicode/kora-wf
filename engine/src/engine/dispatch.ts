@@ -1,14 +1,14 @@
-import { branchKeys } from "../definition/graph.js";
-import type { WorkflowNode } from "../definition/schema.js";
-import { verifyArtifact } from "../artifacts/scan.js";
-import type { Interaction, NodeContext } from "../protocol/context.js";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import type { JsonObject } from "../protocol/json.js";
-import { type RunEvent, RunEventType } from "../run/events.js";
-import { stepPaths } from "../run/layout.js";
-import { visitCount } from "../run/query.js";
-import { type ReferencedArtifact, resolveInputs } from "./inputs.js";
-import type { Run, StepWrite } from "./run.js";
+import { branchKeys } from "../definition/graph.ts";
+import type { WorkflowNode } from "../definition/schema.ts";
+import { verifyArtifact } from "../artifacts/scan.ts";
+import type { Interaction, NodeContext } from "../protocol/context.ts";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import type { JsonObject } from "../protocol/json.ts";
+import { type RunEvent, RunEventType } from "../run/events.ts";
+import { stepPaths } from "../run/layout.ts";
+import { visitCount } from "../run/query.ts";
+import { type ReferencedArtifact, resolveInputs } from "./inputs.ts";
+import type { Run, StepWrite } from "./run.ts";
 
 /**
  * 派发规划（start / advance / retry 共用）：把一个节点变成「追加什么事件、写什么 step 目录」。

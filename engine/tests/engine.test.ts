@@ -3,13 +3,13 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { parseNodeReport } from "../src/cli/parse.js";
-import { advanceRun } from "../src/engine/commands/advance.js";
-import { answerRun } from "../src/engine/commands/answer.js";
-import { startRun } from "../src/engine/commands/start.js";
-import type { NodeContext } from "../src/protocol/context.js";
-import { EngineAction, type ExecuteNode } from "../src/protocol/commands.js";
-import { ErrorCode } from "../src/protocol/errors.js";
+import { parseNodeReport } from "../src/cli/parse.ts";
+import { advanceRun } from "../src/engine/commands/advance.ts";
+import { answerRun } from "../src/engine/commands/answer.ts";
+import { startRun } from "../src/engine/commands/start.ts";
+import type { NodeContext } from "../src/protocol/context.ts";
+import { EngineAction, type ExecuteNode } from "../src/protocol/commands.ts";
+import { ErrorCode } from "../src/protocol/errors.ts";
 import {
   BRANCH,
   LINEAR,
@@ -27,7 +27,7 @@ import {
   start,
   writeOutputs,
   writeWorkflow,
-} from "./fixture.js";
+} from "./fixture.ts";
 
 const PLAN_FILES = { "plan.md": "# Plan", "notes/a.md": "note" };
 

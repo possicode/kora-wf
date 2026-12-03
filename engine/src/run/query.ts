@@ -1,5 +1,5 @@
-import type { ArtifactRecord } from "../protocol/context.js";
-import { type RunState, RunStatus, type Step, StepStatus } from "./schema.js";
+import type { ArtifactRecord } from "../protocol/context.ts";
+import { type RunState, RunStatus, type Step, StepStatus } from "./schema.ts";
 
 /**
  * 从时间线派生的全部量。只读、纯函数。

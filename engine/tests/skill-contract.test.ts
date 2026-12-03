@@ -4,9 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import type { Workflow } from "../src/definition/schema.js";
-import { parseWorkflow } from "../src/definition/source.js";
-import { reportStatuses } from "../src/protocol/commands.js";
+import type { Workflow } from "../src/definition/schema.ts";
+import { parseWorkflow } from "../src/definition/source.ts";
+import { reportStatuses } from "../src/protocol/commands.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
-import { ArtifactType } from "../protocol/context.js";
-import { jsonObjectSchema } from "../protocol/json.js";
+import { ArtifactType } from "../protocol/context.ts";
+import { jsonObjectSchema } from "../protocol/json.ts";
 
 /**
  * run.json 的结构：一次 run 的只追加时间线。

@@ -4,10 +4,10 @@ import type {
   RunSummary,
   Step,
   WorkflowDefinition,
-} from "../contract.js";
-import { BoardError } from "../errors.js";
-import { RUN_RES_CODE } from "../response-codes.js";
-import type { RunState } from "./schema.js";
+} from "../contract.ts";
+import { BoardError } from "../errors.ts";
+import { RUN_RES_CODE } from "../response-codes.ts";
+import type { RunState } from "./schema.ts";
 
 /**
  * 从时间线派生的全部量。只读、纯函数，签名里没有路径与 fs。

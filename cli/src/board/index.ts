@@ -3,10 +3,10 @@ import { once } from "node:events";
 import path from "node:path";
 import { styleText } from "node:util";
 import { serve } from "@hono/node-server";
-import { errorMessage } from "./errors.js";
-import { createBoardApp } from "./server/app.js";
-import { EventBus } from "./server/event-bus.js";
-import { createWorkspace } from "./workspace.js";
+import { errorMessage } from "./errors.ts";
+import { createBoardApp } from "./server/app.ts";
+import { EventBus } from "./server/event-bus.ts";
+import { createWorkspace } from "./workspace.ts";
 
 /** 只监听本机回环地址，不对局域网暴露 */
 const HOST = "127.0.0.1";

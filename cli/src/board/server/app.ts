@@ -1,9 +1,9 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import type { Workspace } from "../workspace.js";
-import { createApi } from "./api.js";
-import type { EventBus } from "./event-bus.js";
-import { ApiResult } from "./http.js";
+import type { Workspace } from "../workspace.ts";
+import { createApi } from "./api.ts";
+import type { EventBus } from "./event-bus.ts";
+import { ApiResult } from "./http.ts";
 
 export interface BoardAppOptions {
   workspace: Workspace;

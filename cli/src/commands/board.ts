@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { BOARD_PORT, startBoard } from "../board/index.js";
+import { BOARD_PORT, startBoard } from "../board/index.ts";
 
 interface RegisterBoardCommandContext {
   staticRoot: string;

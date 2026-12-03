@@ -1,7 +1,7 @@
 import YAML from "yaml";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import { type JsonObject, type JsonValue, jsonValueSchema } from "../protocol/json.js";
-import type { ParamSpec, Workflow } from "./schema.js";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import { type JsonObject, type JsonValue, jsonValueSchema } from "../protocol/json.ts";
+import type { ParamSpec, Workflow } from "./schema.ts";
 
 /**
  * 解析工作流参数：传入值优先，其次 default，都没有且 required 则报错；未声明的传入值忽略。

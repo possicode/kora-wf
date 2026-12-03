@@ -1,11 +1,11 @@
 import { createInterface } from "node:readline/promises";
 import type { Command } from "commander";
-import { type InstallResult, installWorkflowAssets } from "../installer.js";
+import { type InstallResult, installWorkflowAssets } from "../installer.ts";
 import {
   type InstallScope,
   parseInstallScope,
   resolveTargetRoot,
-} from "../scope.js";
+} from "../scope.ts";
 
 interface InstallCommandOptions {
   scope?: string;

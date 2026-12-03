@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { installWorkflowAssets } from "../src/installer.js";
+import { installWorkflowAssets } from "../src/installer.ts";
 
 const temporaryRoots: string[] = [];
 

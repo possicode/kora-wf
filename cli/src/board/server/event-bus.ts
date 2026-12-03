@@ -1,4 +1,4 @@
-import type { BoardEvents } from "../contract.js";
+import type { BoardEvents } from "../contract.ts";
 
 /** 事件名 → 监听函数（泛型在 Set 里被擦除，取出时由调用方的 K 保证类型）。 */
 type Listeners = Map<keyof BoardEvents, Set<(payload: never) => void>>;

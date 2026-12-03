@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
 
 /**
  * run 在磁盘上的布局（唯一定义处）：

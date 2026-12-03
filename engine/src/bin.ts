@@ -3,8 +3,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { main } from "./cli/main.js";
-import type { EngineEnv } from "./protocol/commands.js";
+import { main } from "./cli/main.ts";
+import type { EngineEnv } from "./protocol/commands.ts";
 
 /**
  * 宿主适配层：把 agent skill 宿主的约定翻译成 EngineEnv。engine 内部不认识这些约定。

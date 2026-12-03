@@ -3,8 +3,8 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import type { WorkflowDefinition, WorkflowSummary } from "../contract.js";
-import { workflowSchema, workflowSummarySchema } from "./schema.js";
+import type { WorkflowDefinition, WorkflowSummary } from "../contract.ts";
+import { workflowSchema, workflowSummarySchema } from "./schema.ts";
 
 /** 工作流 id，与文件名一致（同 engine）。 */
 const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;

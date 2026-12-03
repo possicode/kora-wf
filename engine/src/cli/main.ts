@@ -1,14 +1,14 @@
 import { Command, CommanderError } from "commander";
-import { advanceRun } from "../engine/commands/advance.js";
-import { answerRun } from "../engine/commands/answer.js";
-import { chooseWorkflow } from "../engine/commands/choose.js";
-import { continueRun } from "../engine/commands/continue.js";
-import { retryRun } from "../engine/commands/retry.js";
-import { startRun } from "../engine/commands/start.js";
-import { type EngineEnv, type EngineResult, reportStatuses } from "../protocol/commands.js";
-import { EngineError, ErrorCode, toErrorResult } from "../protocol/errors.js";
-import { notifyBoard } from "./notify.js";
-import { optionalText, parseAnswer, parseNodeReport, parseParams } from "./parse.js";
+import { advanceRun } from "../engine/commands/advance.ts";
+import { answerRun } from "../engine/commands/answer.ts";
+import { chooseWorkflow } from "../engine/commands/choose.ts";
+import { continueRun } from "../engine/commands/continue.ts";
+import { retryRun } from "../engine/commands/retry.ts";
+import { startRun } from "../engine/commands/start.ts";
+import { type EngineEnv, type EngineResult, reportStatuses } from "../protocol/commands.ts";
+import { EngineError, ErrorCode, toErrorResult } from "../protocol/errors.ts";
+import { notifyBoard } from "./notify.ts";
+import { optionalText, parseAnswer, parseNodeReport, parseParams } from "./parse.ts";
 
 /**
  * CLI 边界：解析命令行 → 调用 engine → 把结果或错误打印成一个 JSON 对象。

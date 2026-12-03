@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import type { BoardEvents } from "../contract.js";
-import type { EventBus } from "./event-bus.js";
+import type { BoardEvents } from "../contract.ts";
+import type { EventBus } from "./event-bus.ts";
 
 /** SSE 心跳间隔：防止空闲连接被中间层断开，也让断开的连接尽快被发现。 */
 const HEARTBEAT_MS = 25_000;

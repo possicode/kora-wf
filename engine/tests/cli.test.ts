@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { main } from "../src/cli/main.js";
-import { parseNodeReport, parseParams } from "../src/cli/parse.js";
+import { main } from "../src/cli/main.ts";
+import { parseNodeReport, parseParams } from "../src/cli/parse.ts";
 import {
   ANSWER_PLACEHOLDER,
   ERROR_PLACEHOLDER,
@@ -9,9 +9,9 @@ import {
   QUESTION_PLACEHOLDER,
   ReportStatus,
   type RequestNext,
-} from "../src/protocol/commands.js";
-import { ErrorCode } from "../src/protocol/errors.js";
-import { BRANCH, LINEAR, createRoot, envFor, writeOutputs } from "./fixture.js";
+} from "../src/protocol/commands.ts";
+import { ErrorCode } from "../src/protocol/errors.ts";
+import { BRANCH, LINEAR, createRoot, envFor, writeOutputs } from "./fixture.ts";
 
 let stdout = "";
 

@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import { z } from "zod";
-import type { RunDetail, RunSummary, WorkflowDefinition } from "../contract.js";
-import { BoardError, errorMessage } from "../errors.js";
-import { GENERAL_RES_CODE, RUN_RES_CODE } from "../response-codes.js";
-import { runFiles, type Workspace } from "../workspace.js";
-import { parseSnapshot } from "../workflow/read.js";
-import { nodeStates, summarize } from "./query.js";
-import { isRunId, RUN_SCHEMA_VERSION, runStateSchema, type RunState } from "./schema.js";
+import type { RunDetail, RunSummary, WorkflowDefinition } from "../contract.ts";
+import { BoardError, errorMessage } from "../errors.ts";
+import { GENERAL_RES_CODE, RUN_RES_CODE } from "../response-codes.ts";
+import { runFiles, type Workspace } from "../workspace.ts";
+import { parseSnapshot } from "../workflow/read.ts";
+import { nodeStates, summarize } from "./query.ts";
+import { isRunId, RUN_SCHEMA_VERSION, runStateSchema, type RunState } from "./schema.ts";
 
 /** 唯一读 `.workflow/runs/` 的地方。 */
 

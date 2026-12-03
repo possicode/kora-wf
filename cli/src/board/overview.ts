@@ -1,7 +1,7 @@
-import type { BoardOverview } from "./contract.js";
-import { listRunSummaries } from "./run/read.js";
-import { listWorkflowSummaries } from "./workflow/read.js";
-import { resolveWorkflowDir, type Workspace } from "./workspace.js";
+import type { BoardOverview } from "./contract.ts";
+import { listRunSummaries } from "./run/read.ts";
+import { listWorkflowSummaries } from "./workflow/read.ts";
+import { resolveWorkflowDir, type Workspace } from "./workspace.ts";
 
 /** 列表页的全部数据：工作区、可选工作流、run 记录一次读出，避免多次请求间状态不一致。 */
 export async function readOverview(workspace: Workspace): Promise<BoardOverview> {

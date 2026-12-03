@@ -1,5 +1,5 @@
-import { findNode } from "../definition/graph.js";
-import { END, type Workflow, type WorkflowNode } from "../definition/schema.js";
+import { findNode } from "../definition/graph.ts";
+import { END, type Workflow, type WorkflowNode } from "../definition/schema.ts";
 
 /**
  * 调度：节点完成后的下一个节点。next → 固定目标；branch → 选中分支的目标；

@@ -1,6 +1,6 @@
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import { ticketOf } from "../run/query.js";
-import type { Step, StepStatus } from "../run/schema.js";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import { ticketOf } from "../run/query.ts";
+import type { Step, StepStatus } from "../run/schema.ts";
 
 /**
  * 写命令对 head 的前置检查：ticket 匹配、状态正确。只读，失败即抛错，不动状态。

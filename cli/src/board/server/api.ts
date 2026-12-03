@@ -1,15 +1,15 @@
 import { Hono } from "hono";
 import path from "node:path";
 import { z } from "zod";
-import { BoardError } from "../errors.js";
-import { GENERAL_RES_CODE } from "../response-codes.js";
-import { readOverview } from "../overview.js";
-import { loadRun } from "../run/read.js";
-import { runIdSchema } from "../run/schema.js";
-import type { Workspace } from "../workspace.js";
-import type { EventBus } from "./event-bus.js";
-import { ApiResult, readBody } from "./http.js";
-import { streamRunEvents } from "./sse.js";
+import { BoardError } from "../errors.ts";
+import { GENERAL_RES_CODE } from "../response-codes.ts";
+import { readOverview } from "../overview.ts";
+import { loadRun } from "../run/read.ts";
+import { runIdSchema } from "../run/schema.ts";
+import type { Workspace } from "../workspace.ts";
+import type { EventBus } from "./event-bus.ts";
+import { ApiResult, readBody } from "./http.ts";
+import { streamRunEvents } from "./sse.ts";
 
 const runRequestSchema = z.object({ run_id: runIdSchema });
 

@@ -2,13 +2,13 @@ import { once } from "node:events";
 import { type IncomingMessage, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { main } from "../src/cli/main.js";
-import { BRANCH, createRoot, envFor } from "./fixture.js";
+import { main } from "../src/cli/main.ts";
+import { BRANCH, createRoot, envFor } from "./fixture.ts";
 
-vi.mock("../src/cli/notify.js", () => ({ notifyBoard: vi.fn(async () => undefined) }));
-const { notifyBoard } = await import("../src/cli/notify.js");
+vi.mock("../src/cli/notify.ts", () => ({ notifyBoard: vi.fn(async () => undefined) }));
+const { notifyBoard } = await import("../src/cli/notify.ts");
 const { notifyBoard: realNotifyBoard } =
-  await vi.importActual<typeof import("../src/cli/notify.js")>("../src/cli/notify.js");
+  await vi.importActual<typeof import("../src/cli/notify.ts")>("../src/cli/notify.ts");
 
 let stdout = "";
 

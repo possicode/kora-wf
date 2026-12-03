@@ -1,15 +1,15 @@
-import { entryNode } from "../../definition/graph.js";
-import { resolveWorkflowParams } from "../../definition/params.js";
-import type { Workflow } from "../../definition/schema.js";
-import { loadWorkflow, writeWorkflowSnapshot } from "../../definition/source.js";
-import type { EngineEnv, RunProgress, StartInput } from "../../protocol/commands.js";
-import { EngineError, ErrorCode } from "../../protocol/errors.js";
-import { newRunId, runPaths } from "../../run/layout.js";
-import { initialState } from "../../run/apply.js";
-import { formatTimestamp } from "../../run/schema.js";
-import { planDispatch } from "../dispatch.js";
-import { respond } from "../respond.js";
-import { type Run, persist } from "../run.js";
+import { entryNode } from "../../definition/graph.ts";
+import { resolveWorkflowParams } from "../../definition/params.ts";
+import type { Workflow } from "../../definition/schema.ts";
+import { loadWorkflow, writeWorkflowSnapshot } from "../../definition/source.ts";
+import type { EngineEnv, RunProgress, StartInput } from "../../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../../protocol/errors.ts";
+import { newRunId, runPaths } from "../../run/layout.ts";
+import { initialState } from "../../run/apply.ts";
+import { formatTimestamp } from "../../run/schema.ts";
+import { planDispatch } from "../dispatch.ts";
+import { respond } from "../respond.ts";
+import { type Run, persist } from "../run.ts";
 
 /** 新开一个 run：加载工作流、解析参数、写快照，然后派发入口节点。 */
 export async function startRun(env: EngineEnv, input: StartInput): Promise<RunProgress> {

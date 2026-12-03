@@ -1,6 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import path from "node:path";
-import type { ArtifactKind } from "./kinds.js";
+import type { ArtifactKind } from "./kinds.ts";
 
 /** directory：必须是目录，且（递归）至少包含一个非空文件。 */
 export const directoryKind: ArtifactKind = {

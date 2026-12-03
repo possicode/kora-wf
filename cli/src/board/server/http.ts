@@ -1,8 +1,8 @@
 import type { Context } from "hono";
 import { z } from "zod";
-import type { ApiResponse } from "../contract.js";
-import { BoardError, errorMessage } from "../errors.js";
-import { GENERAL_RES_CODE } from "../response-codes.js";
+import type { ApiResponse } from "../contract.ts";
+import { BoardError, errorMessage } from "../errors.ts";
+import { GENERAL_RES_CODE } from "../response-codes.ts";
 
 /**
  * HTTP 边界：请求体校验与统一响应包装。路由只调用这里，不直接拼响应体。

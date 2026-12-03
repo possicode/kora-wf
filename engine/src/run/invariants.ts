@@ -1,6 +1,6 @@
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import { activeSteps } from "./query.js";
-import { type RunState, StepStatus } from "./schema.js";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import { activeSteps } from "./query.ts";
+import { type RunState, StepStatus } from "./schema.ts";
 
 /**
  * 时间线自身的不变量，加载时检查；违反说明 run.json 被改坏了。

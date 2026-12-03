@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { parseInstallScope, resolveTargetRoot } from "../src/scope.js";
+import { parseInstallScope, resolveTargetRoot } from "../src/scope.ts";
 
 describe("install scope", () => {
   it("接受 project 和 user 安装级别", () => {

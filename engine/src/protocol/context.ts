@@ -1,4 +1,4 @@
-import type { JsonObject } from "./json.js";
+import type { JsonObject } from "./json.ts";
 
 /**
  * Engine 与节点技能之间的契约：context.yaml 的结构，以及其中出现的产物与问答类型。

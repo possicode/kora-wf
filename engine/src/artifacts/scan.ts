@@ -1,7 +1,7 @@
 import { lstat } from "node:fs/promises";
 import path from "node:path";
-import type { ArtifactRecord, OutputSpec } from "../protocol/context.js";
-import { artifactKinds } from "./kinds.js";
+import type { ArtifactRecord, OutputSpec } from "../protocol/context.ts";
+import { artifactKinds } from "./kinds.ts";
 
 /**
  * 产物检查的两个入口：节点完成时扫描声明的产物；派发时复核被引用的已记录产物。

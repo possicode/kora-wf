@@ -3,18 +3,18 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { createBoardApp } from "../src/board/server/app.js";
+import { createBoardApp } from "../src/board/server/app.ts";
 import type {
   ApiResponse,
   BoardOverview,
   RunChangedEvent,
   RunDetail,
-} from "../src/board/contract.js";
-import { EventBus } from "../src/board/server/event-bus.js";
-import { GENERAL_RES_CODE, RUN_RES_CODE } from "../src/board/response-codes.js";
+} from "../src/board/contract.ts";
+import { EventBus } from "../src/board/server/event-bus.ts";
+import { GENERAL_RES_CODE, RUN_RES_CODE } from "../src/board/response-codes.ts";
 
 const RUN_CODE = RUN_RES_CODE.FIND_RUN_DETAIL;
-import { createWorkspace, resolveWorkflowDir } from "../src/board/workspace.js";
+import { createWorkspace, resolveWorkflowDir } from "../src/board/workspace.ts";
 
 const temporaryRoots: string[] = [];
 

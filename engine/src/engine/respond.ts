@@ -1,4 +1,4 @@
-import { branchKeys } from "../definition/graph.js";
+import { branchKeys } from "../definition/graph.ts";
 import {
   ANSWER_PLACEHOLDER,
   ERROR_PLACEHOLDER,
@@ -9,11 +9,11 @@ import {
   ReportStatus,
   type RequestNext,
   type RunProgress,
-} from "../protocol/commands.js";
-import { stepPaths } from "../run/layout.js";
-import { headStep, latestOutputs, pendingQuestion, ticketOf } from "../run/query.js";
-import { type Step, StepStatus } from "../run/schema.js";
-import { type Run, nodeOfStep } from "./run.js";
+} from "../protocol/commands.ts";
+import { stepPaths } from "../run/layout.ts";
+import { headStep, latestOutputs, pendingQuestion, ticketOf } from "../run/query.ts";
+import { type Step, StepStatus } from "../run/schema.ts";
+import { type Run, nodeOfStep } from "./run.ts";
 
 /** 把 run 当前状态翻译成对外返回值；只看 head，不做任何迁移。 */
 export function respond(run: Run): RunProgress {

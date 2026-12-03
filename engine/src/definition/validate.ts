@@ -1,13 +1,13 @@
-import { EngineError, ErrorCode } from "../protocol/errors.js";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
 import {
   dominators,
   findNode,
   nodesReachingEnd,
   reachableFromEntry,
   successorTargets,
-} from "./graph.js";
-import { END, type Workflow, type WorkflowNode } from "./schema.js";
-import { type TemplateReference, templateOccurrences } from "./templates.js";
+} from "./graph.ts";
+import { END, type Workflow, type WorkflowNode } from "./schema.ts";
+import { type TemplateReference, templateOccurrences } from "./templates.ts";
 
 /**
  * 加载期校验（schema 之后）：

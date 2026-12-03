@@ -1,4 +1,4 @@
-import type { ResCodeItem } from "./response-codes.js";
+import type { ResCodeItem } from "./response-codes.ts";
 
 /**
  * 业务异常：携带响应码，server 层原样写入响应体。

@@ -1,5 +1,5 @@
-import type { ArtifactRecord } from "./context.js";
-import type { JsonObject, JsonValue } from "./json.js";
+import type { ArtifactRecord } from "./context.ts";
+import type { JsonObject, JsonValue } from "./json.ts";
 
 /**
  * Agent ↔ Engine 命令协议：每个命令收什么、回什么。

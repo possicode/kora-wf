@@ -1,6 +1,6 @@
-import type { ContinueInput, EngineEnv, RunProgress } from "../../protocol/commands.js";
-import { respond } from "../respond.js";
-import { loadRun } from "../run.js";
+import type { ContinueInput, EngineEnv, RunProgress } from "../../protocol/commands.ts";
+import { respond } from "../respond.ts";
+import { loadRun } from "../run.ts";
 
 /**
  * 接着一个已有 run：只读，原样返回当前状态。
