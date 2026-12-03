@@ -13,7 +13,8 @@ import { readOverview } from "../overview.ts";
 import { loadRun } from "../run/read.ts";
 import type { Workspace } from "../workspace.ts";
 import type { EventBus } from "../events/event-bus.ts";
-import { ApiResult, readBody } from "./http.ts";
+import { readBody } from "./body.ts";
+import { ApiResult } from "./response.ts";
 import { streamRunEvents } from "./sse.ts";
 
 /** 请求体里的 run_id；与 engine 的 run 目录规则同一处定义。 */

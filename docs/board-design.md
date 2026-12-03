@@ -194,7 +194,7 @@ board 端表单规则：
 | 110104 | `RUN_RES_CODE.FIND_RUN_DETAIL.SNAPSHOT_INVALID` | 工作流快照 workflow.json 已损坏 |
 
 业务代码抛 `new BoardError(<响应码>, 细节?)`，`msg` 为响应码的文案，有细节时追加在 `: ` 之后；
-`server/http.ts` 原样写入响应体。前端自身的失败（连不上服务、响应体不合法等）用负数码，不与上表冲突。
+`api/response.ts` 原样写入响应体。前端自身的失败（连不上服务、响应体不合法等）用负数码，不与上表冲突。
 SSE 不包装：事件名即类型，`data` 直接是事件数据。
 
 | 接口 | 说明 |
@@ -327,7 +327,8 @@ board/                         board 功能，整体不发布
     src/api/                   唯一依赖 hono 的目录
       app.ts                   createBoardApp：挂载 /api、静态托管、onError
       routes.ts                /api 路由表：4 个接口 + 未知接口 404
-      http.ts                  readBody（zod 校验）、ApiResult.success / failure（统一响应包装）
+      body.ts                  readBody：读取并校验 JSON 请求体
+      response.ts              ApiResult.success / failure：统一响应包装
       sse.ts                   GET /api/events：EventBus → SSE，25s 心跳
     src/index.ts               startBoard：固定端口 4173；前端未构建时告警
     test/board.test.ts         接口、派生规则与通知过滤

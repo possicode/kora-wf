@@ -83,7 +83,7 @@ board/                             # board 功能，整体不发布
       index.ts                     # startBoard
       run/{query,read}.ts
       events/event-bus.ts
-      api/{app,http,routes,sse}.ts
+      api/{app,body,response,routes,sse}.ts
     test/
       board.test.ts
       board-layers.test.ts
