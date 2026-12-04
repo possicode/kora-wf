@@ -7,24 +7,22 @@ interface CopyButtonProps {
 	text: string;
 	/** 传入则按次按钮形态展示「图标 + 文字」，缺省为纯图标按钮 */
 	label?: string;
+	/** 纯图标形态下的悬停提示，缺省为「复制」 */
+	title?: string;
 	disabled?: boolean;
 	className?: string;
 }
 
-/** 复制按钮；剪贴板不可用（非安全上下文等）时回退到 execCommand。 */
-export function CopyButton({ text, label, disabled = false, className }: CopyButtonProps): ReactElement {
+/** 复制按钮；剪贴板不可用（非安全上下文等）时不响应。 */
+export function CopyButton({ text, label, title, disabled = false, className }: CopyButtonProps): ReactElement {
 	const [copied, setCopied] = useState(false);
 
 	const copy = async () => {
+		if (!navigator.clipboard) return;
 		try {
 			await navigator.clipboard.writeText(text);
 		} catch {
-			const area = document.createElement("textarea");
-			area.value = text;
-			document.body.append(area);
-			area.select();
-			document.execCommand("copy");
-			area.remove();
+			return;
 		}
 		setCopied(true);
 		window.setTimeout(() => setCopied(false), 1500);
@@ -49,7 +47,7 @@ export function CopyButton({ text, label, disabled = false, className }: CopyBut
 
 	return (
 		<IconButton
-			label={copied ? "已复制" : "复制"}
+			label={copied ? "已复制" : title ?? "复制"}
 			active={copied}
 			disabled={disabled}
 			onClick={() => void copy()}
