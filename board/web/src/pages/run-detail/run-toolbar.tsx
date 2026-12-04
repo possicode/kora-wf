@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { RunDetail } from "@possicode/kora-wf-board-contract";
 import { Badge, Button, CopyButton } from "@src/components";
 import { RUN_STATUS } from "@src/configs";
-import { BackIcon } from "@src/icons";
+import { KoraBackIcon } from "@src/icons";
 
 interface Props {
 	runId: string;
@@ -21,7 +21,7 @@ export function RunToolbar({ runId, detail, loading, onContinue }: Props): React
 				to="/"
 				className="inline-flex items-center gap-1 rounded-md text-sm text-c08 transition-colors duration-200 hover:text-c07"
 			>
-				<BackIcon className="size-4" />
+				<KoraBackIcon className="size-4" />
 				运行记录
 			</Link>
 			{detail ? (

@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { Callout, CommandBlock, Modal } from "@src/components";
-import { WarningIcon } from "@src/icons";
+import { KoraWarningIcon } from "@src/icons";
 import { continueCommand, retryCommand } from "@src/utils";
 
 export type CommandRequest =
@@ -30,7 +30,7 @@ export function CommandDialog({ request, workspaceRoot, onClose }: Props): React
 		<Modal title={TITLES[request.kind]} onClose={onClose}>
 			<div className="space-y-4">
 				<Callout tone="warning" className="flex items-start gap-1.5 p-2.5 text-[13px]">
-					<WarningIcon className="mt-px size-4 shrink-0" />
+					<KoraWarningIcon className="mt-px size-4 shrink-0" />
 					{hint}
 				</Callout>
 				<CommandBlock command={command} workspaceRoot={workspaceRoot} />

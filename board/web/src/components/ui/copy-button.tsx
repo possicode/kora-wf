@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { CheckIcon, CopyIcon } from "@src/icons";
+import { KoraCheckIcon, KoraCopyIcon } from "@src/icons";
 import { Button } from "./button";
 import { IconButton } from "./icon-button";
 
@@ -36,7 +36,7 @@ export function CopyButton({ text, label, title, disabled = false, className }: 
 				disabled={disabled}
 				onClick={() => void copy()}
 				prefix={
-					copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />
+					copied ? <KoraCheckIcon className="size-3.5" /> : <KoraCopyIcon className="size-3.5" />
 				}
 				className={className}
 			>
@@ -53,7 +53,7 @@ export function CopyButton({ text, label, title, disabled = false, className }: 
 			onClick={() => void copy()}
 			className={className}
 		>
-			{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+			{copied ? <KoraCheckIcon className="size-3.5" /> : <KoraCopyIcon className="size-3.5" />}
 		</IconButton>
 	);
 }

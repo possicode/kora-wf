@@ -1,5 +1,6 @@
 import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
+import { pluginSvgr } from "@rsbuild/plugin-svgr";
 import { pluginTailwindcss } from "@rsbuild/plugin-tailwindcss";
 import { BOARD_HOST, BOARD_PORT } from "@possicode/kora-wf-board-contract";
 
@@ -7,7 +8,7 @@ import { BOARD_HOST, BOARD_PORT } from "@possicode/kora-wf-board-contract";
 const BOARD_ORIGIN = `http://${BOARD_HOST}:${BOARD_PORT}`;
 
 export default defineConfig({
-  plugins: [pluginReact(), pluginTailwindcss()],
+  plugins: [pluginReact(), pluginSvgr({ svgrOptions: { exportType: "named" } }), pluginTailwindcss()],
   source: {
     entry: { index: "./src/index.tsx" },
   },

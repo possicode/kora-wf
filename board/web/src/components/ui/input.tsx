@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactElement, ReactNode, SelectHTMLAttributes } from "react";
+import type { InputHTMLAttributes, ReactElement, ReactNode } from "react";
 import { cx } from "@src/utils/cx";
 
 /** 输入控件公共样式：聚焦时边框转主色并叠主色柔光，双主题通用。 */
@@ -15,18 +15,6 @@ interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export function TextInput({ mono = false, className, ...rest }: TextInputProps): ReactElement {
 	return <input type="text" className={cx(controlCls, "h-9", mono && "font-mono", className)} {...rest} />;
-}
-
-interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-	mono?: boolean;
-}
-
-export function Select({ mono = false, className, children, ...rest }: SelectProps): ReactElement {
-	return (
-		<select className={cx(controlCls, "h-9", mono && "font-mono", className)} {...rest}>
-			{children}
-		</select>
-	);
 }
 
 interface FieldProps {

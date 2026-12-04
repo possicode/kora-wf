@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { WarningIcon } from "@src/icons";
+import { KoraWarningIcon } from "@src/icons";
 
 /** 全局错误提示：请求层统一调用，避免异常冒泡到页面。 */
 
@@ -25,7 +25,7 @@ export function toastError(message: string): void {
 
 	root.render(
 		<div className="pointer-events-auto flex max-w-full items-center gap-2 rounded-lg border border-c11/40 bg-c13 px-4 py-2.5 text-sm text-c07 shadow-popover">
-			<WarningIcon className="size-4 shrink-0 text-c11" />
+			<KoraWarningIcon className="size-4 shrink-0 text-c11" />
 			<span className="min-w-0 break-words">{message}</span>
 		</div>,
 	);

@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { Link } from "react-router";
 import { Badge, Button, EmptyState } from "@src/components";
 import { RUN_STATUS } from "@src/configs";
-import { ChevronRightIcon, PlusIcon } from "@src/icons";
+import { KoraArrowIcon, KoraPlusIcon } from "@src/icons";
 import { formatTime } from "@src/utils";
 import { NewRunDialog } from "./new-run-dialog";
 import { useRunList } from "./use-run-list";
@@ -36,7 +36,7 @@ export function RunListPage(): ReactElement {
 						disabled={!canCreate}
 						onClick={() => setCreating(true)}
 						title={canCreate ? undefined : "当前没有可用的工作流"}
-						prefix={<PlusIcon className="size-3.5" />}
+						prefix={<KoraPlusIcon className="size-3.5" />}
 						className="shrink-0"
 					>
 						新建
@@ -82,7 +82,7 @@ export function RunListPage(): ReactElement {
 											</span>
 											<span className="block text-xs text-c08">{formatTime(run.created_at)}</span>
 										</span>
-										<ChevronRightIcon className="size-4 shrink-0 text-c08" />
+										<KoraArrowIcon className="size-4 shrink-0 text-c08" />
 									</Link>
 								</li>
 							))}

@@ -31,13 +31,12 @@ export function NewRunDialog({ workflows, workspaceRoot, onClose }: Props): Reac
 		<Modal title="新建运行" onClose={onClose}>
 			<div className="space-y-4">
 				<Field label="选择工作流" description={workflow.description}>
-					<Select mono value={workflow.id} onChange={(event) => selectWorkflow(event.target.value)}>
-						{workflows.map((item) => (
-							<option key={item.id} value={item.id}>
-								{item.id}
-							</option>
-						))}
-					</Select>
+					<Select
+						mono
+						value={workflow.id}
+						onChange={selectWorkflow}
+						options={workflows.map((item) => ({ value: item.id, label: item.id }))}
+					/>
 				</Field>
 
 				{hasParams && (

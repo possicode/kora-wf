@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import type { NodeState, RunDetail, WorkflowNode } from "@possicode/kora-wf-board-contract";
 import { ArtifactPath, Badge, Button, Callout, IconButton } from "@src/components";
 import { NODE_STATUS } from "@src/configs";
-import { CloseIcon, WarningIcon } from "@src/icons";
+import { KoraCloseIcon, KoraWarningIcon } from "@src/icons";
 import { StepHistory } from "./step-history";
 
 interface Props {
@@ -35,7 +35,7 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 					</div>
 				</div>
 				<IconButton label="关闭" onClick={onClose}>
-					<CloseIcon className="size-4" />
+					<KoraCloseIcon className="size-4" />
 				</IconButton>
 			</header>
 
@@ -43,7 +43,7 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 				{state?.status === "waiting" && (
 					<Callout tone="warning" className="space-y-1 p-3">
 						<div className="flex items-center gap-1.5 font-medium">
-							<WarningIcon className="size-4 shrink-0" />
+							<KoraWarningIcon className="size-4 shrink-0" />
 							等待回答
 						</div>
 						<p className="whitespace-pre-wrap">{state.question}</p>
