@@ -432,8 +432,9 @@ describe("board static", () => {
   it("前端路由回退到 index.html，静态资源缺失 404，未知接口仍是 NOT_FOUND", async () => {
     const { root, home } = await createFixture();
     const web = path.join(root, "web");
-    await mkdir(web, { recursive: true });
+    await mkdir(path.join(web, "static"), { recursive: true });
     await writeFile(path.join(web, "index.html"), "<!doctype html><title>board</title>", "utf8");
+    await writeFile(path.join(web, "static", "index.abc123.js"), "console.log(1)", "utf8");
     const app = createBoardApp({
       workspace: createWorkspace(root, home),
       bus: new EventBus(),
@@ -445,6 +446,15 @@ describe("board static", () => {
     });
     expect(page.status).toBe(200);
     expect(await page.text()).toMatch(/<title>board<\/title>/);
+    // 入口不能长缓存，否则发布后浏览器仍命中旧 index.html
+    expect(page.headers.get("cache-control")).toBe("no-cache");
+    const rootPage = await app.request("/", { headers: { accept: "text/html" } });
+    expect(rootPage.headers.get("cache-control")).toBe("no-cache");
+
+    // 带内容哈希的产物长期强缓存
+    const asset = await app.request("/static/index.abc123.js", { headers: { accept: "*/*" } });
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
 
     // 静态资源缺失不回退，避免把 404 掩盖成 HTML（这是文件服务，不走接口包装）
     expect((await app.request("/missing.js", { headers: { accept: "*/*" } })).status).toBe(404);
