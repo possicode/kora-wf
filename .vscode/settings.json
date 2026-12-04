@@ -24,7 +24,8 @@
     "**/*.tgz",
     "**/dist",
     ".vscode",
-    ".agents/skills/kora-wf/scripts/run.mjs"
+    ".agents/skills/kora-wf/scripts/run.mjs",
+    "pnpm-lock.yaml"
   ],
   "cSpell.words": [
     "codegraph",
