@@ -38,6 +38,8 @@ const PACKAGES = {
   "board/web": {
     dir: "board/web/src",
     allowed: [
+      // 包内路径别名（tsconfig paths），与相对 import 等价
+      "@src/",
       "@possicode/kora-wf-board-contract",
       "react",
       "react-dom",
