@@ -12,7 +12,7 @@
   "license": "MIT",
   "files": [
     "dist",
-    "assets",
+    "skills",
     "web",
     "README.md",
     "LICENSE"
@@ -27,24 +27,29 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node esbuild.config.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "assets:build-engine": "npm --prefix ../engine run build",
-    "assets:prepare": "node scripts/prepare-assets.mjs",
-    "assets:clean": "node scripts/clean-assets.mjs",
-    "prepack": "npm run build && npm run assets:build-engine && npm run assets:prepare",
-    "postpack": "npm run assets:clean",
-    "test": "node --import tsx --test test/*.test.ts",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "build:web": "pnpm --filter @possicode/kora-wf-board-web run build",
+    "assemble:web": "node scripts/assemble-web.mjs",
+    "build:engine": "pnpm --filter @possicode/kora-wf-engine run build",
+    "build:skills": "node scripts/prepare-skills.mjs",
+    "release:build": "pnpm run build:web && pnpm run assemble:web && pnpm run build && pnpm run build:engine && pnpm run build:skills",
+    "prepack": "pnpm run release:build",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm -w run typecheck && pnpm -w run test"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.11",
-    "commander": "^15.1.0",
-    "hono": "^4.13.23"
+    "@hono/node-server": "catalog:",
+    "commander": "catalog:",
+    "hono": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "@possicode/kora-wf-board-server": "workspace:*",
+    "@types/node": "catalog:",
+    "esbuild": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

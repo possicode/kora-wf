@@ -1,0 +1,744 @@
+# Kora WF 仓库设计
+
+> **唯一权威文档。** 2026-12-03 由 `engine-v3-design.md`、`board-design.md`、`board-refactor.md`、
+> `board-packages.md` 合并并按当前代码校正，四份原文已删除（可在 git 历史中查看）。
+>
+> 规则：任何实现变动只更新本文；不再新增同主题的第二份设计文档，也不把历史方案留在 `docs/` 里
+> 与新代码并存。
+
+## 1. 系统全景
+
+Kora WF 是「**agent 执行节点 + engine 调度 + board 观察**」的工作流系统。
+
+```text
+用户在 agent 会话里发 /kora-wf 指令
+        │
+        ▼
+kora-wf 技能 ──调用──> run.mjs（engine CLI）──读写──> <cwd>/.workflow/runs/<run_id>/
+        │                                                   ▲
+        │ 读取 context.yaml，执行节点技能                      │ 每次请求直接读
+        ▼                                                   │
+   output/ 产物 ────────────────────────────────────> board server :4173 ──SSE──> board web
+                                                            ▲
+                                             engine 写命令成功后 POST /api/notify
+```
+
+三条硬边界：
+
+| 角色 | 做什么 | 不做什么 |
+| --- | --- | --- |
+| engine | 校验工作流、调度节点、校验产物、维护时间线 | 不执行节点、不理解业务、不认识 agent 宿主与 board |
+| 节点技能 | 执行单个节点，把产物写进 `output_directory` | 不推进 run、不调度其他节点 |
+| board | 读磁盘、画图、展示状态、复制指令 | 不写文件、不执行 engine 命令、不保存状态 |
+
+所有状态都在 `<工作目录>/.workflow/runs/<run_id>/`，没有数据库、缓存或后台刷新。
+
+## 2. 仓库结构与包边界
+
+### 2.1 目录
+
+```text
+engine/                    @possicode/kora-wf-engine（私有，不发布）
+  src/
+    bin.ts                 宿主适配：组装 EngineEnv，调用 CLI
+    index.ts               对外只读入口（board 唯一依赖点）
+    protocol/              命令输入输出、context、错误码、JSON 类型
+    definition/            YAML schema、模板、图、校验、参数、来源与快照
+    run/                   run.json schema、事件、apply、派生、不变量、布局、存储
+    artifacts/             产物类型注册表与扫描
+    engine/                调度、输入解析、派发、返回生成、守卫、命令
+    cli/                   命令注册、argv 解析、notify
+  tests/                   vitest
+
+cli/                       @possicode/kora-wf（唯一发布物）
+  src/
+    cli.ts                 注册 install / board
+    commands/              install.ts、board.ts
+    installer.ts           增量安装
+    scope.ts               project / user 安装级别
+  scripts/
+    prepare-skills.mjs     .agents/skills → cli/skills
+    assemble-web.mjs       board/web/dist → cli/web
+  esbuild.config.mjs       打包 dist/cli.js
+  skills/                 构建产物（gitignore）
+  web/                    前端组装产物（gitignore）
+  dist/                   打包产物（gitignore）
+
+board/                     board 功能，整体不发布
+  contract/                零依赖协议内核
+  server/                  Hono 服务端
+  web/                     React 前端
+
+.agents/skills/            仓库自用的一套已安装技能
+  kora-wf/                 驱动技能 + workflows/*.yaml + scripts/run.mjs（构建产物）
+  webapp-*/                四个节点技能
+templates/SKILL.md         新建节点技能的模板
+scripts/check-package-graph.mjs  包图门禁
+pnpm-workspace.yaml        engine / cli / board/* 与共享依赖 catalog
+```
+
+### 2.2 包
+
+| 包 | 角色 | 是否发布 | 依赖 |
+| --- | --- | --- | --- |
+| `@possicode/kora-wf-engine` | 工作流引擎 | 否 | contract、commander、yaml、zod |
+| `@possicode/kora-wf-board-contract` | 协议内核：DTO、响应码、线上常量 | 否 | 无 |
+| `@possicode/kora-wf-board-server` | board 服务端 | 否 | contract、engine、hono、@hono/node-server、zod |
+| `@possicode/kora-wf-board-web` | board 前端 | 否 | contract、React 19、react-router 7、@xyflow/react、dagre |
+| `@possicode/kora-wf` | CLI、安装器、组装根 | **是** | hono、@hono/node-server、commander、yaml、zod（内部包全部 bundle） |
+
+包级依赖方向：
+
+```text
+contract  ←  engine
+contract  ←  server  ←  cli（devDependency，打包时内联）
+contract  ←  web
+engine    ←  server
+```
+
+- `contract` 不 import 任何外部包，不出现 `node:*`、`document`、`window`。
+- 内部包一律通过包名引用，禁止深路径；任何包不得 import 发布物 `cli`。
+- `web` 产物只写 `board/web/dist`，由 `cli` 打包时复制到 `cli/web`；只有发布物写发布目录。
+
+门禁由 `scripts/check-package-graph.mjs` 执行，根 `pnpm test` 最后一步运行。
+
+### 2.3 模块解析
+
+- 内部包 `exports` 直接指向 TypeScript 源码，不单独产出 `d.ts`：
+  `{ "types": "./src/index.ts", "default": "./src/index.ts" }`。
+- 各消费包在 `tsconfig.json` 的 `paths` 里映射到源码；`allowImportingTsExtensions: true`。
+- 所有源码相对 import 带扩展名（`.ts` / `.tsx`）。
+- 构建时由 esbuild 或 rsbuild 直接编译，未声明的依赖在 pnpm 严格 `node_modules` 下会直接失败。
+
+## 3. 入口与指令协议
+
+### 3.1 CLI
+
+发布物 `kora-wf` 只有两个命令：
+
+```bash
+kora-wf install [--scope project|user] [--dry-run] [--json]
+kora-wf board
+```
+
+- `install`：把 `cli/skills` 增量安装到目标根目录的 `.agents/skills/`。
+- `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
+
+engine 命令不对用户暴露，由 kora-wf 技能内部调用：
+
+```bash
+node "<skill-dir>/scripts/run.mjs" choose
+node "<skill-dir>/scripts/run.mjs" start    <workflow> [--param key=value]...
+node "<skill-dir>/scripts/run.mjs" continue <run-id>
+node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status completed|waiting|failed \
+                                            [--branch <key>] [--question <text>] [--error <text>]
+node "<skill-dir>/scripts/run.mjs" answer   <run-id> --ticket <t> --text <answer>
+node "<skill-dir>/scripts/run.mjs" retry    <run-id> --node <node-id>
+```
+
+`run.mjs` 是 `engine/src/bin.ts` 的 esbuild 产物，位于
+`.agents/skills/kora-wf/scripts/run.mjs`，不提交仓库。处理 `/kora-wf` 前若它不存在或 `engine/src/`
+有改动尚未重新构建，先执行：
+
+```bash
+pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run build
+```
+
+### 3.2 用户指令语法（AGENTS.md）
+
+用户只使用四种语法，按指令行匹配，不解读意图：
+
+```text
+/kora-wf
+```
+
+```text
+/kora-wf
+workflow: <workflow-name>
+param: <key>=<value>
+```
+
+```text
+/kora-wf
+run_id: <run-id>
+```
+
+```text
+/kora-wf
+run_id: <run-id>
+retry: <node-id>
+```
+
+- `workflow:` 只指定工作流；参数只能由可重复、可省略的 `param:` 行显式给出，不从需求内容推断。
+- `param:` 值取第一个 `=` 之后的整行，原样传给 `--param`；由 engine 做类型解析与校验。
+- engine 内部控制参数与命令保持内部实现，不让用户单独执行。
+
+### 3.3 驱动技能（kora-wf/SKILL.md）
+
+- 收到 `execute_node` 必须本轮执行并提交结果；只有 `request_input`、`run_succeeded`、
+  `run_failed` 或命令错误才能结束本轮。
+- `advance` / `answer` 不自己拼，只使用最近一次返回的 `next`，替换 `"<问题>"`、`"<原因>"`、
+  `"<用户原话>"` 占位符并保证引号转义。
+- `choose_workflow` 用用户选择结果 `start`，不传参数。
+- `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
+- 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
+- 节点由当前 agent 执行，禁止派生子 agent、跳过或合并节点。
+
+### 3.4 节点技能契约
+
+节点技能从 `templates/SKILL.md` 创建，目录名、frontmatter `name` 与 workflow YAML 的 `skill`
+必须一致；节点 `id` 是工作流内实例名，可与 `skill` 不同。
+
+- 技能只按**产物名**描述产物，不写路径和类型；路径与类型只在 workflow YAML 声明，经
+  `context.yaml` 下发。
+- `## 输入与输出` 只包含 `### 输入` 和 `### 输出`，名称与 YAML 的 `inputs` / `outputs` 键完全一致。
+- 可选输入（`${...?}`）可能为 `null`，必须说明何时为 `null` 以及如何处理。
+- 可选产物必须说明何时不产出。
+- `## 节点结果判定` 只声明领域条件（`waiting` / `completed` / `failed`），不重复 JSON schema。
+- `context.yaml`、`output_directory`、ticket、通用 `status` 协议只能由 kora-wf 技能声明。
+
+## 4. Engine v3
+
+### 4.1 核心概念
+
+| 概念 | 定义 |
+| --- | --- |
+| Workflow | 一份 YAML 定义的有向图：节点、出边、输入模板、产物声明 |
+| Run | 一次执行实例：工作流快照、参数、只追加时间线 |
+| Step | 节点的一次执行；循环与重试会产生多个 step，每个 step 独立目录 |
+| 时间线 | `run.json` 的 `steps` 数组，只追加 |
+| 有效时间线 | 去掉 `superseded_by` 已作废的 step 后剩下的部分 |
+| head | 有效时间线最后一个 step；run 当前状态完全由它决定 |
+| ticket | `"<head.seq>.<已回答的 interaction 数>"`，用于拒绝过期上报 |
+
+### 4.2 Workflow YAML
+
+根字段：
+
+| 字段 | 必填 | 约束 |
+| --- | --- | --- |
+| `id` | 是 | `^[a-z][a-z0-9-]*$`，与文件名一致 |
+| `description` | 否 | 用于 `choose` 展示 |
+| `params` | 否 | `default` / `required` / `description`；`default` 与 `required: true` 互斥 |
+| `nodes` | 是 | 至少一个；**第一个节点是入口** |
+
+节点字段：
+
+| 字段 | 必填 | 约束 |
+| --- | --- | --- |
+| `id` | 是 | `^[a-z][a-z0-9_-]*$`，工作流内唯一 |
+| `name` | 否 | 展示名 |
+| `skill` | 是 | 执行者名称，对 engine 不透明 |
+| `next` | 否 | 单一后继节点 id |
+| `branch` | 否 | 分支键 → 节点 id 或 `$end`，至少两项；与 `next` 互斥 |
+| `max_visits` | 否 | 正整数；只限制自动调度，`retry` 不受限 |
+| `inputs` | 否 | 任意 JSON，字符串可含模板引用 |
+| `outputs` | 否 | 产物名 → `{ path, type = file, required = true }`；路径必须是节点输出目录内的相对路径，同节点产物路径不能重叠 |
+
+控制流：
+
+- 入口固定为 `nodes[0]`；`next` 与 `branch` 都不写即终点。
+- 分支目标为 `$end` 或无出边时 run 成功结束；`$end` 只允许出现在 `branch` 中。
+- 任何回边都合法；是否继续循环由节点选择的业务分支决定。
+- 自动调度到某节点时，若有效时间线上该节点的 step 数（含失败）已达 `max_visits`，
+  产生一个 failed step 并 `run_failed`；每次 `retry` 只多放行一次。
+- 多前驱汇合无需声明，单游标下到达即执行。
+
+输入引用：
+
+| 写法 | 含义 | 加载期要求 |
+| --- | --- | --- |
+| `${params.<name>[.<path>...]}` | 必需参数 | 参数已声明且 `required: true` 或有 `default` |
+| `${params.<name>[.<path>...]?}` | 可选参数 | 参数已声明；必须是整串引用 |
+| `${nodes.<id>.outputs.<name>}` | 必需产物 | 节点/产物已声明、产物 `required`、不是自身、被引用节点支配消费节点 |
+| `${nodes.<id>.outputs.<name>?}` | 可选产物 | 节点/产物已声明，可以是自身；必须是整串引用 |
+
+- 可选引用只能整串出现，因为它可能为 `null`。
+- 引用 `required: false` 的产物必须用 `?`。
+- 支配在有环图上同样成立：从入口到消费节点的每条路径都经过被引用节点，所以必需引用永远可解析。
+- 派发时从有效时间线上被引用节点最近一次 completed step 取产物路径。
+
+加载期校验顺序，任一失败即 `workflow_invalid`：
+
+1. YAML 结构（`strictObject`，未知字段报错）、标识符、产物路径、同节点路径不重叠。
+2. 节点 id 唯一；`next` / `branch` 目标存在或为 `$end`。
+3. 所有节点从入口可达。
+4. 所有节点都能到达终点（无出边节点或 `branch` 含 `$end`）。
+5. 模板引用满足上表。
+6. 宿主注入 `skillExists` 时，每个 `skill` 都存在（只在 `start` 检查）。
+
+工作流来源与快照：
+
+- 只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
+  `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。
+- `choose` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
+- `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照。
+  修改 YAML 只影响新 run。
+
+当前内置工作流 `webapp`：`requirements → solution → build → verify`，`verify` 通过
+`rework` 回到 `build`、通过 `passed` 结束，`build` 声明 `max_visits: 5`。
+
+### 4.3 run.json 与派生
+
+`run.json` 只追加，结构版本为 3：
+
+```json
+{
+  "schema": 3,
+  "run_id": "20261201-093000Z-webapp-3fa9c1",
+  "workflow_id": "webapp",
+  "workspace_root": "/Users/me/project",
+  "params": { "project_dir": "./app" },
+  "created_at": "2026-12-01T09:30:00.000+08:00",
+  "steps": [
+    {
+      "seq": 1,
+      "node": "requirements",
+      "status": "completed",
+      "started_at": "...",
+      "finished_at": "...",
+      "interactions": [{ "question": "...", "answer": "..." }],
+      "outputs": { "requirements": { "path": "/abs/.../requirements.md", "type": "file" } }
+    }
+  ]
+}
+```
+
+Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`finished_at`、`interactions`、
+`outputs`（只在 completed 记录）、`branch`（分支节点 completed 时）、`error`（failed 时）、
+`superseded_by`（被重试作废时记录发起回退的 step seq）。
+
+全部派生量都是纯函数，不落盘：
+
+| 派生量 | 规则 |
+| --- | --- |
+| 有效时间线 | `steps.filter(s => s.superseded_by === undefined)` |
+| head | 有效时间线最后一个 step |
+| run 状态 | head 为 running / waiting → `active`；completed → `succeeded`；failed → `failed` |
+| ticket | `"<head.seq>.<head.interactions 中已回答数>"` |
+| 节点最近一次执行 | 有效时间线上该节点最后一个 step |
+| 节点最近一次完成 | 有效时间线上该节点最后一个 completed step |
+| 节点执行次数 | 有效时间线上该节点的 step 数（含失败） |
+| run 汇总产物 | 每个节点最近一次完成的产物，键 `<节点id>.<产物名>` |
+
+不变量在加载时检查，违反即 `run_corrupted`：
+
+1. `steps` 非空，`seq` 从 1 连续。
+2. `superseded_by` 指向一个更大且存在的 seq。
+3. 有效时间线中除 head 外都是 `completed`。
+4. head 为 `completed` 时，它的后继必须是终点。
+
+不变量 4 依赖「每个命令最多提交一次 run.json」：节点完成与下一个 step 的创建在同一次写入里，
+不存在「已完成但未交接」的中间态。
+
+磁盘布局：
+
+```text
+<工作目录>/.workflow/
+  runs/<run_id>/
+    run.json
+    workflow.json          工作流快照
+    run.lock               写命令期间存在
+    steps/
+      001-requirements/
+        context.yaml
+        output/
+```
+
+每个 step 新目录、永不复用、永不删除。`.workflow/` 不提交仓库。
+
+### 4.4 协议
+
+所有命令输出单个 JSON 对象，`action` 决定 agent 下一步：
+
+| action | 含义 | 额外字段 |
+| --- | --- | --- |
+| `execute_node` | 执行节点 | `run_id`、`node_id`、`skill`、`ticket`、`context_path`、`output_directory`、`next` |
+| `request_input` | 等待用户回答 | 同上 + `question`；`next.answer` |
+| `run_succeeded` | run 成功结束 | `run_id`、`outputs` |
+| `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
+| `choose_workflow` | 工作流清单 | `workflows` |
+
+`next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
+确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
+`completed` 恒为数组：无分支一条，有分支每个分支一条。终态与 `choose_workflow` 不带 `next`。
+
+命令解析遵循「YAML 严格、上报宽松」：workflow YAML 用 `strictObject`，未知字段报错；命令行忽略
+未知选项与多余参数，但依赖的字段严格校验（`waiting` 必须有 `--question`、`failed` 必须有
+`--error`、`answer` 不能为空、ticket 必须匹配、重复 `--param` 报错）。
+
+`context.yaml` 是节点执行的完整上下文：
+
+```yaml
+run_id: ...
+workflow: webapp
+node: { id: build, name: 实现并构建前端应用, skill: webapp-build }
+step: 3
+workspace_root: /Users/me/project
+output_directory: /Users/me/project/.workflow/runs/.../steps/003-build/output
+inputs:
+  requirements: /abs/.../requirements.md
+  project_dir: ./app
+  verification: null
+outputs:
+  build_report: { path: build-report.md, type: file, required: true }
+branches: []
+interactions:
+  - { question: ..., answer: ... }
+```
+
+`answer` 会重写当前 step 的 `context.yaml`，节点技能从文件即可看到完整问答。
+
+命令错误输出 `{ "error": { "code", "message" } }`，不动状态：
+
+| code | 含义 |
+| --- | --- |
+| `invalid_input` | 参数 / 上报格式错误、分支键不属于该节点、缺必需参数 |
+| `not_found` | 工作流、run、节点不存在 |
+| `stale_ticket` | ticket 与 head 不一致 |
+| `invalid_state` | 当前状态不允许该操作（对 waiting 的 step `advance`、对 running 的 step `answer`、retry 未执行过的节点） |
+| `workflow_invalid` | 工作流定义校验失败 |
+| `run_corrupted` | run.json / 快照 / 已记录产物不可信，或违反不变量 |
+| `run_locked` | 另一个命令正在写这个 run |
+| `internal` | 未预期异常（IO 错误、引擎缺陷） |
+
+错误与 `run_failed` 的分界按顺序三问：调用本身无效或过期 → 抛错；run 数据不可信 →
+`run_corrupted`；都不是，是 run 自己走不下去（节点上报 failed、产物不合格、派发时输入无法解析、
+达到 `max_visits`）→ 写入 failed step 并返回 `run_failed`。
+
+### 4.5 命令语义
+
+写命令的统一形状：**加锁 → 加载 → 校验调用 → 收集事实（IO）→ 计算事件（纯）→ 落盘 → 生成返回（纯）**。
+
+| 命令 | 语义 |
+| --- | --- |
+| `start` | 加载并校验工作流、调用 `skillExists`、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
+| `continue` | 只读不加锁：终态返回终态；head running 原样返回 `execute_node`；head waiting 原样返回 `request_input` |
+| `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
+| `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
+| `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
+| `choose` | 合并各来源的工作流摘要，坏文件跳过 |
+
+派发规划（`start` / `advance` / `retry` 共用）：
+
+1. `max_visits` 已达上限 → 产生 failed step（retry 发起的派发跳过此检查）。
+2. 按有效时间线解析 inputs，收集被引用产物。
+3. 复核被引用产物存在且类型正确；不合格 → `run_corrupted`。
+4. 输入解析失败（嵌套参数路径不存在）→ 产生 failed step。
+5. 否则产生 running step 与 `context.yaml` 内容。
+
+`retry` 的含义是「回到该节点最近一次执行之前重新执行」。旧 step 与产物保留在磁盘，但不再参与
+派生与输入解析；不删除任何东西，也不受 run 状态限制（失败、成功、进行中都可回退）。
+
+### 4.6 产物校验
+
+产物类型注册在 `artifacts/kinds.ts`，每种类型一个 `ArtifactKind`：
+
+- `file`：是文件且非空。
+- `directory`：是目录且至少含一个非空文件。
+
+扫描规则：路径不存在时，`required` 产物记问题，可选产物跳过；路径存在则必须通过 `inspect`。
+派发规划复核被引用产物时复用同一个 `inspect`。
+
+### 4.7 代码分层
+
+```text
+protocol      ← 所有层
+definition    → protocol
+run           → protocol
+artifacts     → protocol
+engine        → protocol, definition, run, artifacts
+cli           → protocol, engine
+bin           → cli
+```
+
+`definition` 与 `run` 互不依赖：输入解析放在 `engine/`，避免两边互相引用。
+`engine/tests/layering.test.ts` 固化该方向。
+
+## 5. Board
+
+### 5.1 定位与边界
+
+Board 是只读观察面板：看编排图、看节点实时状态、复制 `/kora-wf` 指令。
+
+做：
+
+- 首页展示工作区、工作流目录与本工作区全部 run，点击进入详情。
+- 新建：选择工作流、填写参数、复制启动指令。
+- 按 run 快照画图（含分支、循环、回边），叠加节点状态与执行次数。
+- 右侧面板展示节点定义、产物、执行历史。
+- 生成并复制启动、继续、从节点重跑三类指令。
+- engine 写命令成功后自动刷新。
+
+不做：
+
+- 不写 `.workflow/`，不调用 engine 写命令，不在 board 上回答问题或删除 run。
+- 不做鉴权、多工作区、数据库、缓存、文件监听或轮询。
+- 不预览产物内容。
+
+### 5.2 结构与分层
+
+```text
+board/contract/src/
+  index.ts       ApiResponse、接口 DTO、领域类型、BoardEvents
+  codes.ts       GENERAL_RES_CODE、RUN_RES_CODE、ResCodeItem
+  protocol.ts    BOARD_HOST/PORT、API 前缀与 notify 路径、BOARD_EVENT、BoardNotifyRequest
+
+board/server/src/
+  errors.ts      BoardError（携带响应码）、errorMessage
+  workspace.ts   工作区根、dataDir、工作流目录
+  overview.ts    列表页数据
+  index.ts       startBoard
+  run/
+    read.ts      唯一读 .workflow/runs/ 的地方
+    query.ts     把 engine 派生结果投影成页面形状
+  events/
+    event-bus.ts 按事件名分组的进程内广播
+  api/           唯一依赖 hono 的目录
+    app.ts       组装 API、静态托管、onError
+    routes.ts    4 个接口 + 未知接口 404
+    body.ts      读取并校验 JSON 请求体
+    response.ts  ApiResult.success / failure
+    sse.ts       EventBus → SSE，25s 心跳
+
+board/web/src/
+  main.tsx、app.tsx（BrowserRouter，/ 与 /runs/:runId）
+  api.ts、command.ts、status.ts、format.ts
+  hooks/        use-query、use-run-changes
+  ui/           不认识业务类型的 UI 原语
+  run-list/     列表页、工作区面板、新建弹窗
+  run-detail/   详情页、工具栏、节点面板、执行历史、指令弹窗
+  flow/         流程图容器、布局纯函数、节点组件
+```
+
+服务端分层由 `board/server/test/board-layers.test.ts` 锁死：
+
+| 层 | 文件 | 允许依赖 |
+| --- | --- | --- |
+| `base` | `errors.ts`、`workspace.ts` | 无 |
+| `domain` | `overview.ts`、`run/` | base |
+| `events` | `events/` | 无 |
+| `api` | `api/` | base、domain、events |
+| `entry` | `index.ts` | base、domain、events、api |
+
+另外三条：`hono` 只能出现在 `api/`；跨包只能按包名；相对引用不得逃出 `src/`。
+
+### 5.3 读取策略
+
+board 不重复实现 engine 的读取与派生：
+
+| 能力 | 来源 |
+| --- | --- |
+| 磁盘布局 | `runsDir` / `runPaths` / `isRunId`（`engine/src/run/layout.ts`，经 `engine/src/index.ts`） |
+| run 结构版本 | `RUN_SCHEMA_VERSION` |
+| 工作流清单 | `listWorkflows`（解析失败、id 与文件名不符的跳过） |
+| 派生规则 | `headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` / `pendingQuestion` |
+
+board 只做形状投影，**不字段级校验 engine 写出的文件**。只挡四类情况：
+
+| 情况 | 响应码 |
+| --- | --- |
+| run 不存在 | `110101` |
+| `run.json` schema 版本不受支持 | `110102` |
+| `run.json` 读不出来或不是对象 | `110103` |
+| `workflow.json` 读不出来、不是对象或没有 `nodes` 数组 | `110104` |
+
+工作区约定与 engine 宿主适配层一致：
+
+- run 数据根：`<工作目录>/.workflow`，board 只读其中的 `runs/`。
+- 工作流目录：先找项目级 `<root>/.agents/skills/kora-wf`，再找用户级
+  `<home>/.agents/skills/kora-wf`，不合并两处；都没安装时为 `null`，每次请求重新检查。
+- 有 run 时一律按 `workflow.json` 快照画图，不读当前 YAML。
+
+### 5.4 HTTP 接口
+
+除 SSE 外一律 POST + JSON 请求体，响应统一为：
+
+```json
+{ "code": 0, "msg": "success", "data": {} }
+{ "code": 110101, "msg": "run 不存在: <run_id>", "data": null }
+```
+
+HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4`。
+
+| 接口 | 说明 |
+| --- | --- |
+| `POST /api/overview` | 一次返回 `workspace { root, workflow_dir }`、工作流列表、本工作区全部 run（按创建时间倒序） |
+| `POST /api/run` | body `{ run_id }`；返回快照、完整时间线、每个节点派生状态 |
+| `POST /api/notify` | engine 上报 body `{ workspace_root, run_id }`；只广播本工作区，不读写磁盘 |
+| `GET /api/events` | SSE，事件名 `run-changed`，data 为 `{ run_id }`，25s 心跳 |
+
+响应码：
+
+| code | 常量 | 含义 |
+| --- | --- | --- |
+| 0 | `GENERAL_RES_CODE.SUCCESS` | 成功 |
+| 1 | `GENERAL_RES_CODE.SERVER_ERROR` | 服务内部错误 |
+| 3 | `GENERAL_RES_CODE.PARAM_ERROR` | 参数错误 |
+| 4 | `GENERAL_RES_CODE.NOT_FOUND` | 接口不存在 |
+| 110101 | `RUN_RES_CODE.FIND_RUN_DETAIL.RUN_NOT_FOUND` | run 不存在 |
+| 110102 | `...SCHEMA_UNSUPPORTED` | run 版本不受支持，需升级 kora-wf |
+| 110103 | `...STATE_INVALID` | run.json 已损坏 |
+| 110104 | `...SNAPSHOT_INVALID` | workflow.json 已损坏 |
+
+前端自身失败用负数码（连不上 `-1`、响应体不合法 `-2`、其他 `-3`），不与服务端冲突。
+
+静态资源：`Accept` 含 `text/html` 的导航请求未命中文件时回退 `index.html`，静态资源缺失仍 404。
+
+### 5.5 实时刷新
+
+1. board 固定监听 `127.0.0.1:4173`，端口被占用时启动失败。
+2. engine 的 CLI 层在写命令（`start` / `advance` / `answer` / `retry`）成功后调用
+   `notifyBoard(workspaceRoot, runId)`；`choose` / `continue` 不触发。
+3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
+4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
+   然后经 SSE 广播 `run-changed`。
+5. 前端：列表页任意 run 变化都重拉概览；详情页只在 `run_id` 匹配时重拉；SSE 断线重连成功
+   无条件补拉一次。
+
+board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重连即可恢复正确状态。
+
+### 5.6 页面
+
+- 路由：`/` 列表页，`/runs/:runId` 详情页，未知路径重定向到 `/`。
+- 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、`run_id`、`workflow_id`、
+  当前节点、创建时间；右上角「新建」，没有可用工作流时禁用。
+- 新建弹窗：工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
+- 详情页：`run_id` 只展示不可切换；顶栏显示工作流、状态、继续按钮；流程图按快照绘制，
+  节点颜色表示状态、角标表示执行次数，回边用虚线。
+- 节点面板：定义（名称、id、skill、next / 分支、max_visits）、产物（名称、类型、是否必需、
+  实际路径或「未产出」）、执行历史（倒序，含问答、失败原因、分支、产物；作废 step 灰显）。
+- 重跑按钮只在该节点有执行记录时可用；弹窗提示会作废该节点最近一次执行及之后所有步骤。
+
+节点状态：
+
+| 状态 | 颜色 | 规则（有效时间线上该节点最近一次 step） |
+| --- | --- | --- |
+| 未执行 `idle` | 灰 | 无 step |
+| 执行中 `running` | 蓝 | `running`；不判断 agent 是否仍存活 |
+| 等待回答 `waiting` | 黄 | `waiting`，节点显示警告，面板显示问题原文 |
+| 已完成 `completed` | 绿 | `completed`，显示选中的分支 |
+| 已失败 `failed` | 红 | `failed`，显示 `error` |
+
+### 5.7 指令生成
+
+| 按钮 | 显示条件 | 指令 |
+| --- | --- | --- |
+| 启动 | 列表页「新建」且有可用工作流 | `/kora-wf` + `workflow: <id>` + 可选多行 `param:` |
+| 继续 | run 进行中 | `/kora-wf` + `run_id: <run_id>` |
+| 重跑 | 该节点在当前 run 有执行记录 | `/kora-wf` + `run_id: <run_id>` + `retry: <node_id>` |
+
+`param:` 只为以下三类参数生成：
+
+1. `required: true`：值非空才生成。
+2. 可选且无 `default`：值非空才生成。
+3. 有 `default`：与默认值不同才生成；**清空仍生成 `param: key=`**（显式置空）。
+
+字符串默认值原样显示，其他类型显示为 JSON；必填为空时禁用复制；值不允许换行；board 不做类型校验。
+
+## 6. 安装、构建与发布
+
+### 6.1 安装
+
+`kora-wf install` 把 `cli/skills`（仓库 `.agents/skills` 的构建副本）合并到：
+
+- `--scope project`：当前工作目录，即项目级 `.agents/skills/`。
+- `--scope user`：用户根目录，即 `~/.agents/skills/`。
+
+不传 `--scope` 时，交互终端询问；非交互或 `--json` 默认 `project`。
+
+行为：
+
+- 同名文件覆盖，目标中额外文件 / 技能 / 工作流保留，不镜像、不清空。
+- 缺失目录自动创建，文件先写临时文件再 rename。
+- 目标路径类型冲突时记录 conflict，跳过该项，进程退出码 2。
+- `--dry-run` 只输出计划；`--json` 输出机器可读结果。
+
+工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
+run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
+
+### 6.2 构建与发布
+
+```bash
+pnpm install --frozen-lockfile   # 根目录一次装齐 engine / cli / board/*
+pnpm run typecheck               # 所有包 typecheck
+pnpm test                        # 所有包测试 + 包图门禁
+pnpm run build                   # = cli release:build
+pnpm run pack                    # 构建并打包 cli/possicode-kora-wf-<version>.tgz
+```
+
+`release:build` 顺序：
+
+1. `build:web`：rsbuild 构建 `board/web/dist`。
+2. `assemble:web`：整目录复制到 `cli/web`。
+3. `build`：esbuild 打包 `cli/src/cli.ts` → `cli/dist/cli.js`；内部包 bundle，第三方保持 external，
+   并用 metafile 校验产物中的 external import 都在 `cli.dependencies` 里。
+4. `build:engine`：esbuild 打包 `engine/src/bin.ts` → `.agents/skills/kora-wf/scripts/run.mjs`。
+5. `build:skills`：`.agents/skills` → `cli/skills`。
+
+发布清单：`dist/`、`skills/`、`web/`、`README.md`、`LICENSE`。
+
+### 6.3 开发
+
+```bash
+pnpm --filter @possicode/kora-wf-board-web run dev   # 前端 3000，/api 代理到 4173
+node cli/dist/cli.js board                           # 当前目录启动 board
+```
+
+`board/web` 构建产物只写自己的 `dist`，dev server 开启 `historyApiFallback`。
+
+## 7. 验证
+
+| 范围 | 方式 |
+| --- | --- |
+| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest） |
+| board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，安装器、安装级别） |
+| 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
+| 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
+
+board 手工走查：
+
+1. 未安装 kora-wf 时首页提示安装，「新建」禁用。
+2. 新建 → 切换工作流 → 改参数 → 生成的 `param:` 行符合 5.7。
+3. 详情页五种状态颜色、`waiting` 显示问题、`failed` 显示原因、产物可复制、作废 step 灰显。
+4. 执行一次 engine 写命令后页面自动刷新；重启 board 后 SSE 重连并补拉。
+5. board 未启动时执行 engine 命令，不超过 300ms 返回且不阻塞。
+
+## 8. 约定
+
+| 约定 | 内容 |
+| --- | --- |
+| 文件命名 | 源文件一律中划线小写；导出的 React 组件保持 PascalCase |
+| import | 相对引用带 `.ts` / `.tsx` 后缀；跨包只走包名 |
+| contract | 零外部依赖，不含 `node:*` / DOM 全局；允许 `as const` 常量与类型 |
+| 分层 | engine 与 board server 的依赖方向由测试锁死，不靠 review 记忆 |
+| 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
+| 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
+| 节点技能 | 从 `templates/SKILL.md` 创建；产物只写名字，路径与类型只在 YAML 声明 |
+| 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
+
+## 9. 已废弃，不要沿用
+
+以下内容来自旧文档或旧实现，当前代码已不存在，避免再被引用：
+
+| 旧内容 | 现状 |
+| --- | --- |
+| v2 状态模型：`nodes[id]`、`current_node_id`、`revision`、`attempt`、`SKIPPED` / `PENDING` | 只追加时间线，全部派生 |
+| `workflow_version` 哈希比对 | `start` 写入 `workflow.json` 快照，续跑只读快照 |
+| `id == skill` 强制同名 | 取消；`id` 是实例，`skill` 是执行者 |
+| 入口按「无入边」推断、拓扑排序、无环要求 | 入口固定 `nodes[0]`，允许循环，校验可达 / 可终止 |
+| retry 删除状态与产物 | 时间线回退，旧 step 标记 `superseded_by` 并保留 |
+| `DispatchOptions.outputs: reset / keep` | 每个 step 独立目录 |
+| `--node` + `--revision` | 统一用 `--ticket` |
+| `validateSkills` 直接检查 `SKILL.md` | 宿主注入 `skillExists` |
+| board 在 `cli/src/board/`、前端在 `board/src/` | 已拆为 `board/contract` / `server` / `web` |
+| `@engine` 别名、`board/src/contract.ts` 的 `export type *` 转发 | 改为 `@possicode/kora-wf-engine` 与 `@possicode/kora-wf-board-contract` |
+| board 用 zod 字段级校验 `run.json` / 快照 | 只校验请求体；engine 写出的文件只挡版本与不可读 |
+| board 错误码字符串（`not_found` / `invalid_input` / `run_unsupported` …） | 改为 `board/contract/src/codes.ts` 的数字响应码，HTTP 恒 200 |
+| `POST /api/notify` 返回 204 | 统一 `{ code: 0, msg: "success", data: null }` |
+| `board --port` 选项 | 删除，固定 `4173` |
+| rsbuild 直接输出到 `cli/web` | 输出 `board/web/dist`，由 `cli` 复制 |
+| npm workspace / 三个 `package-lock.json` / `npm --prefix` | 根 pnpm workspace + 单一 `pnpm-lock.yaml` |
+| tsc 构建 cli | esbuild 打包，跨包源码可内联 |
+| `docs/` 下的 `board-design.md`、`board-refactor.md`、`board-packages.md`、`engine-v3-design.md` | 已合并为本文并删除，历史见 git |

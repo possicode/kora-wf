@@ -1,7 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
-import { ArtifactType } from "../protocol/context.js";
-import { jsonObjectSchema, jsonValueSchema } from "../protocol/json.js";
+import { ArtifactType } from "../protocol/context.ts";
+import { jsonObjectSchema, jsonValueSchema } from "../protocol/json.ts";
 
 /**
  * Workflow YAML 的结构契约。只做结构与字段级校验；图与引用的校验在 validate.ts。

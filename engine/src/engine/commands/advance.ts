@@ -1,23 +1,23 @@
-import type { WorkflowNode } from "../../definition/schema.js";
-import { type OutputScan, scanOutputs } from "../../artifacts/scan.js";
+import type { WorkflowNode } from "../../definition/schema.ts";
+import { type OutputScan, scanOutputs } from "../../artifacts/scan.ts";
 import {
   type AdvanceInput,
   type EngineEnv,
   type NodeReport,
   ReportStatus,
   type RunProgress,
-} from "../../protocol/commands.js";
-import { EngineError, ErrorCode } from "../../protocol/errors.js";
-import { applyEvent } from "../../run/apply.js";
-import { type RunEvent, RunEventType } from "../../run/events.js";
-import { stepPaths } from "../../run/layout.js";
-import { headStep, runStatus } from "../../run/query.js";
-import { formatTimestamp, RunStatus, StepStatus } from "../../run/schema.js";
-import { type DispatchPlan, planDispatch } from "../dispatch.js";
-import { assertHeadAccepts } from "../guards.js";
-import { respond } from "../respond.js";
-import { nodeOfStep, persist, withRun } from "../run.js";
-import { successorOf } from "../schedule.js";
+} from "../../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../../protocol/errors.ts";
+import { applyEvent } from "../../run/apply.ts";
+import { type RunEvent, RunEventType } from "../../run/events.ts";
+import { stepPaths } from "../../run/layout.ts";
+import { headStep, runStatus } from "../../run/query.ts";
+import { formatTimestamp, RunStatus, StepStatus } from "../../run/schema.ts";
+import { type DispatchPlan, planDispatch } from "../dispatch.ts";
+import { assertHeadAccepts } from "../guards.ts";
+import { respond } from "../respond.ts";
+import { nodeOfStep, persist, withRun } from "../run.ts";
+import { successorOf } from "../schedule.ts";
 
 /**
  * 提交当前节点的结果：

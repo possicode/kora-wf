@@ -1,7 +1,7 @@
-import type { JsonObject } from "../protocol/json.js";
-import { type RunEvent, RunEventType } from "./events.js";
-import { headStep } from "./query.js";
-import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./schema.js";
+import type { JsonObject } from "../protocol/json.ts";
+import { type RunEvent, RunEventType } from "./events.ts";
+import { headStep } from "./query.ts";
+import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./schema.ts";
 
 /**
  * 时间线的唯一修改方式：applyEvent(state, event) → 新状态。纯函数，不修改入参。

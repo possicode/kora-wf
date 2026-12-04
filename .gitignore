@@ -1,11 +1,12 @@
-engine/node_modules/
-cli/node_modules/
+node_modules/
 engine/dist/
 cli/dist/
+cli/skills/
+cli/web/
+board/web/dist/
 .workflow/
 .trae/
 coverage/
-cli/assets/
 cli/*.tgz
 .agents/skills/kora-wf/scripts/run.mjs
 .DS_Store

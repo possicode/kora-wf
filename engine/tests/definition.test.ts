@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { dominators } from "../src/definition/graph.js";
-import { resolveWorkflowParams } from "../src/definition/params.js";
-import { listWorkflows, loadWorkflow, parseWorkflow } from "../src/definition/source.js";
-import { parseReference, substituteTemplates } from "../src/definition/templates.js";
-import { EngineError, ErrorCode } from "../src/protocol/errors.js";
-import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.js";
+import { dominators } from "../src/definition/graph.ts";
+import { resolveWorkflowParams } from "../src/definition/params.ts";
+import { listWorkflows, loadWorkflow, parseWorkflow } from "../src/definition/source.ts";
+import { parseReference, substituteTemplates } from "../src/definition/templates.ts";
+import { EngineError, ErrorCode } from "../src/protocol/errors.ts";
+import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.ts";
 
 function parse(yaml: string) {
   return parseWorkflow(YAML.parse(yaml), "test.yaml");

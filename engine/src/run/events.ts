@@ -1,4 +1,4 @@
-import type { StepOutputs } from "./schema.js";
+import type { StepOutputs } from "./schema.ts";
 
 /** 时间线事件的类型。只在 engine 内部流转，不落盘。 */
 export enum RunEventType {

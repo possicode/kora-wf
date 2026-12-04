@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
-import { registerInstallCommand } from "./commands/install.js";
-import { registerBoardCommand } from "./commands/board.js";
+import { registerInstallCommand } from "./commands/install.ts";
+import { registerBoardCommand } from "./commands/board.ts";
 
 const packageRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -25,7 +25,7 @@ program
   .showSuggestionAfterError();
 
 registerInstallCommand(program, {
-  sourceRoot: path.join(packageRoot, "assets"),
+  sourceRoot: path.join(packageRoot, "skills"),
 });
 
 registerBoardCommand(program, {

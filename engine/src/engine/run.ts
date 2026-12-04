@@ -1,16 +1,16 @@
-import { findNode } from "../definition/graph.js";
-import type { Workflow, WorkflowNode } from "../definition/schema.js";
-import { readWorkflowSnapshot } from "../definition/source.js";
-import type { NodeContext } from "../protocol/context.js";
-import type { EngineEnv } from "../protocol/commands.js";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import type { RunEvent } from "../run/events.js";
-import { type RunPaths, type StepPaths, runPaths } from "../run/layout.js";
-import { applyEvents } from "../run/apply.js";
-import { activeSteps, headStep } from "../run/query.js";
-import { type RunState, type Step, StepStatus } from "../run/schema.js";
-import { readRunState, withRunLock, writeRunState, writeStepContext } from "../run/store.js";
-import { successorOf } from "./schedule.js";
+import { findNode } from "../definition/graph.ts";
+import type { Workflow, WorkflowNode } from "../definition/schema.ts";
+import { readWorkflowSnapshot } from "../definition/source.ts";
+import type { NodeContext } from "../protocol/context.ts";
+import type { EngineEnv } from "../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import type { RunEvent } from "../run/events.ts";
+import { type RunPaths, type StepPaths, runPaths } from "../run/layout.ts";
+import { applyEvents } from "../run/apply.ts";
+import { activeSteps, headStep } from "../run/query.ts";
+import { type RunState, type Step, StepStatus } from "../run/schema.ts";
+import { readRunState, withRunLock, writeRunState, writeStepContext } from "../run/store.ts";
+import { successorOf } from "./schedule.ts";
 
 /**
  * 一次 run 在内存中的全貌（状态 + 快照 + 路径），以及加载、加锁、落盘。

@@ -1,0 +1,44 @@
+@layer base {
+	html,
+	body,
+	#root {
+		height: 100%;
+	}
+
+	a,
+	button {
+		cursor: pointer;
+	}
+
+	body {
+		/* 主题默认底色与文字色：暗色模式下整页背景随之切换，避免白底闪烁 */
+		color: var(--c07);
+		background: var(--c04);
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	/* 文本选中高亮统一为品牌色，替换浏览器默认蓝 */
+	::selection {
+		color: var(--c05);
+		background: var(--c01);
+	}
+
+	::-webkit-scrollbar {
+		width: 8px;
+		height: 8px;
+	}
+
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	::-webkit-scrollbar-thumb {
+		border-radius: 4px;
+		background: color-mix(in srgb, var(--c07) 18%, transparent);
+	}
+
+	::-webkit-scrollbar-thumb:hover {
+		background: color-mix(in srgb, var(--c07) 32%, transparent);
+	}
+}

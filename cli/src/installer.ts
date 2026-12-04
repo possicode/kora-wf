@@ -1,4 +1,11 @@
-import { copyFile, lstat, mkdir, readdir, rename, unlink } from "node:fs/promises";
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  rename,
+  unlink,
+} from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -30,7 +37,7 @@ export interface InstallOptions {
 
 const ASSET_DIRECTORIES: AssetDirectory[] = [
   {
-    source: "skills",
+    source: ".",
     destination: path.join(".agents", "skills"),
   },
 ];

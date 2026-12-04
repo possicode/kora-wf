@@ -3,7 +3,15 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2022"],
+    // board 的跨包引用只允许走各包对外入口，由 scripts/check-package-graph.mjs 约束。
+    "paths": {
+      "@possicode/kora-wf-board-server": ["../board/server/src/index.ts"],
+      "@possicode/kora-wf-board-contract": ["../board/contract/src/index.ts"],
+      "@possicode/kora-wf-engine": ["../engine/src/index.ts"]
+    },
+    "rewriteRelativeImportExtensions": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2023"],
     "types": ["node"],
     "noEmit": true,
     "strict": true,

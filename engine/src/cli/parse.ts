@@ -1,6 +1,6 @@
-import { type NodeReport, ReportStatus, reportStatuses } from "../protocol/commands.js";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import type { JsonObject } from "../protocol/json.js";
+import { type NodeReport, ReportStatus, reportStatuses } from "../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import type { JsonObject } from "../protocol/json.ts";
 
 /**
  * 命令行字段 → 协议输入。原则：只校验需要的字段，其余传了也忽略；

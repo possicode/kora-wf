@@ -6,6 +6,7 @@
   "editor.quickSuggestions": {
     "strings": true
   },
+  "tailwindCSS.lint.suggestCanonicalClasses": "ignore",
   "search.exclude": {
     "**/node_modules": true,
     "**/dist": true,
@@ -23,22 +24,31 @@
     "**/*.tgz",
     "**/dist",
     ".vscode",
-    ".agents/skills/kora-wf/scripts/run.mjs"
+    ".agents/skills/kora-wf/scripts/run.mjs",
+    "pnpm-lock.yaml"
   ],
   "cSpell.words": [
     "codegraph",
     "codex",
+    "dagre",
+    "dagrejs",
     "datetime",
     "esbuild",
     "frontmatter",
     "hono",
     "kora",
+    "oklab",
     "outfile",
+    "pnpm",
     "possicode",
     "postpack",
+    "rsbuild",
+    "semibold",
+    "tailwindcss",
     "trae",
     "tsx",
     "typecheck",
-    "vitest"
+    "vitest",
+    "xyflow"
   ]
 }

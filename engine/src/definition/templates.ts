@@ -1,5 +1,5 @@
-import { type JsonValue, isJsonObject } from "../protocol/json.js";
-import { IDENTIFIER_SOURCE } from "./schema.js";
+import { type JsonValue, isJsonObject } from "../protocol/json.ts";
+import { IDENTIFIER_SOURCE } from "./schema.ts";
 
 /**
  * inputs 中的模板引用 `${...}`。加载期校验与运行时解析共用这里的解析器，

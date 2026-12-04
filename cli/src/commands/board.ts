@@ -1,9 +1,5 @@
 import type { Command } from "commander";
-import { DEFAULT_PORT, parsePort, startBoard } from "../board/index.js";
-
-interface BoardCommandOptions {
-  port: number;
-}
+import { BOARD_PORT, startBoard } from "@possicode/kora-wf-board-server";
 
 interface RegisterBoardCommandContext {
   staticRoot: string;
@@ -15,9 +11,8 @@ export function registerBoardCommand(
 ): void {
   program
     .command("board")
-    .description("启动工作流面板服务（Ctrl+C 停止）")
-    .option("--port <port>", "监听端口（1-65535）", parsePort, DEFAULT_PORT)
-    .action((options: BoardCommandOptions) =>
-      startBoard({ staticRoot, port: options.port }),
-    );
+    .description(
+      `在当前工作目录启动工作流面板服务（固定端口 ${BOARD_PORT}，Ctrl+C 停止）`,
+    )
+    .action(() => startBoard({ staticRoot }));
 }

@@ -1,4 +1,4 @@
-import type { ArtifactKind } from "./kinds.js";
+import type { ArtifactKind } from "./kinds.ts";
 
 /** file：必须是普通文件且非空。 */
 export const fileKind: ArtifactKind = {

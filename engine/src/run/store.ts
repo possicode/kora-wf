@@ -3,11 +3,11 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import type { NodeContext } from "../protocol/context.js";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import { assertRunInvariants } from "./invariants.js";
-import type { RunPaths, StepPaths } from "./layout.js";
-import { type RunState, runStateSchema } from "./schema.js";
+import type { NodeContext } from "../protocol/context.ts";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import { assertRunInvariants } from "./invariants.ts";
+import type { RunPaths, StepPaths } from "./layout.ts";
+import { type RunState, runStateSchema } from "./schema.ts";
 
 /**
  * run 目录的磁盘读写：run.json、step 目录、run 级文件锁。

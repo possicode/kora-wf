@@ -1,4 +1,4 @@
-import { END, type Workflow, type WorkflowNode } from "./schema.js";
+import { END, type Workflow, type WorkflowNode } from "./schema.ts";
 
 /**
  * 控制图的纯函数查询。图允许有环；END 是虚拟终点，无出边的节点视为指向 END。

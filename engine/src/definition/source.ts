@@ -3,10 +3,10 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
-import type { WorkflowSummary } from "../protocol/commands.js";
-import { EngineError, ErrorCode } from "../protocol/errors.js";
-import { WORKFLOW_NAME, type Workflow, workflowSchema, workflowSummarySchema } from "./schema.js";
-import { validateWorkflow } from "./validate.js";
+import type { WorkflowSummary } from "../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../protocol/errors.ts";
+import { WORKFLOW_NAME, type Workflow, workflowSchema, workflowSummarySchema } from "./schema.ts";
+import { validateWorkflow } from "./validate.ts";
 
 /**
  * 工作流的来源：工作流目录中的 YAML，以及 run 内的工作流快照。

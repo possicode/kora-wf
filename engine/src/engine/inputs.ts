@@ -1,9 +1,9 @@
-import type { WorkflowNode } from "../definition/schema.js";
-import { type TemplateReference, substituteTemplates } from "../definition/templates.js";
-import type { ArtifactRecord } from "../protocol/context.js";
-import { type JsonObject, type JsonValue, isJsonObject } from "../protocol/json.js";
-import { latestCompleted } from "../run/query.js";
-import type { RunState } from "../run/schema.js";
+import type { WorkflowNode } from "../definition/schema.ts";
+import { type TemplateReference, substituteTemplates } from "../definition/templates.ts";
+import type { ArtifactRecord } from "../protocol/context.ts";
+import { type JsonObject, type JsonValue, isJsonObject } from "../protocol/json.ts";
+import { latestCompleted } from "../run/query.ts";
+import type { RunState } from "../run/schema.ts";
 
 /**
  * 按有效时间线解析节点 inputs：参数取 run 参数，产物取被引用节点最近一次完成的产物路径。

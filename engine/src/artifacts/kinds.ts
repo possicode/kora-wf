@@ -1,7 +1,7 @@
 import type { Stats } from "node:fs";
-import { ArtifactType } from "../protocol/context.js";
-import { directoryKind } from "./directory.js";
-import { fileKind } from "./file.js";
+import { ArtifactType } from "../protocol/context.ts";
+import { directoryKind } from "./directory.ts";
+import { fileKind } from "./file.ts";
 
 /**
  * 产物类型注册表。新增类型：在 ArtifactType 加枚举值，写一个实现 ArtifactKind 的文件，

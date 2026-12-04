@@ -1,12 +1,12 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { scanOutputs, verifyArtifact } from "../src/artifacts/scan.js";
-import { ArtifactType } from "../src/protocol/context.js";
-import { ErrorCode } from "../src/protocol/errors.js";
-import { applyEvents, initialState } from "../src/run/apply.js";
-import { type RunEvent, RunEventType } from "../src/run/events.js";
-import { assertRunInvariants } from "../src/run/invariants.js";
+import { scanOutputs, verifyArtifact } from "../src/artifacts/scan.ts";
+import { ArtifactType } from "../src/protocol/context.ts";
+import { ErrorCode } from "../src/protocol/errors.ts";
+import { applyEvents, initialState } from "../src/run/apply.ts";
+import { type RunEvent, RunEventType } from "../src/run/events.ts";
+import { assertRunInvariants } from "../src/run/invariants.ts";
 import {
   activeSteps,
   headStep,
@@ -14,9 +14,9 @@ import {
   latestOutputs,
   runStatus,
   ticketOf,
-} from "../src/run/query.js";
-import { type RunState, RunStatus, StepStatus } from "../src/run/schema.js";
-import { createRoot } from "./fixture.js";
+} from "../src/run/query.ts";
+import { type RunState, RunStatus, StepStatus } from "../src/run/schema.ts";
+import { createRoot } from "./fixture.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
 const file = (name: string) => ({ path: `/out/${name}`, type: ArtifactType.FILE });

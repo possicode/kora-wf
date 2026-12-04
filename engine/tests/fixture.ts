@@ -2,20 +2,20 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect } from "vitest";
-import { parseNodeReport, type RawNodeReport } from "../src/cli/parse.js";
-import { advanceRun } from "../src/engine/commands/advance.js";
-import { answerRun } from "../src/engine/commands/answer.js";
-import { continueRun } from "../src/engine/commands/continue.js";
-import { retryRun } from "../src/engine/commands/retry.js";
-import { startRun } from "../src/engine/commands/start.js";
+import { parseNodeReport, type RawNodeReport } from "../src/cli/parse.ts";
+import { advanceRun } from "../src/engine/commands/advance.ts";
+import { answerRun } from "../src/engine/commands/answer.ts";
+import { continueRun } from "../src/engine/commands/continue.ts";
+import { retryRun } from "../src/engine/commands/retry.ts";
+import { startRun } from "../src/engine/commands/start.ts";
 import {
   EngineAction,
   type EngineEnv,
   type ExecuteNode,
   type RequestInput,
   type RunProgress,
-} from "../src/protocol/commands.js";
-import type { RunState } from "../src/run/schema.js";
+} from "../src/protocol/commands.ts";
+import type { RunState } from "../src/run/schema.ts";
 
 /** 临时目录放在仓库内（已被 git 忽略），避免依赖系统临时目录。 */
 const TEMP_ROOT = fileURLToPath(new URL("../../.workflow/test-tmp/", import.meta.url));

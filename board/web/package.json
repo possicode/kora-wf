@@ -1,0 +1,32 @@
+{
+  "name": "@possicode/kora-wf-board-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "rsbuild dev",
+    "build": "rsbuild build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "^2.3.7",
+    "@rsbuild/plugin-react": "^2.1.1",
+    "@rsbuild/plugin-svgr": "^2.0.5",
+    "@rsbuild/plugin-tailwindcss": "^2.0.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "catalog:"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.4",
+    "@possicode/kora-wf-board-contract": "workspace:*",
+    "@xyflow/react": "^13.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.7"
+  }
+}

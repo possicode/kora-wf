@@ -1,9 +1,8 @@
-import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "node:test";
-import { installWorkflowAssets } from "../src/installer.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { installWorkflowAssets } from "../src/installer.ts";
 
 const temporaryRoots: string[] = [];
 
@@ -29,25 +28,23 @@ describe("installWorkflowAssets", () => {
 
     const result = await installWorkflowAssets({ sourceRoot, targetRoot });
 
-    assert.equal(result.createdFiles.length, 2);
-    assert.deepEqual(result.updatedFiles, [
+    expect(result.createdFiles).toHaveLength(2);
+    expect(result.updatedFiles).toEqual([
       path.join(".agents", "skills", "kora-wf", "SKILL.md"),
     ]);
-    assert.equal(
+    expect(
       await readFile(
         path.join(targetRoot, ".agents", "skills", "kora-wf", "SKILL.md"),
         "utf8",
       ),
-      "skill",
-    );
-    assert.equal(
+    ).toBe("skill");
+    expect(
       await readFile(
         path.join(targetRoot, ".agents", "skills", "kora-wf", "engine.mjs"),
         "utf8",
       ),
-      "engine",
-    );
-    assert.equal(
+    ).toBe("engine");
+    expect(
       await readFile(
         path.join(
           targetRoot,
@@ -59,10 +56,8 @@ describe("installWorkflowAssets", () => {
         ),
         "utf8",
       ),
-      "id: webapp\n",
-    );
-    assert.equal(
-      await readFile(path.join(targetRoot, "custom.txt"), "utf8"),
+    ).toBe("id: webapp\n");
+    expect(await readFile(path.join(targetRoot, "custom.txt"), "utf8")).toBe(
       "保留我",
     );
   });
@@ -77,9 +72,9 @@ describe("installWorkflowAssets", () => {
       dryRun: true,
     });
 
-    assert.equal(result.createdFiles.length, 3);
-    assert.equal(result.updatedFiles.length, 0);
-    await assert.rejects(
+    expect(result.createdFiles).toHaveLength(3);
+    expect(result.updatedFiles).toHaveLength(0);
+    await expect(
       readFile(
         path.join(
           targetRoot,
@@ -91,14 +86,13 @@ describe("installWorkflowAssets", () => {
         ),
         "utf8",
       ),
-      { code: "ENOENT" },
-    );
+    ).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 
 async function createSource(): Promise<string> {
   const root = await createTemporaryRoot("source");
-  const workflowSkill = path.join(root, "skills", "kora-wf");
+  const workflowSkill = path.join(root, "kora-wf");
   await mkdir(workflowSkill, { recursive: true });
   await writeFile(path.join(workflowSkill, "SKILL.md"), "skill", "utf8");
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");

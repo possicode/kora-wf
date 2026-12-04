@@ -37,3 +37,23 @@ kora-wf install
 - 缺失目录会自动创建。
 - `--dry-run` 只输出计划，不修改文件。
 - `--json` 输出机器可读结果。
+
+## 开发
+
+仓库是 pnpm workspace，依赖安装与 lockfile 都只在根目录：
+
+```bash
+pnpm install                 # 安装 engine / cli / board/* 的全部依赖
+pnpm run typecheck           # 所有包 typecheck
+pnpm test                    # 所有包测试 + 包图门禁
+pnpm run build               # 构建前端与 cli，生成 dist / web / skills
+pnpm run pack                # 构建并打包为 cli/possicode-kora-wf-<version>.tgz
+node cli/dist/cli.js board   # 在当前目录启动工作流面板
+```
+
+前端单独开发（需同时运行 board 服务）：
+
+```bash
+pnpm --filter @possicode/kora-wf-board-web run dev
+```
+

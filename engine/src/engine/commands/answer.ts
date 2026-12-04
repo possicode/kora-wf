@@ -1,14 +1,14 @@
-import type { AnswerInput, EngineEnv, RunProgress } from "../../protocol/commands.js";
-import { type RunEvent, RunEventType } from "../../run/events.js";
-import { stepPaths } from "../../run/layout.js";
-import { applyEvent } from "../../run/apply.js";
-import { headStep, runStatus } from "../../run/query.js";
-import { RunStatus, StepStatus } from "../../run/schema.js";
-import { buildContext } from "../dispatch.js";
-import { assertHeadAccepts } from "../guards.js";
-import { resolveInputs } from "../inputs.js";
-import { respond } from "../respond.js";
-import { nodeOfStep, persist, withRun } from "../run.js";
+import type { AnswerInput, EngineEnv, RunProgress } from "../../protocol/commands.ts";
+import { type RunEvent, RunEventType } from "../../run/events.ts";
+import { stepPaths } from "../../run/layout.ts";
+import { applyEvent } from "../../run/apply.ts";
+import { headStep, runStatus } from "../../run/query.ts";
+import { RunStatus, StepStatus } from "../../run/schema.ts";
+import { buildContext } from "../dispatch.ts";
+import { assertHeadAccepts } from "../guards.ts";
+import { resolveInputs } from "../inputs.ts";
+import { respond } from "../respond.ts";
+import { nodeOfStep, persist, withRun } from "../run.ts";
 
 /**
  * 记录用户对等待中问题的回答：同一 step 回到 running，问答写入 context.yaml，
