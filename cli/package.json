@@ -1,6 +1,6 @@
 {
   "name": "@possicode/kora-wf",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "kora-wf CLI: install agent workflow skills (with bundled workflow definitions) at project or user scope, and serve the workflow board.",
   "keywords": [
     "agent",
