@@ -1,0 +1,81 @@
+# kora-wf
+
+kora-wf 是一个「**agent 执行节点 + engine 调度 + board 观察**」的工作流系统：
+在 agent 会话里输入 `/kora-wf`，由 agent 按工作流编排逐个执行节点技能，
+engine 负责校验工作流与产物、维护运行时间线，board 提供只读的可视化面板。
+
+三条硬边界：
+
+| 角色 | 做什么 | 不做什么 |
+| --- | --- | --- |
+| engine | 校验工作流、调度节点、校验产物、维护时间线 | 不执行节点、不理解业务 |
+| 节点技能 | 执行单个节点，把产物写入指定目录 | 不推进 run、不调度其他节点 |
+| board | 读磁盘、画图、展示状态、复制指令 | 不写文件、不保存状态 |
+
+所有运行状态都在 `<工作目录>/.workflow/runs/<run_id>/`，没有数据库或缓存。
+
+## 快速开始
+
+要求 Node.js >= 22。
+
+```bash
+npm install --global @possicode/kora-wf
+cd /path/to/project
+kora-wf install      # 默认安装到当前项目的 .agents/skills/
+kora-wf board        # 启动面板 http://127.0.0.1:4173
+```
+
+安装完成后，在支持 `.agents/skills/` 约定的 agent 会话里输入 `/kora-wf` 即可开始。
+
+`install` 与 `board` 的完整参数、安装级别（项目级 / 用户级）和增量安装行为见
+[cli/README.md](cli/README.md)。
+
+## 仓库结构
+
+```text
+engine/               @possicode/kora-wf-engine：工作流引擎（不发布）
+  src/
+    bin.ts            宿主适配，构建为 run.mjs 供 kora-wf 技能调用
+    definition/       workflow YAML schema、模板、校验
+    run/              run.json、事件、派生、布局、存储
+    artifacts/        产物类型与扫描
+    engine/           调度、输入解析、派发、命令
+    cli/              命令注册、argv 解析、board 通知
+cli/                  @possicode/kora-wf：唯一发布物（npm 包）
+  src/                install / board 两个子命令
+  scripts/            技能与前端资源的组装脚本
+board/                board 功能（整体不发布）
+  contract/           协议内核：DTO、响应码、常量
+  server/             Hono 服务端
+  web/                React 前端（流程图、run 列表与详情）
+.agents/skills/       仓库自用的一套技能
+  kora-wf/            驱动技能 + workflows/*.yaml
+  webapp-*/           webapp 工作流的四个节点技能
+templates/SKILL.md    新建节点技能的模板
+docs/architecture.md  唯一设计文档
+```
+
+## 工作流
+
+工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
+节点、出边、输入模板和产物声明。当前内置 `webapp` 工作流，节点依次为
+`requirements → solution → build → verify`；`verify` 可通过 `rework` 回到 `build`
+（`build` 最多执行 5 次），或通过 `passed` 结束。
+
+- 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
+- 节点技能从 [templates/SKILL.md](templates/SKILL.md) 创建，产物只按名称描述，路径与类型由 YAML 声明。
+- 用户指令只有四种：新起（可选工作流与参数）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
+
+完整协议与设计细节见 [docs/architecture.md](docs/architecture.md)。
+
+## 开发
+
+```bash
+pnpm i                              # 安装根目录依赖
+pnpm run pack                       # 构建并打包为 cli/possicode-kora-wf-<version>.tgz
+npm i ./cli/possicode-kora-wf-*.tgz # 本地安装刚打包的 CLI（一次只保留一个 tgz）
+```
+
+## License
+
+[MIT](cli/LICENSE)
