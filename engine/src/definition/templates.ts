@@ -20,11 +20,12 @@ export type TemplateReference =
     }
   | { kind: "output"; expression: string; optional: boolean; node: string; output: string };
 
-/** 一处模板出现：whole 表示整个字符串恰好是这一个模板。 */
+/** 一处模板出现：whole 表示整个字符串恰好是这一个模板；path 是它在值中的位置。 */
 export interface TemplateOccurrence {
   raw: string;
   reference: TemplateReference | undefined;
   whole: boolean;
+  path: ReadonlyArray<string | number>;
 }
 
 const TEMPLATE = /\$\{([^}]*)\}/g;
@@ -54,19 +55,19 @@ export function parseReference(raw: string): TemplateReference | undefined {
   return undefined;
 }
 
-/** 收集值（含嵌套数组 / 对象）中出现的全部模板。 */
+/** 收集值（含嵌套数组 / 对象）中出现的全部模板，path 记录它在值中的位置。 */
 export function templateOccurrences(value: JsonValue): TemplateOccurrence[] {
   const occurrences: TemplateOccurrence[] = [];
-  visitStrings(value, (text) => {
+  visitStrings(value, (text, path) => {
     const whole = WHOLE_TEMPLATE.exec(text);
     if (whole) {
       const raw = whole[1] ?? "";
-      occurrences.push({ raw, reference: parseReference(raw), whole: true });
+      occurrences.push({ raw, reference: parseReference(raw), whole: true, path });
       return;
     }
     for (const match of text.matchAll(TEMPLATE)) {
       const raw = match[1] ?? "";
-      occurrences.push({ raw, reference: parseReference(raw), whole: false });
+      occurrences.push({ raw, reference: parseReference(raw), whole: false, path });
     }
   });
   return occurrences;
@@ -102,13 +103,17 @@ function requireReference(raw: string): TemplateReference {
   return reference;
 }
 
-function visitStrings(value: JsonValue, visit: (text: string) => void): void {
+function visitStrings(
+  value: JsonValue,
+  visit: (text: string, path: ReadonlyArray<string | number>) => void,
+  path: ReadonlyArray<string | number> = [],
+): void {
   if (typeof value === "string") {
-    visit(value);
+    visit(value, path);
   } else if (Array.isArray(value)) {
-    for (const item of value) visitStrings(item, visit);
+    value.forEach((item, index) => visitStrings(item, visit, [...path, index]));
   } else if (isJsonObject(value)) {
-    for (const item of Object.values(value)) visitStrings(item, visit);
+    for (const [key, item] of Object.entries(value)) visitStrings(item, visit, [...path, key]);
   }
 }
 

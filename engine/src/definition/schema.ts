@@ -47,7 +47,10 @@ export const outputSpecSchema = z.strictObject({
   required: z.boolean().default(true),
 });
 
-/** 同一节点内产物路径不能重复，也不能互相嵌套。 */
+/**
+ * 同一节点内产物路径不能重复，也不能互相嵌套。
+ * 按大小写不敏感比较：macOS / Windows 默认文件系统上 `A.md` 与 `a.md` 是同一个文件。
+ */
 function checkDistinctOutputPaths(
   nodeId: string,
   outputs: Record<string, { path: string }>,
@@ -55,7 +58,7 @@ function checkDistinctOutputPaths(
 ): void {
   const seen: Array<{ name: string; normalized: string }> = [];
   for (const [name, spec] of Object.entries(outputs)) {
-    const normalized = normalizeOutputPath(spec.path);
+    const normalized = normalizeOutputPath(spec.path).toLowerCase();
     const clash = seen.find(
       (other) =>
         other.normalized === normalized ||
