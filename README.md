@@ -78,4 +78,4 @@ npm i ./cli/possicode-kora-wf-*.tgz # 本地安装刚打包的 CLI（一次只�
 
 ## License
 
-[MIT](cli/LICENSE)
+[MIT](LICENSE)
