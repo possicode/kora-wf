@@ -41,12 +41,12 @@ kora-wf 技能 ──调用──> run.mjs（engine CLI）──读写──> <c
 engine/                    @possicode/kora-wf-engine（私有，不发布）
   src/
     bin.ts                 宿主适配：组装 EngineEnv，调用 CLI
-    index.ts               对外只读入口（board 唯一依赖点）
+    index.ts               对外只读入口（board / CLI 共用）
     protocol/              命令输入输出、context、错误码、JSON 类型
     definition/            YAML schema、模板、图、校验、参数、来源与快照
     run/                   run.json schema、事件、apply、派生、不变量、布局、存储
     artifacts/             产物类型注册表与扫描
-    engine/                调度、输入解析、派发、返回生成、守卫、命令
+    orchestration/         调度、输入解析、派发、返回生成、守卫、命令
     cli/                   命令注册、argv 解析、notify
   tests/                   vitest
 
@@ -54,10 +54,10 @@ cli/                       @possicode/kora-wf（唯一发布物）
   src/
     cli.ts                 注册 install / board
     commands/              install.ts、board.ts
-    installer.ts           增量安装
+    installer.ts           随包合并、bundle 预检与安装
     scope.ts               project / user 安装级别
   scripts/
-    prepare-skills.mjs     .agents/skills → cli/skills
+    prepare-skills.mjs     .agents/skills + template → cli/skills
     assemble-web.mjs       board/web/dist → cli/web
   esbuild.config.mjs       打包 dist/cli.js
   skills/                 构建产物（gitignore）
@@ -70,9 +70,8 @@ board/                     board 功能，整体不发布
   web/                     React 前端
 
 .agents/skills/            仓库自用的一套已安装技能
-  kora-wf/                 驱动技能 + workflows/*.yaml + scripts/run.mjs（构建产物）
-  webapp-*/                四个节点技能
-templates/SKILL.md         新建节点技能的模板
+  kora-wf/                 驱动技能 + workflows/*.yaml + templates + scripts/run.mjs
+  kw-*/                    除 kora-wf 外的全部节点技能
 scripts/check-package-graph.mjs  包图门禁
 pnpm-workspace.yaml        engine / cli / board/* 与共享依赖 catalog
 ```
@@ -94,6 +93,7 @@ contract  ←  engine
 contract  ←  server  ←  cli（devDependency，打包时内联）
 contract  ←  web
 engine    ←  server
+engine    ←  cli（devDependency，打包时内联）
 ```
 
 - `contract` 不 import 任何外部包，不出现 `node:*`、`document`、`window`。
@@ -117,11 +117,12 @@ engine    ←  server
 发布物 `kora-wf` 只有两个命令：
 
 ```bash
-kora-wf install [--scope project|user] [--dry-run] [--json]
+kora-wf install [--from <bundle>] [--scope project|user] [--dry-run] [--json]
 kora-wf board
 ```
 
-- `install`：把 `cli/skills` 增量安装到目标根目录的 `.agents/skills/`。
+- `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 bundle，
+  替换其中的技能目录并安装 workflow。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
@@ -134,6 +135,7 @@ node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status compl
                                             [--branch <key>] [--question <text>] [--error <text>]
 node "<skill-dir>/scripts/run.mjs" answer   <run-id> --ticket <t> --text <answer>
 node "<skill-dir>/scripts/run.mjs" retry    <run-id> --node <node-id>
+node "<skill-dir>/scripts/run.mjs" lint     <workflow.yaml> [--skills <dir>]
 ```
 
 `run.mjs` 是 `engine/src/bin.ts` 的 esbuild 产物，位于
@@ -181,13 +183,21 @@ retry: <node-id>
   `"<用户原话>"` 占位符并保证引号转义。
 - `choose_workflow` 用用户选择结果 `start`，不传参数。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
+- 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
+  `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
+  目录并执行只读命令，再把 JSON 结果交给节点。
+- 节点技能要求创建或更新节点技能时，必须复制当前 kora-wf 技能目录下的
+  `templates/SKILL.md`，替换 frontmatter 与正文，不能另造章节结构。仓库内该文件的规范路径是
+  `.agents/skills/kora-wf/templates/SKILL.md`。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
 - 节点由当前 agent 执行，禁止派生子 agent、跳过或合并节点。
 
 ### 3.4 节点技能契约
 
-节点技能从 `templates/SKILL.md` 创建，目录名、frontmatter `name` 与 workflow YAML 的 `skill`
-必须一致；节点 `id` 是工作流内实例名，可与 `skill` 不同。
+节点技能从 `<kora-wf 技能目录>/templates/SKILL.md` 创建，目录名、frontmatter `name` 与
+workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，可与 `skill` 不同。除
+`kora-wf` 驱动技能外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。仓库中的规范路径是
+`.agents/skills/kora-wf/templates/SKILL.md`，构建时随整个技能目录一起复制。
 
 - 技能只按**产物名**描述产物，不写路径和类型；路径与类型只在 workflow YAML 声明，经
   `context.yaml` 下发。
@@ -265,7 +275,7 @@ retry: <node-id>
 3. 所有节点从入口可达。
 4. 所有节点都能到达终点（无出边节点或 `branch` 含 `$end`）。
 5. 模板引用满足上表。
-6. 宿主注入 `skillExists` 时，每个 `skill` 都存在（只在 `start` 检查）。
+6. 宿主注入 `skillExists` 时，每个 `skill` 都存在（`start` 与 `lint` 共用）。
 
 工作流来源与快照：
 
@@ -275,8 +285,27 @@ retry: <node-id>
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照。
   修改 YAML 只影响新 run。
 
-当前内置工作流 `webapp`：`requirements → solution → build → verify`，`verify` 通过
-`rework` 回到 `build`、通过 `passed` 结束，`build` 声明 `max_visits: 5`。
+当前内置工作流 `create-workflow`：
+`intake → design → generate → validate → publish`。intake 固化目标并直接采用当前 kora-wf
+驱动技能所在安装范围；design 产出经用户确认的机器契约，generate 生成定义与新建/修改技能，
+validate 通过 `passed` 进入 publish 或通过 `fix` 回到 generate。`generate` 声明
+`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；全部复用已有技能时 `skills` 为
+可选产物且不产出。
+五个节点的技能名依次为 `kw-create-intake`、`kw-create-design`、`kw-create-generate`、
+`kw-create-validate`、`kw-create-publish`。
+
+create-workflow 的关键约束：
+
+- 安装范围直接取当前 kora-wf 驱动技能所在级别，不暴露 `target_scope` 参数，也不在项目级与
+  用户级之间回退。
+- design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
+  节点、参数、分支和 `reuse` / `create` / `update` 技能动作。
+- generate 的可选 validation 输入在首轮为 `null`，自动返工时读取上一轮报告。
+- publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
+  是否需要新开会话。
+- 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
+- `create-workflow` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
+  `mode` 参数。
 
 ### 4.3 run.json 与派生
 
@@ -285,20 +314,20 @@ retry: <node-id>
 ```json
 {
   "schema": 3,
-  "run_id": "20261201-093000Z-webapp-3fa9c1",
-  "workflow_id": "webapp",
+  "run_id": "20261201-093000Z-weekly-report-3fa9c1",
+  "workflow_id": "weekly-report",
   "workspace_root": "/Users/me/project",
-  "params": { "project_dir": "./app" },
+  "params": { "channel_id": "oc_example" },
   "created_at": "2026-12-01T09:30:00.000+08:00",
   "steps": [
     {
       "seq": 1,
-      "node": "requirements",
+      "node": "collect",
       "status": "completed",
       "started_at": "...",
       "finished_at": "...",
       "interactions": [{ "question": "...", "answer": "..." }],
-      "outputs": { "requirements": { "path": "/abs/.../requirements.md", "type": "file" } }
+      "outputs": { "commits": { "path": "/abs/.../commits.md", "type": "file" } }
     }
   ]
 }
@@ -359,6 +388,10 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 | `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
 | `choose_workflow` | 工作流清单 | `workflows` |
 
+`lint` 是唯一不返回 `action` 的命令，输出
+`{ ok, workflow_id, problems }`，不创建 run、不写文件。`ok` 只表示没有 error；诊断中的 warning
+仍保留在 `problems` 供编排节点展示。
+
 `next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
 确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
 `completed` 恒为数组：无分支一条，有分支每个分支一条。终态与 `choose_workflow` 不带 `next`。
@@ -371,17 +404,16 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 
 ```yaml
 run_id: ...
-workflow: webapp
-node: { id: build, name: 实现并构建前端应用, skill: webapp-build }
+workflow: weekly-report
+node: { id: draft, name: 整理周报草稿, skill: weekly-draft }
 step: 3
 workspace_root: /Users/me/project
-output_directory: /Users/me/project/.workflow/runs/.../steps/003-build/output
+output_directory: /Users/me/project/.workflow/runs/.../steps/003-draft/output
 inputs:
-  requirements: /abs/.../requirements.md
-  project_dir: ./app
-  verification: null
+  commits: /abs/.../commits.md
+  previous_draft: null
 outputs:
-  build_report: { path: build-report.md, type: file, required: true }
+  draft: { path: draft.md, type: file, required: true }
 branches: []
 interactions:
   - { question: ..., answer: ... }
@@ -418,6 +450,7 @@ interactions:
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
 | `choose` | 合并各来源的工作流摘要，坏文件跳过 |
+| `lint` | 只读加载指定 YAML，复用 `start` 的结构、图、引用、循环和可选技能存在性校验；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
 
@@ -447,12 +480,12 @@ protocol      ← 所有层
 definition    → protocol
 run           → protocol
 artifacts     → protocol
-engine        → protocol, definition, run, artifacts
-cli           → protocol, engine
+orchestration → protocol, definition, run, artifacts
+cli           → protocol, orchestration
 bin           → cli
 ```
 
-`definition` 与 `run` 互不依赖：输入解析放在 `engine/`，避免两边互相引用。
+`definition` 与 `run` 互不依赖：输入解析放在 `orchestration/`，避免两边互相引用。
 `engine/tests/layering.test.ts` 固化该方向。
 
 ## 5. Board
@@ -640,7 +673,7 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 ### 6.1 安装
 
-`kora-wf install` 把 `cli/skills`（仓库 `.agents/skills` 的构建副本）合并到：
+默认 `kora-wf install` 把 `cli/skills`（仓库 `.agents/skills` 的构建副本）合并到：
 
 - `--scope project`：当前工作目录，即项目级 `.agents/skills/`。
 - `--scope user`：用户根目录，即 `~/.agents/skills/`。
@@ -651,8 +684,26 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 - 同名文件覆盖，目标中额外文件 / 技能 / 工作流保留，不镜像、不清空。
 - 缺失目录自动创建，文件先写临时文件再 rename。
-- 目标路径类型冲突时记录 conflict，跳过该项，进程退出码 2。
+- 安装器先预检；任一目标路径类型冲突时零写入，返回 conflict 与退出码 2。
 - `--dry-run` 只输出计划；`--json` 输出机器可读结果。
+
+`kora-wf install --from <bundle>` 只安装 bundle，不同时装随包技能。格式：
+
+```text
+bundle/
+  workflow.yaml
+  skills/                  可选
+    <skill-name>/SKILL.md
+```
+
+bundle 安装规则：
+
+- workflow 复用 engine 的完整加载期校验；id 不能是保留项 `create-workflow`。
+- 除驱动技能 `kora-wf` 外，技能名匹配 `^kw-[a-z][a-z0-9-]*$`，且不能使用内置编排技能名。
+- 每个节点技能必须存在于 bundle 或目标范围；目标必须先安装 kora-wf。
+- 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
+- bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
+- `--json` 额外包含 `source`、`workflow_id`、`skills`、`replacedSkills`。
 
 工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
 run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
@@ -674,7 +725,8 @@ pnpm run pack                    # 构建并打包 cli/possicode-kora-wf-<versio
 3. `build`：esbuild 打包 `cli/src/cli.ts` → `cli/dist/cli.js`；内部包 bundle，第三方保持 external，
    并用 metafile 校验产物中的 external import 都在 `cli.dependencies` 里。
 4. `build:engine`：esbuild 打包 `engine/src/bin.ts` → `.agents/skills/kora-wf/scripts/run.mjs`。
-5. `build:skills`：`.agents/skills` → `cli/skills`。
+5. `build:skills`：`.agents/skills` 整目录复制到 `cli/skills`，其中包含
+   `kora-wf/templates/SKILL.md`。
 
 发布清单：`dist/`、`skills/`、`web/`、`README.md`、`LICENSE`。
 
@@ -691,9 +743,9 @@ node cli/dist/cli.js board                           # 当前目录启动 board
 
 | 范围 | 方式 |
 | --- | --- |
-| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest） |
+| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、lint、技能契约） |
 | board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
-| cli | `pnpm --filter @possicode/kora-wf test`（vitest，安装器、安装级别） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，随包安装、bundle 校验、预检与替换） |
 | 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
 | 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
 
@@ -705,6 +757,14 @@ board 手工走查：
 4. 执行一次 engine 写命令后页面自动刷新；重启 board 后 SSE 重连并补拉。
 5. board 未启动时执行 engine 命令，不超过 300ms 返回且不阻塞。
 
+create-workflow 手工走查：
+
+1. 从零新建一个使用新技能的周报工作流，确认目标、节点图和 dry-run 清单。
+2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
+3. 全部复用已有技能时没有 `skills` 产物，bundle 仍可安装并启动。
+4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
+5. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
+
 ## 8. 约定
 
 | 约定 | 内容 |
@@ -715,7 +775,7 @@ board 手工走查：
 | 分层 | engine 与 board server 的依赖方向由测试锁死，不靠 review 记忆 |
 | 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
 | 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
-| 节点技能 | 从 `templates/SKILL.md` 创建；产物只写名字，路径与类型只在 YAML 声明 |
+| 节点技能 | 从 `<kora-wf>/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
 | 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
 
 ## 9. 已废弃，不要沿用

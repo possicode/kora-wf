@@ -9,8 +9,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   definition: ["protocol"],
   run: ["protocol"],
   artifacts: ["protocol"],
-  engine: ["protocol", "definition", "run", "artifacts"],
-  cli: ["protocol", "engine"],
+  orchestration: ["protocol", "definition", "run", "artifacts"],
+  cli: ["protocol", "orchestration"],
 };
 
 const SRC = fileURLToPath(new URL("../src/", import.meta.url));

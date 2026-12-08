@@ -3,11 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect } from "vitest";
 import { parseNodeReport, type RawNodeReport } from "../src/cli/parse.ts";
-import { advanceRun } from "../src/engine/commands/advance.ts";
-import { answerRun } from "../src/engine/commands/answer.ts";
-import { continueRun } from "../src/engine/commands/continue.ts";
-import { retryRun } from "../src/engine/commands/retry.ts";
-import { startRun } from "../src/engine/commands/start.ts";
+import { advanceRun } from "../src/orchestration/commands/advance.ts";
+import { answerRun } from "../src/orchestration/commands/answer.ts";
+import { continueRun } from "../src/orchestration/commands/continue.ts";
+import { retryRun } from "../src/orchestration/commands/retry.ts";
+import { startRun } from "../src/orchestration/commands/start.ts";
 import {
   EngineAction,
   type EngineEnv,

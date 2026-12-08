@@ -139,6 +139,9 @@ importers:
       '@possicode/kora-wf-board-server':
         specifier: workspace:*
         version: link:../board/server
+      '@possicode/kora-wf-engine':
+        specifier: workspace:*
+        version: link:../engine
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11

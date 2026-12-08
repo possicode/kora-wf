@@ -52,11 +52,11 @@ describe("installWorkflowAssets", () => {
           "skills",
           "kora-wf",
           "workflows",
-          "webapp.yaml",
+          "create-workflow.yaml",
         ),
         "utf8",
       ),
-    ).toBe("id: webapp\n");
+    ).toBe("id: create-workflow\n");
     expect(await readFile(path.join(targetRoot, "custom.txt"), "utf8")).toBe(
       "保留我",
     );
@@ -82,7 +82,7 @@ describe("installWorkflowAssets", () => {
           "skills",
           "kora-wf",
           "workflows",
-          "webapp.yaml",
+          "create-workflow.yaml",
         ),
         "utf8",
       ),
@@ -98,8 +98,8 @@ async function createSource(): Promise<string> {
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");
   await mkdir(path.join(workflowSkill, "workflows"), { recursive: true });
   await writeFile(
-    path.join(workflowSkill, "workflows", "webapp.yaml"),
-    "id: webapp\n",
+    path.join(workflowSkill, "workflows", "create-workflow.yaml"),
+    "id: create-workflow\n",
     "utf8",
   );
   return root;

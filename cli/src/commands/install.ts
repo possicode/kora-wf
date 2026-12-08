@@ -1,6 +1,11 @@
 import { createInterface } from "node:readline/promises";
+import path from "node:path";
 import type { Command } from "commander";
-import { type InstallResult, installWorkflowAssets } from "../installer.ts";
+import {
+  type InstallResult,
+  installWorkflowAssets,
+  loadBundle,
+} from "../installer.ts";
 import {
   type InstallScope,
   parseInstallScope,
@@ -11,6 +16,7 @@ interface InstallCommandOptions {
   scope?: string;
   dryRun?: boolean;
   json?: boolean;
+  from?: string;
 }
 
 interface RegisterInstallCommandContext {
@@ -25,18 +31,31 @@ export function registerInstallCommand(
     .command("install")
     .description("安装或更新 workflow skills")
     .option("--scope <scope>", "安装级别：project 或 user")
+    .option("--from <bundle>", "从 bundle 目录安装工作流")
     .option("--dry-run", "只输出计划，不写入文件")
     .option("--json", "输出 JSON")
     .action(async (options: InstallCommandOptions) => {
       try {
         const scope = await resolveInstallScope(options);
         const targetRoot = resolveTargetRoot({ scope });
+        const bundleRoot = options.from ? path.resolve(options.from) : undefined;
+        const bundle = bundleRoot
+          ? await loadBundle(bundleRoot, targetRoot)
+          : undefined;
         const result = await installWorkflowAssets({
-          sourceRoot,
+          sourceRoot: bundleRoot ?? sourceRoot,
           targetRoot,
           ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+          ...(bundle ? { assets: bundle.assets } : {}),
         });
-        printResult(result, { json: options.json === true, scope });
+        printResult(result, {
+          json: options.json === true,
+          scope,
+          source: bundle ? "bundle" : "bundled",
+          ...(bundle
+            ? { workflowId: bundle.workflowId, skills: bundle.skills }
+            : {}),
+        });
         if (result.conflicts.length > 0) process.exitCode = 2;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -113,7 +132,19 @@ function isAbortError(error: unknown): boolean {
 
 function printResult(
   result: InstallResult,
-  { json, scope }: { json: boolean; scope: InstallScope },
+  {
+    json,
+    scope,
+    source,
+    workflowId,
+    skills,
+  }: {
+    json: boolean;
+    scope: InstallScope;
+    source: "bundled" | "bundle";
+    workflowId?: string;
+    skills?: string[];
+  },
 ): void {
   if (json) {
     process.stdout.write(
@@ -125,6 +156,12 @@ function printResult(
               : "succeeded",
           scope,
           ...result,
+          source,
+          ...(workflowId === undefined ? {} : { workflow_id: workflowId }),
+          ...(skills === undefined ? {} : { skills }),
+          replacedSkills: result.replacedDirectories.map((directory) =>
+            path.basename(directory),
+          ),
         },
         null,
         2,
@@ -141,7 +178,14 @@ function printResult(
       `  目标：${result.targetRoot}`,
       `  新增：${result.createdDirectories.length} 个目录，${result.createdFiles.length} 个文件`,
       `  覆盖：${result.updatedFiles.length} 个文件`,
+      `  替换技能：${result.replacedDirectories.length} 个目录`,
       `  冲突：${result.conflicts.length}`,
+      ...(source === "bundle"
+        ? [
+            `  来源：bundle ${result.sourceRoot}（workflow ${workflowId ?? "unknown"}，` +
+              `技能 ${skills?.length ?? 0} 个）`,
+          ]
+        : []),
     ].join("\n") + "\n",
   );
 }

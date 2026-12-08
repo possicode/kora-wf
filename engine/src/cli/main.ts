@@ -1,10 +1,11 @@
 import { Command, CommanderError } from "commander";
-import { advanceRun } from "../engine/commands/advance.ts";
-import { answerRun } from "../engine/commands/answer.ts";
-import { chooseWorkflow } from "../engine/commands/choose.ts";
-import { continueRun } from "../engine/commands/continue.ts";
-import { retryRun } from "../engine/commands/retry.ts";
-import { startRun } from "../engine/commands/start.ts";
+import { advanceRun } from "../orchestration/commands/advance.ts";
+import { answerRun } from "../orchestration/commands/answer.ts";
+import { chooseWorkflow } from "../orchestration/commands/choose.ts";
+import { continueRun } from "../orchestration/commands/continue.ts";
+import { lintWorkflow } from "../orchestration/commands/lint.ts";
+import { retryRun } from "../orchestration/commands/retry.ts";
+import { startRun } from "../orchestration/commands/start.ts";
 import { type EngineEnv, type EngineResult, reportStatuses } from "../protocol/commands.ts";
 import { EngineError, ErrorCode, toErrorResult } from "../protocol/errors.ts";
 import { notifyBoard } from "./notify.ts";
@@ -124,6 +125,20 @@ function buildProgram(
     .requiredOption("--node <id>", "要重试的节点 id")
     .action((runId: string, options: { node: string }) =>
       run(retryRun(env, { runId, node: options.node }), WRITE),
+    );
+
+  command("lint")
+    .description("只读校验工作流定义，返回 lint 结果")
+    .argument("<workflow>", "工作流 YAML 路径")
+    .option("--skills <dir>", "额外检查草稿技能目录")
+    .action((workflowPath: string, options: { skills?: string }) =>
+      run(
+        lintWorkflow(env, {
+          workflowPath,
+          ...(options.skills === undefined ? {} : { skillsDir: options.skills }),
+        }),
+        READ,
+      ),
     );
 
   return program;

@@ -56,6 +56,7 @@
   },
   "devDependencies": {
     "@possicode/kora-wf-board-server": "workspace:*",
+    "@possicode/kora-wf-engine": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "typescript": "catalog:",
