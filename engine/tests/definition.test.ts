@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { dominators } from "../src/definition/graph.ts";
 import { resolveWorkflowParams } from "../src/definition/params.ts";
-import { listWorkflows, loadWorkflow, parseWorkflow } from "../src/definition/source.ts";
+import {
+  inspectWorkflowText,
+  listWorkflows,
+  loadWorkflow,
+  parseWorkflow,
+} from "../src/definition/source.ts";
+import { checkWorkflow } from "../src/definition/validate.ts";
+import * as entry from "../src/index.ts";
 import { parseReference, substituteTemplates } from "../src/definition/templates.ts";
 import { EngineError, ErrorCode } from "../src/protocol/errors.ts";
 import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.ts";
@@ -220,5 +227,80 @@ describe("workflow sources", () => {
     const root = await createRoot();
     await writeWorkflow(root, "other", LINEAR);
     await expect(loadWorkflow(`${root}/workflows`, "other")).rejects.toThrow(/does not match/);
+  });
+});
+
+describe("workflow inspection", () => {
+  const codes = (text: string, options = {}) =>
+    inspectWorkflowText(text, options).diagnostics.map((diagnostic) => diagnostic.code);
+
+  it("collects every graph error at once, with node and path", () => {
+    const inspection = inspectWorkflowText(
+      `id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n  - id: b\n    skill: s\n    next: nobody\n`,
+    );
+    expect(inspection.success).toBe(false);
+    if (inspection.success) return;
+    expect(inspection.diagnostics).toEqual([
+      expect.objectContaining({ code: "unknown_target", node_id: "a", path: "nodes[0].next" }),
+      expect.objectContaining({ code: "unknown_target", node_id: "b", path: "nodes[1].next" }),
+    ]);
+  });
+
+  it("reports structure and YAML syntax problems as diagnostics", () => {
+    const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`);
+    expect(structure.success).toBe(false);
+    if (!structure.success) expect(structure.diagnostics.map((diagnostic) => diagnostic.path)).toContain("nodes[0].skill");
+    expect(codes("id: [")).toEqual(["invalid_structure"]);
+  });
+
+  it("aggregates several reference errors into one thrown message", () => {
+    expectInvalid(
+      `id: w\nnodes:\n  - id: a\n    skill: s\n    inputs:\n      x: \${params.ghost}\n      y: \${env.HOME}\n`,
+      /unknown parameter[\s\S]*unknown expression/,
+    );
+  });
+
+  it("warns about loops without max_visits but still accepts them", () => {
+    const loop = inspectWorkflowText(LOOP);
+    expect(loop.success).toBe(true);
+    expect(loop.diagnostics).toEqual([
+      expect.objectContaining({ code: "unbounded_loop", severity: "warning" }),
+    ]);
+    expect(checkWorkflow(parse(LOOP))).toEqual([
+      expect.objectContaining({ code: "unbounded_loop", severity: "warning" }),
+    ]);
+
+    const bounded = LOOP.replace("    skill: reviewer\n", "    skill: reviewer\n    max_visits: 3\n");
+    expect(checkWorkflow(parse(bounded))).toEqual([]);
+  });
+
+  it("warns when several branch keys lead to the same target", () => {
+    const workflow = parse(`id: w\nnodes:\n  - id: a\n    skill: s\n    branch: { ok: $end, fine: $end }\n`);
+    expect(checkWorkflow(workflow)).toEqual([
+      expect.objectContaining({ code: "duplicate_branch_target", node_id: "a", severity: "warning" }),
+    ]);
+  });
+
+  it("checks skills through the host callback", () => {
+    expect(codes(LINEAR, { skillExists: (skill: string) => skill !== "builder" })).toEqual([
+      "missing_skill",
+    ]);
+    expect(codes(LINEAR, { skillExists: () => true })).toEqual([]);
+  });
+
+  it("keeps output paths that differ only by case distinct", () => {
+    const workflow = parse(
+      `id: w\nnodes:\n  - id: a\n    skill: s\n    outputs:\n      x: { path: A.md }\n      y: { path: a.md }\n`,
+    );
+    expect(workflow.nodes[0]?.outputs).toMatchObject({
+      x: { path: "A.md" },
+      y: { path: "a.md" },
+    });
+  });
+
+  it("is exported from the engine entry", () => {
+    expect(entry.inspectWorkflowText).toBe(inspectWorkflowText);
+    expect(typeof entry.inspectWorkflow).toBe("function");
+    expect(typeof entry.formatDiagnostic).toBe("function");
   });
 });
