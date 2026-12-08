@@ -52,7 +52,12 @@ const PACKAGES = {
   },
   cli: {
     dir: "cli/src",
-    allowed: ["@possicode/kora-wf-board-server", "commander", "node:"],
+    allowed: [
+      "@possicode/kora-wf-board-server",
+      "@possicode/kora-wf-engine",
+      "commander",
+      "node:",
+    ],
   },
 };
 

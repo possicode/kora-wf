@@ -441,7 +441,7 @@ describe("board static", () => {
       staticRoot: web,
     });
 
-    const page = await app.request("/runs/webapp-1", {
+    const page = await app.request("/runs/weekly-report-1", {
       headers: { accept: "text/html,application/xhtml+xml" },
     });
     expect(page.status).toBe(200);

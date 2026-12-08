@@ -4,7 +4,7 @@
 
 kora-wf 命令行工具，提供两个子命令：
 
-- `install`：把 kora-wf 工作流技能（含内置的工作流定义和节点 skill）增量安装到项目或用户根目录。
+- `install`：安装随包技能，并把经过校验的 bundle 安装到项目或用户根目录。
 - `board`：在某个工作目录启动工作流面板，查看该目录下的工作流运行情况。
 
 要求 Node.js >= 22。
@@ -42,11 +42,41 @@ kora-wf skill 的同级目录。
 - 源包中的同名文件会覆盖目标旧文件。
 - 目标中额外的文件、skill 和 workflow 会保留，不会清空或镜像目标目录。
 - 缺失目录会自动创建。
-- 目标路径与源文件类型冲突（例如目标中已有同名目录）会记为 conflict，命令退出码为 2。
+- 安装前会预检全部目标路径；存在类型冲突时零写入，命令退出码为 2。
 - `--dry-run` 只输出计划，不修改文件。
 - `--json` 输出机器可读结果，失败时同样输出 JSON。
 
 重复执行 `install` 即可更新已安装的技能。
+
+## 从 bundle 安装
+
+`create-workflow` 或手工创建的 bundle 可以直接安装：
+
+```bash
+kora-wf install --from ./bundle --scope project --dry-run --json
+kora-wf install --from ./bundle --scope project
+```
+
+bundle 结构：
+
+```text
+bundle/
+  workflow.yaml
+  skills/                  可选；全部复用已有技能时可以没有
+    <skill-name>/SKILL.md
+```
+
+行为：
+
+- workflow 会用 engine 的完整规则校验；保留 id `create-workflow` 不能由 bundle 覆盖。
+- 除驱动技能 `kora-wf` 外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。
+- workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
+- `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
+- bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
+- workflow 文件在全部技能落位后最后原子替换。
+- `--json` 额外返回 `source`、`workflow_id`、`skills`、`replacedSkills`。
+
+kora-wf 技能目录还会随包安装 `templates/SKILL.md`，供 `create-workflow` 生成新节点技能。
 
 ## `kora-wf board`
 

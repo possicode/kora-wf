@@ -1,0 +1,75 @@
+id: create-workflow
+description: 通过对话编排一个工作流：确认目标与节点图，生成定义和节点技能，校验后安装到当前 kora-wf 驱动范围
+
+params:
+  workflow_id:
+    description: 省略时新建工作流；传入已有工作流 id 时修改对应工作流
+
+nodes:
+  - id: intake
+    name: 澄清目标
+    skill: kw-create-intake
+    next: design
+    inputs:
+      workflow_id: ${params.workflow_id?}
+    outputs:
+      goal:
+        path: goal.md
+
+  - id: design
+    name: 设计编排图
+    skill: kw-create-design
+    next: generate
+    inputs:
+      goal: ${nodes.intake.outputs.goal}
+      workflow_id: ${params.workflow_id?}
+    outputs:
+      design:
+        path: design.md
+
+  - id: generate
+    name: 生成定义与节点技能
+    skill: kw-create-generate
+    next: validate
+    max_visits: 3
+    inputs:
+      goal: ${nodes.intake.outputs.goal}
+      design: ${nodes.design.outputs.design}
+      workflow_id: ${params.workflow_id?}
+      validation: ${nodes.validate.outputs.validation?}
+    outputs:
+      workflow:
+        path: workflow.yaml
+      skills:
+        path: skills
+        type: directory
+        required: false
+
+  - id: validate
+    name: 校验定义与技能
+    skill: kw-create-validate
+    branch:
+      passed: publish
+      fix: generate
+    inputs:
+      design: ${nodes.design.outputs.design}
+      workflow: ${nodes.generate.outputs.workflow}
+      skills: ${nodes.generate.outputs.skills?}
+    outputs:
+      validation:
+        path: validation.md
+
+  - id: publish
+    name: 打包并安装
+    skill: kw-create-publish
+    inputs:
+      design: ${nodes.design.outputs.design}
+      workflow: ${nodes.generate.outputs.workflow}
+      skills: ${nodes.generate.outputs.skills?}
+      validation: ${nodes.validate.outputs.validation}
+    outputs:
+      bundle:
+        path: bundle
+        type: directory
+      install_report:
+        path: install-report.md

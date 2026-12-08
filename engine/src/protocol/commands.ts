@@ -12,6 +12,7 @@ import type { JsonObject, JsonValue } from "./json.ts";
  * | advance  | AdvanceInput  | RunProgress    |
  * | answer   | AnswerInput   | RunProgress    |
  * | retry    | RetryInput    | RunProgress    |
+ * | lint     | LintInput     | WorkflowLintResult |
  *
  * 命令错误的输出见 errors.ts。
  */
@@ -26,7 +27,7 @@ export interface EngineEnv {
   dataDir: string;
   /** 工作流目录，存放 <id>.yaml。 */
   workflowDir: string;
-  /** 可选：检查节点执行者是否存在，只在 start 时调用。 */
+  /** 可选：检查节点执行者是否存在，供 start 与 lint 共用。 */
   skillExists?: (skill: string) => boolean;
 }
 
@@ -59,6 +60,11 @@ export interface AnswerInput {
 export interface RetryInput {
   runId: string;
   node: string;
+}
+
+export interface LintInput {
+  workflowPath: string;
+  skillsDir?: string;
 }
 
 // ─── 节点上报 ────────────────────────────────────────────────────────────────
@@ -169,4 +175,18 @@ export interface RunFailed {
 
 export type RunProgress = ExecuteNode | RequestInput | RunSucceeded | RunFailed;
 
-export type EngineResult = ChooseWorkflow | RunProgress;
+export interface WorkflowLintProblem {
+  code: string;
+  severity: "error" | "warning";
+  node_id?: string;
+  path?: string;
+  message: string;
+}
+
+export interface WorkflowLintResult {
+  ok: boolean;
+  workflow_id: string | null;
+  problems: WorkflowLintProblem[];
+}
+
+export type EngineResult = ChooseWorkflow | RunProgress | WorkflowLintResult;

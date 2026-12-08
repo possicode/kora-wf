@@ -61,7 +61,7 @@ export function stepPaths(runDir: string, step: { seq: number; node: string }): 
   };
 }
 
-/** 形如 20261201-093000Z-webapp-3fa9c1。 */
+/** 形如 20261201-093000Z-weekly-report-3fa9c1。 */
 export function newRunId(workflowId: string, now: Date): string {
   const timestamp = now
     .toISOString()

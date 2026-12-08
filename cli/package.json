@@ -1,6 +1,6 @@
 {
   "name": "@possicode/kora-wf",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "kora-wf CLI: install agent workflow skills (with bundled workflow definitions) at project or user scope, and serve the workflow board.",
   "keywords": [
     "agent",
@@ -27,7 +27,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12.0"
   },
   "bin": {
     "kora-wf": "./dist/cli.js"
@@ -56,6 +56,7 @@
   },
   "devDependencies": {
     "@possicode/kora-wf-board-server": "workspace:*",
+    "@possicode/kora-wf-engine": "workspace:*",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
     "typescript": "catalog:",
