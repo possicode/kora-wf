@@ -74,9 +74,9 @@ docs/architecture.md  唯一设计文档
 ## 开发
 
 ```bash
-pnpm i                              # 安装根目录依赖
-pnpm run pack                       # 构建并打包为 cli/possicode-kora-wf-<version>.tgz
-npm i ./cli/possicode-kora-wf-*.tgz # 本地安装刚打包的 CLI（一次只保留一个 tgz）
+pnpm i                                 # 安装根目录依赖
+pnpm run pack                          # 构建并打包为 cli/possicode-kora-wf-<version>.tgz
+npm i ./cli/possicode-kora-wf-*.tgz -g # 本地全局安装刚打包的 CLI（一次只保留一个 tgz）
 ```
 
 ## License
