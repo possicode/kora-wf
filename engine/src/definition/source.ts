@@ -19,10 +19,10 @@ export interface LoadedWorkflow {
   source: string;
 }
 
-/** 一份定义的校验结果：ok 表示没有 error 可以运行；diagnostics 始终带上（ok 时只剩 warning）。 */
+/** 一份定义的校验结果：success 表示没有 error 可以运行；diagnostics 始终带上（success 时只剩 warning）。 */
 export type Inspection =
-  | { ok: true; workflow: Workflow; diagnostics: Diagnostic[] }
-  | { ok: false; diagnostics: Diagnostic[] };
+  | { success: true; workflow: Workflow; diagnostics: Diagnostic[] }
+  | { success: false; diagnostics: Diagnostic[] };
 
 /** 列出全部可用工作流；单个文件解析失败时跳过，不阻断清单。 */
 export async function listWorkflows(dir: string): Promise<WorkflowSummary[]> {
@@ -50,7 +50,7 @@ export async function loadWorkflow(
 
   const text = await readFile(source, "utf8");
   const inspection = inspectWorkflowText(text, options);
-  if (!inspection.ok) throw invalidWorkflow(source, inspection.diagnostics);
+  if (!inspection.success) throw invalidWorkflow(source, inspection.diagnostics);
 
   if (inspection.workflow.id !== name) {
     throw new EngineError(
@@ -68,7 +68,7 @@ export function inspectWorkflowText(text: string, options: ValidateOptions = {})
     document = YAML.parse(text);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, diagnostics: [structureError(message)] };
+    return { success: false, diagnostics: [structureError(message)] };
   }
   return inspectWorkflow(document, options);
 }
@@ -81,7 +81,7 @@ export function inspectWorkflow(document: unknown, options: ValidateOptions = {}
   const parsed = workflowSchema.safeParse(document);
   if (!parsed.success) {
     return {
-      ok: false,
+      success: false,
       diagnostics: parsed.error.issues.map((issue) =>
         structureError(issue.message, z.core.toDotPath(issue.path)),
       ),
@@ -89,8 +89,8 @@ export function inspectWorkflow(document: unknown, options: ValidateOptions = {}
   }
   const diagnostics = checkWorkflow(parsed.data, options);
   return hasError(diagnostics)
-    ? { ok: false, diagnostics }
-    : { ok: true, workflow: parsed.data, diagnostics };
+    ? { success: false, diagnostics }
+    : { success: true, workflow: parsed.data, diagnostics };
 }
 
 /**
@@ -103,7 +103,7 @@ export function parseWorkflow(
   options: ValidateOptions = {},
 ): Workflow {
   const inspection = inspectWorkflow(document, options);
-  if (!inspection.ok) throw invalidWorkflow(origin, inspection.diagnostics);
+  if (!inspection.success) throw invalidWorkflow(origin, inspection.diagnostics);
   return inspection.workflow;
 }
 

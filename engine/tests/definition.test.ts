@@ -238,8 +238,8 @@ describe("workflow inspection", () => {
     const inspection = inspectWorkflowText(
       `id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n  - id: b\n    skill: s\n    next: nobody\n`,
     );
-    expect(inspection.ok).toBe(false);
-    if (inspection.ok) return;
+    expect(inspection.success).toBe(false);
+    if (inspection.success) return;
     expect(inspection.diagnostics).toEqual([
       expect.objectContaining({ code: "unknown_target", node_id: "a", path: "nodes[0].next" }),
       expect.objectContaining({ code: "unknown_target", node_id: "b", path: "nodes[1].next" }),
@@ -248,8 +248,8 @@ describe("workflow inspection", () => {
 
   it("reports structure and YAML syntax problems as diagnostics", () => {
     const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`);
-    expect(structure.ok).toBe(false);
-    if (!structure.ok) expect(structure.diagnostics.map((diagnostic) => diagnostic.path)).toContain("nodes[0].skill");
+    expect(structure.success).toBe(false);
+    if (!structure.success) expect(structure.diagnostics.map((diagnostic) => diagnostic.path)).toContain("nodes[0].skill");
     expect(codes("id: [")).toEqual(["invalid_structure"]);
   });
 
@@ -262,7 +262,7 @@ describe("workflow inspection", () => {
 
   it("warns about loops without max_visits but still accepts them", () => {
     const loop = inspectWorkflowText(LOOP);
-    expect(loop.ok).toBe(true);
+    expect(loop.success).toBe(true);
     expect(loop.diagnostics).toEqual([
       expect.objectContaining({ code: "unbounded_loop", severity: "warning" }),
     ]);
