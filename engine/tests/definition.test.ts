@@ -288,11 +288,14 @@ describe("workflow inspection", () => {
     expect(codes(LINEAR, { skillExists: () => true })).toEqual([]);
   });
 
-  it("treats output paths that differ only by case as the same file", () => {
-    expectInvalid(
+  it("keeps output paths that differ only by case distinct", () => {
+    const workflow = parse(
       `id: w\nnodes:\n  - id: a\n    skill: s\n    outputs:\n      x: { path: A.md }\n      y: { path: a.md }\n`,
-      /outputs "x" and "y"/,
     );
+    expect(workflow.nodes[0]?.outputs).toMatchObject({
+      x: { path: "A.md" },
+      y: { path: "a.md" },
+    });
   });
 
   it("is exported from the engine entry", () => {

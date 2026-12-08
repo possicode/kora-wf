@@ -49,7 +49,7 @@ export const outputSpecSchema = z.strictObject({
 
 /**
  * 同一节点内产物路径不能重复，也不能互相嵌套。
- * 按大小写不敏感比较：macOS / Windows 默认文件系统上 `A.md` 与 `a.md` 是同一个文件。
+ * 按大小写敏感比较：`A.md` 与 `a.md` 是两个不同路径，写法一致性由工作流作者保证。
  */
 function checkDistinctOutputPaths(
   nodeId: string,
@@ -58,7 +58,7 @@ function checkDistinctOutputPaths(
 ): void {
   const seen: Array<{ name: string; normalized: string }> = [];
   for (const [name, spec] of Object.entries(outputs)) {
-    const normalized = normalizeOutputPath(spec.path).toLowerCase();
+    const normalized = normalizeOutputPath(spec.path);
     const clash = seen.find(
       (other) =>
         other.normalized === normalized ||
