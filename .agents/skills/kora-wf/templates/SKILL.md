@@ -8,7 +8,9 @@ description: 创建新的 kora workflow 节点技能时使用的标准骨架；�
 复制本文件到 `.agents/skills/<skill-name>/SKILL.md`，替换 frontmatter 和正文。目录名、
 frontmatter `name` 与 workflow YAML 中节点的 `skill` 必须完全一致。节点 `id` 是工作流内的
 实例名，可以与 `skill` 不同；同一技能可以在一个或多个工作流中被多个节点复用。
-除 `kora-wf` 驱动技能外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。首段必须限定节点职责和边界。
+除 `kora-wf` 驱动技能外，技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属
+workflow YAML 的 `id` 完全一致，不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。
+整体匹配 `^kw-[a-z][a-z0-9-]*$`。首段必须限定节点职责和边界。
 
 ## 输入与输出
 

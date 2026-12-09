@@ -1,5 +1,5 @@
 ---
-name: kw-create-validate
+name: kw-orchestrate-validate
 description: 用引擎 lint 和设计契约交叉检查工作流与节点技能，输出可定位的问题报告并选择通过或返工。
 ---
 
@@ -33,7 +33,8 @@ description: 用引擎 lint 和设计契约交叉检查工作流与节点技能�
 4. 解析设计中唯一的 `yaml workflow-design` 机器契约，比较 workflow id、description、参数、
    节点顺序与集合、技能动作、输入输出、分支、出边和 `max_visits`。
 5. 检查技能动作：`reuse` 在目标范围存在；`create` / `update` 来自草稿技能目录。全部复用时
-   必须没有草稿技能目录。
+   必须没有草稿技能目录。新建或修改的技能名必须是 `kw-<workflow全称>-<节点简写>`：
+   `<workflow全称>` 与定义的 `id` 完全一致，不截断、不缩写。
 6. 不替生成节点修改产物；报告按节点或字段分组，只列需要修复的问题。
 
 ## 节点结果判定

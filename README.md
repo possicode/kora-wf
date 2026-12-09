@@ -58,16 +58,16 @@ docs/architecture.md  唯一设计文档
 ## 工作流
 
 工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
-节点、出边、输入模板和产物声明。当前内置 `create-workflow`，通过
+节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
 `intake → design → generate → validate → publish` 把自然语言目标编排成新工作流；
 校验失败最多自动回到 generate 两次，全部复用已有技能时可以不生成新的节点技能。
 
 - 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
 - 节点技能必须从
   [kora-wf/templates/SKILL.md](.agents/skills/kora-wf/templates/SKILL.md) 复制后替换；除
-  `kora-wf` 外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由
-  YAML 声明。
-- `create-workflow` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。
+  `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
+  `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
+- `orchestrate` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。
 - 用户指令只有三种：新起（指定工作流与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 
 完整协议与设计细节见 [docs/architecture.md](docs/architecture.md)。

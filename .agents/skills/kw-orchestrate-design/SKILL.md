@@ -1,5 +1,5 @@
 ---
-name: kw-create-design
+name: kw-orchestrate-design
 description: 把已确认的工作流目标设计成节点图、参数、技能动作和机器可读契约，并取得用户确认。
 ---
 
@@ -24,13 +24,16 @@ workflow 定义文件，不创建技能实现。
 ## 执行要求
 
 1. 仅从当前 kora-wf 驱动技能所在范围的目标根目录列出可复用节点技能。除驱动技能外，技能名
-   必须匹配 `^kw-[a-z][a-z0-9-]*$`；排除本工作流内置的 kw-create-intake、kw-create-design、
-   kw-create-generate、kw-create-validate、kw-create-publish 和 kw-node-skill。不做跨项目级
-   与用户级回退。
+   必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与设计中的 workflow id 完全一致，
+   不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。整体匹配
+   `^kw-[a-z][a-z0-9-]*$`；排除内置编排技能 kw-orchestrate-intake、kw-orchestrate-design、
+   kw-orchestrate-generate、kw-orchestrate-validate、kw-orchestrate-publish 和 kw-node-skill。
+   不做跨项目级与用户级回退。
 2. 对每个节点标记 `skill_action`：`reuse`、`create` 或 `update`。能复用时优先复用；只有
    修改现有节点技能内容时才用 `update`。
-3. workflow id `create-workflow` 和驱动技能名 `kora-wf` 保留给内置包。其余新建或修改技能一律
-   使用 `kw-` 前缀，匹配 `^kw-[a-z][a-z0-9-]*$`，不能使用上面列出的内置编排技能名。
+3. workflow id `orchestrate` 和驱动技能名 `kora-wf` 保留给内置包。其余新建或修改技能一律
+   使用 `kw-<workflow全称>-<节点简写>`，匹配 `^kw-[a-z][a-z0-9-]*$`，不能使用上面列出的内置
+   编排技能名。
 4. 检查 workflow id 与目标范围已有定义的冲突，检查 `create` 技能名的目录冲突。发现冲突时
    让用户改名，或对已有工作流使用 edit。
 5. 保证入口是第一个节点、所有节点从入口可达且能到达终点、必需引用的来源支配消费节点、

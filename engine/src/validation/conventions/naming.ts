@@ -19,20 +19,20 @@ export const DRIVER_SKILL = "kora-wf";
 export const SKILL_NAME = /^kw-[a-z][a-z0-9-]*$/;
 
 /** 保留工作流 id（内置工作流），用户工作流不能占用。 */
-export const RESERVED_WORKFLOW_IDS: ReadonlySet<string> = new Set(["create-workflow"]);
+export const RESERVED_WORKFLOW_IDS: ReadonlySet<string> = new Set(["orchestrate"]);
 
 /**
- * 保留技能名：专属于驱动与 create-workflow 流程的技能（驱动技能、create-workflow 的编排节点、
+ * 保留技能名：专属于驱动与 orchestrate 流程的技能（驱动技能、orchestrate 的编排节点、
  * 节点技能模板），用户工作流不能复用，bundle 也不能覆盖。
  * 这不是「全部内置技能」：以后新增的通用内置节点技能供用户工作流复用，不要加入此表。
  */
 export const RESERVED_SKILL_NAMES: ReadonlySet<string> = new Set([
   DRIVER_SKILL,
-  "kw-create-intake",
-  "kw-create-design",
-  "kw-create-generate",
-  "kw-create-validate",
-  "kw-create-publish",
+  "kw-orchestrate-intake",
+  "kw-orchestrate-design",
+  "kw-orchestrate-generate",
+  "kw-orchestrate-validate",
+  "kw-orchestrate-publish",
   "kw-node-skill",
 ]);
 

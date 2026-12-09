@@ -124,7 +124,7 @@ describe("workflow lint", () => {
     await writeWorkflow(
       root,
       "named",
-      "id: create-workflow\nnodes:\n  - id: a\n    skill: writer\n    next: b\n  - id: b\n    skill: kw-installed\n",
+      "id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n    next: b\n  - id: b\n    skill: kw-installed\n",
     );
     const env = { ...envFor(root), skillExists: () => true };
     stdout = "";

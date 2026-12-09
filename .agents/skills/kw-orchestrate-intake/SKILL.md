@@ -1,5 +1,5 @@
 ---
-name: kw-create-intake
+name: kw-orchestrate-intake
 description: 澄清用户要编排的工作流目标、参数、产物与安装范围，形成后续设计使用的目标说明。
 ---
 

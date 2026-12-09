@@ -38,7 +38,7 @@ describe("naming conventions", () => {
   });
 
   it("rejects reserved workflow ids and reserved skills", () => {
-    const yaml = `id: create-workflow\nnodes:\n  - id: a\n    skill: kw-create-intake\n`;
+    const yaml = `id: orchestrate\nnodes:\n  - id: a\n    skill: kw-orchestrate-intake\n`;
     expect(runChecks(parse(yaml), [reservedNames])).toEqual([
       expect.objectContaining({ code: "reserved_workflow_id", path: "id" }),
       expect.objectContaining({ code: "reserved_skill_name", node_id: "a", path: "nodes[0].skill" }),

@@ -1,5 +1,5 @@
 ---
-name: kw-create-publish
+name: kw-orchestrate-publish
 description: 把已校验的 workflow 与节点技能组装成 bundle，展示 dry-run 清单并安装到当前 kora-wf 驱动范围。
 ---
 

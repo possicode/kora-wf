@@ -27,7 +27,7 @@ nodes:
       draft: { path: out/draft.md }
 `;
 const BROKEN_GRAPH = `id: sample\nnodes:\n  - id: a\n    skill: kw-a\n    next: ghost\n`;
-const OFF_CONVENTION = `id: create-workflow\nnodes:\n  - id: a\n    skill: writer\n`;
+const OFF_CONVENTION = `id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n`;
 const VALID_DOC = skillDoc("kw-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
 
 describe("startChecks", () => {
@@ -35,7 +35,7 @@ describe("startChecks", () => {
     expect(codes(BROKEN_GRAPH, startChecks({ name: "sample" }))).toEqual(["unknown_target"]);
     expect(codes(NODE, startChecks({ name: "sample", skillExists: () => false }))).toEqual(["missing_skill"]);
     expect(codes(NODE, startChecks({ name: "other" }))).toEqual(["workflow_id_mismatch"]);
-    expect(codes(OFF_CONVENTION, startChecks({ name: "create-workflow" }))).toEqual([]);
+    expect(codes(OFF_CONVENTION, startChecks({ name: "orchestrate" }))).toEqual([]);
   });
 });
 

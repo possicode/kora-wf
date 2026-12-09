@@ -1,5 +1,5 @@
 ---
-name: kw-create-generate
+name: kw-orchestrate-generate
 description: 按已确认的设计生成 workflow 定义和新建或修改节点的技能，并在返工时只修复校验问题。
 ---
 
@@ -28,14 +28,15 @@ description: 按已确认的设计生成 workflow 定义和新建或修改节点
    时失败，不能在下游偷偷改图。
 2. 所有新建或修改的节点技能必须由驱动技能解析当前 kora-wf 技能目录，复制其
    `templates/SKILL.md`，再替换 frontmatter 和正文；不得自行组织另一套章节结构。
-3. 技能目录名、frontmatter `name` 与定义中的 skill 完全一致，且匹配
-   `^kw-[a-z][a-z0-9-]*$`。输入、输出和结果判定完整，可选输入说明何时为 `null`，可选输出
-   说明何时不产出。
+3. 技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与定义的 `id` 完全一致，
+   不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能目录名、frontmatter `name`
+   与定义中的 skill 完全一致，整体匹配 `^kw-[a-z][a-z0-9-]*$`。输入、输出和结果判定完整，
+   可选输入说明何时为 `null`，可选输出说明何时不产出。
 4. 每个技能首段限定职责；执行要求写清步骤、检查项、禁止事项和完成边界。循环节点说明再次
    执行时如何利用上一轮产物。
 5. `update` 技能必须包含更新后的完整目录，不能只写变化文件。`create` 技能名不能与目标已有
    目录冲突。
-6. 禁止创建或修改 kora-wf 驱动技能及内置编排技能，禁止让 workflow id 覆盖 create-workflow。
+6. 禁止创建或修改 kora-wf 驱动技能及内置编排技能，禁止让 workflow id 覆盖 orchestrate。
 7. 技能产物只按名称描述；路径与类型只写在 workflow 定义中。技能不得声明驱动层协议。
 
 ## 交互

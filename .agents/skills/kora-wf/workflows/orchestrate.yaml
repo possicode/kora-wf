@@ -1,4 +1,4 @@
-id: create-workflow
+id: orchestrate
 description: 通过对话编排一个工作流：确认目标与节点图，生成定义和节点技能，校验后安装到当前 kora-wf 驱动范围
 
 params:
@@ -8,7 +8,7 @@ params:
 nodes:
   - id: intake
     name: 澄清目标
-    skill: kw-create-intake
+    skill: kw-orchestrate-intake
     next: design
     inputs:
       workflow_id: ${params.workflow_id?}
@@ -18,7 +18,7 @@ nodes:
 
   - id: design
     name: 设计编排图
-    skill: kw-create-design
+    skill: kw-orchestrate-design
     next: generate
     inputs:
       goal: ${nodes.intake.outputs.goal}
@@ -29,7 +29,7 @@ nodes:
 
   - id: generate
     name: 生成定义与节点技能
-    skill: kw-create-generate
+    skill: kw-orchestrate-generate
     next: validate
     max_visits: 3
     inputs:
@@ -47,7 +47,7 @@ nodes:
 
   - id: validate
     name: 校验定义与技能
-    skill: kw-create-validate
+    skill: kw-orchestrate-validate
     branch:
       passed: publish
       fix: generate
@@ -61,7 +61,7 @@ nodes:
 
   - id: publish
     name: 打包并安装
-    skill: kw-create-publish
+    skill: kw-orchestrate-publish
     inputs:
       design: ${nodes.design.outputs.design}
       workflow: ${nodes.generate.outputs.workflow}

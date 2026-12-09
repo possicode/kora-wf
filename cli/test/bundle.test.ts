@@ -90,9 +90,9 @@ describe("loadBundle", () => {
         name: "reserved workflow id",
         bundle: () =>
           createBundle({
-            workflow: workflow("create-workflow", "kw-existing-writer"),
+            workflow: workflow("orchestrate", "kw-existing-writer"),
           }),
-        message: /Workflow id "create-workflow" is reserved/,
+        message: /Workflow id "orchestrate" is reserved/,
       },
       {
         name: "reserved skill",
@@ -103,11 +103,11 @@ describe("loadBundle", () => {
         message: /reserved skill "kora-wf"/,
       },
       {
-        name: "reserved create-workflow skill",
+        name: "reserved orchestrate skill",
         bundle: () =>
           createBundle({
-            workflow: workflow("custom", "kw-create-intake"),
-            skills: { "kw-create-intake": { "SKILL.md": "skill" } },
+            workflow: workflow("custom", "kw-orchestrate-intake"),
+            skills: { "kw-orchestrate-intake": { "SKILL.md": "skill" } },
           }),
         message: /保留名称，不能覆盖/,
       },

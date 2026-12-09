@@ -46,8 +46,14 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 
 - 必须从 `.agents/skills/kora-wf/templates/SKILL.md` 创建：复制为
   `.agents/skills/<skill-name>/SKILL.md`，并替换 frontmatter 和正文。
-- 除驱动技能 `kora-wf` 外，技能目录名、frontmatter `name` 和 workflow YAML 的 `skill`
-  必须匹配 `^kw-[a-z][a-z0-9-]*$`。workflow id 不是技能名，遵循单独的 workflow id 规则。
+- 技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的
+  `id` 完全一致，不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。示例：
+  workflow `orchestrate` 的 `intake` 节点对应 `kw-orchestrate-intake`。
+  技能目录名、frontmatter `name` 和 workflow YAML 的 `skill` 必须完全一致，且整体匹配
+  `^kw-[a-z][a-z0-9-]*$`。`kora-wf` 驱动技能与模板 `kw-node-skill` 例外。workflow id 不是
+  技能名，遵循单独的 workflow id 规则。
+- 内置编排工作流 `orchestrate` 的 id 与 `kw-orchestrate-*` 技能名保留：用户工作流不能占用该
+  id，也不能复用这些技能。其余按 `kw-<workflow全称>-<节点简写>` 新建的技能允许跨工作流复用。
 - `context.yaml`、`output_directory`、`run.json`、ticket 汇报协议和通用 `status` 协议
   只能由 `kora-wf` 声明，节点技能禁止重复。
 - workflow YAML 是运行时输入输出绑定的唯一来源；节点技能中的输入输出名称必须与其完全一致。
