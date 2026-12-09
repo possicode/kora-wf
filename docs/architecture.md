@@ -531,6 +531,8 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 - 新建：选择工作流、填写参数、复制启动指令。
 - 按 run 快照画图（含分支、循环、回边），叠加节点状态与执行次数。
 - 右侧面板展示节点定义、产物、执行历史。
+- 工作流列表（与新建下拉同源）附参数数、运行次数与最近运行时间；工作流详情按工作流目录中的
+  当前 YAML 画图，不叠加状态，节点面板只展示定义（入口、skill、出边、产物路径、输入）。
 - 生成并复制启动、继续、从节点重跑三类指令。
 - engine 写命令成功后自动刷新。
 
@@ -545,7 +547,7 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 ```text
 board/contract/src/
   index.ts       ApiResponse、接口 DTO、领域类型、BoardEvents
-  codes.ts       GENERAL_RES_CODE、RUN_RES_CODE、ResCodeItem
+  codes.ts       GENERAL_RES_CODE、RUN_RES_CODE、WORKFLOW_RES_CODE、ResCodeItem
   protocol.ts    BOARD_HOST/PORT、API 前缀与 notify 路径、BOARD_EVENT、BoardNotifyRequest
 
 board/server/src/
@@ -556,23 +558,33 @@ board/server/src/
   run/
     read.ts      唯一读 .workflow/runs/ 的地方
     query.ts     把 engine 派生结果投影成页面形状
+  workflow/
+    read.ts      读取工作流目录中的单份定义（只做结构解析）
   events/
     event-bus.ts 按事件名分组的进程内广播
   api/           唯一依赖 hono 的目录
     app.ts       组装 API、静态托管、onError
-    routes.ts    4 个接口 + 未知接口 404
+    routes.ts    5 个接口 + 未知接口 404
     body.ts      读取并校验 JSON 请求体
     response.ts  ApiResult.success / failure
     sse.ts       EventBus → SSE，25s 心跳
 
 board/web/src/
-  main.tsx、app.tsx（BrowserRouter，/ 与 /runs/:runId）
-  api.ts、command.ts、status.ts、format.ts
-  hooks/        use-query、use-run-changes
-  ui/           不认识业务类型的 UI 原语
-  run-list/     列表页、工作区面板、新建弹窗
-  run-detail/   详情页、工具栏、节点面板、执行历史、指令弹窗
-  flow/         流程图容器、布局纯函数、节点组件
+  index.tsx           挂载 RouterProvider
+  routes/             / · /runs/:runId · /workflows · /workflows/:workflowId
+  apis/               请求层（统一 Toast）、接口函数、SSE 订阅
+  configs/            状态展示配置、主题
+  hooks/              use-live-resource（首屏 + SSE 重拉）、use-mount、use-theme
+  utils/              指令文本、格式化、cx
+  components/
+    ui/               不认识业务类型的 UI 原语
+    layout/           顶栏外壳
+    flow/             流程图、节点面板、执行历史；两个详情页共用，不传状态即只看定义
+  pages/
+    run-list/         首页：工作区面板、run 列表、新建弹窗
+    run-detail/       run 详情：工具栏、指令弹窗
+    workflow-list/    工作流列表
+    workflow-detail/  工作流详情：工具栏（无状态、无指令）
 ```
 
 服务端分层由 `board/server/test/board-layers.test.ts` 锁死：
@@ -580,7 +592,7 @@ board/web/src/
 | 层 | 文件 | 允许依赖 |
 | --- | --- | --- |
 | `base` | `errors.ts`、`workspace.ts` | 无 |
-| `domain` | `overview.ts`、`run/` | base |
+| `domain` | `overview.ts`、`run/`、`workflow/` | base |
 | `events` | `events/` | 无 |
 | `api` | `api/` | base、domain、events |
 | `entry` | `index.ts` | base、domain、events、api |
@@ -596,6 +608,7 @@ board 不重复实现 engine 的读取与派生：
 | 磁盘布局 | `runsDir` / `runPaths` / `isRunId`（`engine/src/run/layout.ts`，经 `engine/src/index.ts`） |
 | run 结构版本 | `RUN_SCHEMA_VERSION` |
 | 工作流清单 | `listWorkflows`（解析失败、id 与文件名不符的跳过） |
+| 单份工作流定义 | `inspectWorkflowText`（规则组合为空，只做结构解析）与 `formatDiagnostic` |
 | 派生规则 | `headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` / `pendingQuestion` |
 
 board 只做形状投影，**不字段级校验 engine 写出的文件**。只挡四类情况：
@@ -607,12 +620,22 @@ board 只做形状投影，**不字段级校验 engine 写出的文件**。只�
 | `run.json` 读不出来或不是对象 | `110103` |
 | `workflow.json` 读不出来、不是对象或没有 `nodes` 数组 | `110104` |
 
+工作流详情读工作流目录中的 YAML，查找规则与清单一致（文件名即 id）。只做结构解析、不跑图与技能
+规则：页面只读展示，能否运行仍由 `start` 完整校验。挡三类情况：
+
+| 情况 | 响应码 |
+| --- | --- |
+| 未安装 kora-wf 技能，没有工作流目录 | `120101` |
+| 文件不存在，或 YAML 中的 id 与文件名不一致 | `120102` |
+| 读不出来、YAML 语法或结构不合法 | `120103` |
+
 工作区约定与 engine 宿主适配层一致：
 
 - run 数据根：`<工作目录>/.workflow`，board 只读其中的 `runs/`。
 - 工作流目录：先找项目级 `<root>/.agents/skills/kora-wf`，再找用户级
   `<home>/.agents/skills/kora-wf`，不合并两处；都没安装时为 `null`，每次请求重新检查。
-- 有 run 时一律按 `workflow.json` 快照画图，不读当前 YAML。
+- run 详情一律按 `workflow.json` 快照画图，不读当前 YAML；工作流详情只读当前 YAML，
+  因此同一工作流在两处可能不同（YAML 修改后只影响新 run）。
 
 ### 5.4 HTTP 接口
 
@@ -629,6 +652,7 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 | --- | --- |
 | `POST /api/overview` | 一次返回 `workspace { root, workflow_dir }`、工作流列表、本工作区全部 run（按创建时间倒序） |
 | `POST /api/run` | body `{ run_id }`；返回快照、完整时间线、每个节点派生状态 |
+| `POST /api/workflow` | body `{ workflow_id }`；返回 `{ source, workflow }`，即 YAML 绝对路径与展开默认值后的定义 |
 | `POST /api/notify` | engine 上报 body `{ workspace_root, run_id }`；只广播本工作区，不读写磁盘 |
 | `GET /api/events` | SSE，事件名 `run-changed`，data 为 `{ run_id }`，25s 心跳 |
 
@@ -644,6 +668,9 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 | 110102 | `...SCHEMA_UNSUPPORTED` | run 版本不受支持，需升级 kora-wf |
 | 110103 | `...STATE_INVALID` | run.json 已损坏 |
 | 110104 | `...SNAPSHOT_INVALID` | workflow.json 已损坏 |
+| 120101 | `WORKFLOW_RES_CODE.FIND_WORKFLOW_DETAIL.WORKFLOW_DIR_MISSING` | 未安装 kora-wf 技能 |
+| 120102 | `...WORKFLOW_NOT_FOUND` | 工作流不存在 |
+| 120103 | `...WORKFLOW_INVALID` | 工作流定义无法解析 |
 
 前端自身失败用负数码（连不上 `-1`、响应体不合法 `-2`、其他 `-3`），不与服务端冲突。
 
@@ -657,8 +684,8 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
 4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
    然后经 SSE 广播 `run-changed`。
-5. 前端：列表页任意 run 变化都重拉概览；详情页只在 `run_id` 匹配时重拉；SSE 断线重连成功
-   无条件补拉一次。
+5. 前端：run 列表与工作流列表在任意 run 变化时都重拉概览；run 详情只在 `run_id` 匹配时重拉；
+   SSE 断线重连成功无条件补拉一次。工作流详情只在进入页面时拉一次，不订阅 SSE。
 
 board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重连即可恢复正确状态。
 

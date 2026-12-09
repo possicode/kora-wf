@@ -26,7 +26,7 @@ kora-wf board        # 启动面板 http://127.0.0.1:4173
 ```
 
 安装完成后，在面板「新建」中选择工作流、填写参数并复制启动指令，粘贴到支持 `.agents/skills/`
-约定的 agent 会话即可开始。
+约定的 agent 会话即可开始。面板首页的「工作流」入口列出全部可用工作流，可查看流程图与各节点定义。
 
 `install` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
 [cli/README.md](cli/README.md)。
@@ -48,7 +48,7 @@ cli/                  @possicode/kora-wf：唯一发布物（npm 包）
 board/                board 功能（整体不发布）
   contract/           协议内核：DTO、响应码、常量
   server/             Hono 服务端
-  web/                React 前端（流程图、run 列表与详情）
+  web/                React 前端（run 列表与详情、工作流列表与详情、流程图）
 .agents/skills/       仓库自用的一套技能
   kora-wf/            驱动技能 + workflows/*.yaml + 节点技能模板
   kw-*/               除驱动技能外的全部节点技能
