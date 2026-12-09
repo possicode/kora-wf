@@ -45,6 +45,23 @@ const radiusCls: Record<ButtonSize, string> = {
 	md: "rounded-lg",
 };
 
+/** 按钮外观类名；路由跳转用 `<Link>` 承载时复用，保持与按钮一致。 */
+export function buttonCls(variant: ButtonVariant = "primary", size: ButtonSize = "md"): string {
+	return cx(
+		"inline-flex items-center justify-center whitespace-nowrap select-none",
+		variant === "primary" ? "font-semibold" : "font-medium",
+		"transition-colors duration-200",
+		// 按压反馈：1px 下移，模拟物理按压（transform 非动画，reduced-motion 友好）
+		"active:translate-y-px",
+		// 聚焦描边：中性半透明环，双主题通用
+		"focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none",
+		"disabled:pointer-events-none disabled:opacity-50",
+		variantCls[variant],
+		sizeCls[size],
+		radiusCls[size],
+	);
+}
+
 /** 按钮：双主题通用的基础交互件，聚焦描边与按压反馈与参考项目对齐。 */
 export function Button(props: ButtonProps): ReactElement {
 	const {
@@ -65,20 +82,7 @@ export function Button(props: ButtonProps): ReactElement {
 			disabled={disabled}
 			title={title}
 			onClick={onClick}
-			className={cx(
-				"inline-flex items-center justify-center whitespace-nowrap select-none",
-				variant === "primary" ? "font-semibold" : "font-medium",
-				"transition-colors duration-200",
-				// 按压反馈：1px 下移，模拟物理按压（transform 非动画，reduced-motion 友好）
-				"active:translate-y-px",
-				// 聚焦描边：中性半透明环，双主题通用
-				"focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none",
-				"disabled:pointer-events-none disabled:opacity-50",
-				variantCls[variant],
-				sizeCls[size],
-				radiusCls[size],
-				className,
-			)}
+			className={cx(buttonCls(variant, size), className)}
 		>
 			{prefix && <span className="flex shrink-0 items-center">{prefix}</span>}
 			{children}

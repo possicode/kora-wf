@@ -1,5 +1,10 @@
 import { BOARD_EVENT, GENERAL_RES_CODE } from "@possicode/kora-wf-board-contract";
-import type { BoardOverview, RunChangedEvent, RunDetail } from "@possicode/kora-wf-board-contract";
+import type {
+	BoardOverview,
+	RunChangedEvent,
+	RunDetail,
+	WorkflowDetail,
+} from "@possicode/kora-wf-board-contract";
 import request from "./request";
 
 /**
@@ -16,6 +21,12 @@ export async function fetchOverview(): Promise<BoardOverview | null> {
 /** 详情：单个 run 的快照与节点状态。 */
 export async function fetchRun(runId: string): Promise<RunDetail | null> {
 	const { code, data } = await request.post<RunDetail>("/api/run", { run_id: runId });
+	return code === GENERAL_RES_CODE.SUCCESS.code ? data : null;
+}
+
+/** 工作流详情：工作流目录中当前版本的定义，只画图不叠加状态。 */
+export async function fetchWorkflow(workflowId: string): Promise<WorkflowDetail | null> {
+	const { code, data } = await request.post<WorkflowDetail>("/api/workflow", { workflow_id: workflowId });
 	return code === GENERAL_RES_CODE.SUCCESS.code ? data : null;
 }
 

@@ -10,13 +10,15 @@ import { FLOW_PALETTE } from "./flow-palette";
 
 interface Props {
 	workflow: WorkflowDefinition;
-	states: Record<string, NodeState> | undefined;
+	/** 各节点运行状态；不传即只看定义，不画状态标记与产物进度。 */
+	states?: Record<string, NodeState>;
 	selected: string | null;
 	onSelect: (nodeId: string | null) => void;
 }
 
 /** ReactFlow 容器：只负责把运行状态叠加到布局结果上。 */
 export function FlowGraph({ workflow, states, selected, onSelect }: Props): ReactElement {
+	const definition = states === undefined;
 	const [theme] = useTheme();
 	const palette = FLOW_PALETTE[theme];
 	const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
@@ -33,10 +35,11 @@ export function FlowGraph({ workflow, states, selected, onSelect }: Props): Reac
 						state,
 						selected: node.id === selected,
 						progress: nodeProgress(node.data.node, state),
+						definition,
 					},
 				};
 			}),
-		[layout, states, selected],
+		[layout, states, selected, definition],
 	);
 
 	const edges = useMemo(

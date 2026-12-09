@@ -1,26 +1,30 @@
 import type { ReactElement, ReactNode } from "react";
-import type { NodeState, RunDetail, WorkflowNode } from "@possicode/kora-wf-board-contract";
-import { ArtifactPath, Badge, Button, Callout, IconButton } from "@src/components";
+import type { JsonValue, NodeState, RunDetail, WorkflowNode } from "@possicode/kora-wf-board-contract";
+import { ArtifactPath, Badge, Button, Callout, IconButton } from "@src/components/ui";
 import { NODE_STATUS } from "@src/configs";
 import { KoraCloseIcon, KoraWarningIcon } from "@src/icons";
 import { StepHistory } from "./step-history";
 
 interface Props {
 	node: WorkflowNode;
-	/** 当前展示的 run；没有 run 时只展示定义。 */
-	run: RunDetail | undefined;
-	onRetry: () => void;
+	/** 当前展示的 run；不传时只展示定义（工作流详情页）。 */
+	run?: RunDetail;
+	/** 是否入口节点；只在定义视图里标出。 */
+	entry?: boolean;
+	/** 有 run 时才有重跑入口。 */
+	onRetry?: () => void;
 	onClose: () => void;
 }
 
 /** 右侧节点详情：定义、产物、执行历史与重跑。只读。 */
-export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement {
+export function NodePanel({ node, run, entry = false, onRetry, onClose }: Props): ReactElement {
 	const state: NodeState | undefined = run?.nodes[node.id];
 	const steps = (run?.steps ?? [])
 		.filter((step) => step.node === node.id)
 		.sort((left, right) => right.seq - left.seq);
 	const status = NODE_STATUS[state?.status ?? "idle"];
 	const canRetry = run !== undefined && (state?.visits ?? 0) > 0;
+	const inputs = Object.entries(node.inputs ?? {});
 
 	return (
 		<aside className="flex h-full w-96 shrink-0 flex-col border-l border-c06 bg-c05">
@@ -28,10 +32,23 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 				<div className="min-w-0">
 					<h2 className="truncate text-base font-semibold text-c07">{node.name ?? node.id}</h2>
 					<div className="mt-1.5 flex items-center gap-2 text-xs text-c08">
-						<Badge variant={status.variant} dot size="sm">
-							{status.label}
-						</Badge>
-						{state && state.visits > 0 && <span>执行 {state.visits} 次</span>}
+						{run ? (
+							<>
+								<Badge variant={status.variant} dot size="sm">
+									{status.label}
+								</Badge>
+								{state && state.visits > 0 && <span>执行 {state.visits} 次</span>}
+							</>
+						) : (
+							<>
+								<span>节点定义</span>
+								{entry && (
+									<Badge variant="brand" size="sm">
+										入口
+									</Badge>
+								)}
+							</>
+						)}
 					</div>
 				</div>
 				<IconButton label="关闭" onClick={onClose}>
@@ -92,12 +109,32 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 											</span>
 											{spec.required && <Badge size="sm">必需</Badge>}
 										</ArtifactPath>
+										{!run && (
+											<p className="mt-1 truncate font-mono text-[11px] text-c08" title={spec.path}>
+												{spec.path}
+											</p>
+										)}
 									</li>
 								);
 							})}
 						</ul>
 					)}
 				</Section>
+
+				{inputs.length > 0 && (
+					<Section title="输入">
+						<ul className="space-y-1.5">
+							{inputs.map(([key, value]) => (
+								<li key={key} className="rounded-md border border-c06 px-2.5 py-2">
+									<div className="truncate font-mono text-[13px] text-c07">{key}</div>
+									<pre className="mt-1 font-mono text-[11px] break-all whitespace-pre-wrap text-c08">
+										{jsonText(value)}
+									</pre>
+								</li>
+							))}
+						</ul>
+					</Section>
+				)}
 
 				{run && (
 					<Section title="执行历史">
@@ -106,7 +143,7 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 				)}
 			</div>
 
-			{run && (
+			{run && onRetry && (
 				<footer className="border-t border-c06 p-4">
 					<Button
 						disabled={!canRetry}
@@ -120,6 +157,11 @@ export function NodePanel({ node, run, onRetry, onClose }: Props): ReactElement 
 			)}
 		</aside>
 	);
+}
+
+/** 输入值：字符串原样，其余按 JSON 缩进展示。 */
+function jsonText(value: JsonValue): string {
+	return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }): ReactElement {

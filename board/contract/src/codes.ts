@@ -6,6 +6,7 @@
  * - MM/SS/XX 格式：用于模块级业务错误
  *   - MM：模块标识（11-99）
  *     - 11：run 模块
+ *     - 12：工作流模块
  *   - SS：服务标识（01-99），对应一个接口或操作
  *   - XX：服务内具体错误（01-99）
  *
@@ -30,5 +31,13 @@ export const RUN_RES_CODE = {
     SCHEMA_UNSUPPORTED: { code: 110102, msg: "run 数据版本不受支持，请升级 kora-wf" },
     STATE_INVALID: { code: 110103, msg: "run.json 已损坏" },
     SNAPSHOT_INVALID: { code: 110104, msg: "工作流快照 workflow.json 已损坏" },
+  },
+} as const satisfies Record<string, Record<string, ResCodeItem>>;
+
+export const WORKFLOW_RES_CODE = {
+  FIND_WORKFLOW_DETAIL: {
+    WORKFLOW_DIR_MISSING: { code: 120101, msg: "未安装 kora-wf 技能，没有可用的工作流目录" },
+    WORKFLOW_NOT_FOUND: { code: 120102, msg: "工作流不存在" },
+    WORKFLOW_INVALID: { code: 120103, msg: "工作流定义无法解析" },
   },
 } as const satisfies Record<string, Record<string, ResCodeItem>>;

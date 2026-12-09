@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from "react";
 import { Link } from "react-router";
-import { Badge, Button, EmptyState } from "@src/components";
+import { Badge, Button, EmptyState, buttonCls } from "@src/components";
 import { RUN_STATUS } from "@src/configs";
-import { KoraArrowIcon, KoraPlusIcon } from "@src/icons";
+import { KoraArrowIcon, KoraFlowIcon, KoraPlusIcon } from "@src/icons";
 import { formatTime } from "@src/utils";
 import { NewRunDialog } from "./new-run-dialog";
 import { useRunList } from "./use-run-list";
@@ -29,18 +29,23 @@ export function RunListPage(): ReactElement {
 				<div className="flex items-start justify-between gap-4">
 					<div>
 						<h2 className="text-lg font-semibold text-c07">运行记录</h2>
-						<p className="mt-0.5 text-sm text-c08">点击任意记录进入工作流详情。</p>
+						<p className="mt-0.5 text-sm text-c08">点击任意记录进入运行详情。</p>
 					</div>
-					<Button
-						size="sm"
-						disabled={!canCreate}
-						onClick={() => setCreating(true)}
-						title={canCreate ? undefined : "当前没有可用的工作流"}
-						prefix={<KoraPlusIcon className="size-3.5" />}
-						className="shrink-0"
-					>
-						新建
-					</Button>
+					<div className="flex shrink-0 items-center gap-2">
+						<Link to="/workflows" className={buttonCls("secondary", "sm")}>
+							<KoraFlowIcon className="size-3.5" />
+							工作流
+						</Link>
+						<Button
+							size="sm"
+							disabled={!canCreate}
+							onClick={() => setCreating(true)}
+							title={canCreate ? undefined : "当前没有可用的工作流"}
+							prefix={<KoraPlusIcon className="size-3.5" />}
+						>
+							新建
+						</Button>
+					</div>
 				</div>
 
 				<WorkspacePanel workspace={workspace} />
