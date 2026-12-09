@@ -1,6 +1,6 @@
-import { dominators, findNode } from "../graph.ts";
-import type { Workflow, WorkflowNode } from "../schema.ts";
-import { type TemplateReference, templateOccurrences } from "../templates.ts";
+import { dominators, findNode } from "../../definition/graph.ts";
+import type { Workflow, WorkflowNode } from "../../definition/schema.ts";
+import { type TemplateReference, templateOccurrences } from "../../definition/templates.ts";
 import {
   CheckStage,
   type Diagnostic,
@@ -8,7 +8,7 @@ import {
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
-} from "./check.ts";
+} from "../../definition/check.ts";
 
 /**
  * inputs 中的模板引用：

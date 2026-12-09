@@ -44,7 +44,7 @@ export { formatDiagnostic, inspectWorkflowText } from "./definition/inspect.ts";
 export type { Inspection } from "./definition/inspect.ts";
 export type { Diagnostic, DiagnosticSeverity } from "./protocol/diagnostics.ts";
 export { DiagnosticCode } from "./protocol/diagnostics.ts";
-export { RESERVED_SKILL_NAMES, SKILL_NAME } from "./conventions/index.ts";
+export { RESERVED_SKILL_NAMES, SKILL_NAME } from "./validation/conventions/index.ts";
 export { bundleChecks } from "./validation/scenarios.ts";
 export type { BundleCheckOptions } from "./validation/scenarios.ts";
 

@@ -1,4 +1,4 @@
-import { CheckStage, DiagnosticCode, DiagnosticResult, type WorkflowCheck } from "./check.ts";
+import { CheckStage, DiagnosticCode, DiagnosticResult, type WorkflowCheck } from "../../definition/check.ts";
 
 /** 工作流 id 与来源文件名一致；按名称从工作流目录加载时使用。 */
 export function workflowIdMatches(name: string): WorkflowCheck {

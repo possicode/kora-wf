@@ -1,5 +1,5 @@
 /**
- * 工作流诊断：校验规则（definition/checks、conventions）的统一产出，也是 lint 命令的输出项。
+ * 工作流诊断：校验规则（validation/rules、validation/conventions）的统一产出，也是 lint 命令的输出项。
  * 每条诊断的 code 必须来自 DiagnosticCode，消费方可按 code 稳定判断，不依赖 message 文本。
  */
 

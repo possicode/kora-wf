@@ -5,7 +5,7 @@ import {
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
-} from "../definition/checks/index.ts";
+} from "../../definition/check.ts";
 
 /**
  * 技能与工作流的命名约定。属于宿主与分发约定，不影响 engine 能否运行一个工作流：

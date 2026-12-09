@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { inspectWorkflowText } from "../src/definition/inspect.ts";
-import type { WorkflowCheck } from "../src/definition/checks/index.ts";
+import type { WorkflowCheck } from "../src/definition/check.ts";
 import {
   bundleChecks,
   lintChecks,

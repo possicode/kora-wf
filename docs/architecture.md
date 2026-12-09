@@ -43,9 +43,11 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
     bin.ts                 宿主适配：组装 EngineEnv，调用 CLI
     index.ts               对外只读入口（board / CLI 共用）
     protocol/              命令输入输出、context、错误码、诊断（形状与 code）、JSON 类型
-    definition/            YAML schema、模板、图、校验入口与单条规则（checks/）、参数、来源与快照
-    conventions/           宿主与技能约定的单条规则：kw- 命名、保留名称、SKILL.md 契约
-    validation/            校验场景：每个入口执行哪些规则（scenarios.ts）
+    definition/            工作流定义：YAML schema、模板、图、参数、规则形状与执行器（check.ts）、校验入口、来源与快照
+    validation/            全部校验规则及其组合：想知道「校验了什么」只看这里
+      scenarios.ts         校验场景：每个入口执行哪些规则（唯一组合处）
+      rules/               能否运行的单条规则：图、引用、循环、技能存在、id 与文件名
+      conventions/         宿主与技能约定的单条规则：kw- 命名、保留名称、SKILL.md 契约
     run/                   run.json schema、事件、apply、派生、不变量、布局、存储
     artifacts/             产物类型注册表与扫描
     orchestration/         调度、输入解析、派发、返回生成、守卫、命令
@@ -270,7 +272,7 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 校验先做结构解析，再执行场景给出的规则组合。结构解析固定执行：YAML 结构（`strictObject`，
 未知字段报错）、标识符、产物路径、同节点路径不重叠。结构有问题时只返回结构诊断。
 
-规则都实现为 `WorkflowCheck`（`{ stage, run(workflow) => Diagnostic[] }`），诊断统一由
+规则都实现为 `WorkflowCheck`（`{ stage, run(workflow) => Diagnostic[] }`，与执行器一起定义在 `definition/check.ts`），诊断统一由
 `DiagnosticResult.error` / `DiagnosticResult.warning` 构造（包括结构诊断与 lint 的 `workflow_unreadable`），
 `Diagnostic` 形状与全部 code（`DiagnosticCode`）定义在 `protocol/diagnostics.ts`，lint 的 `problems` 原样输出；由 `runChecks` 按阶段
 执行；一个阶段内的诊断全部收集，该阶段出现 error 就不再执行后续阶段，避免图有缺口时报出连带的噪音。
@@ -278,15 +280,15 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 
 | 阶段 | 规则 | 诊断码 | 位置 |
 | --- | --- | --- | --- |
-| SHAPE | 节点 id 唯一；出边目标存在或为 `$end`；多个分支键指向同一目标（warning） | `duplicate_node_id`、`unknown_target`、`duplicate_branch_target` | `definition/checks/graph.ts` |
-| CONNECTIVITY | 所有节点从入口可达；所有节点都能到达终点 | `unreachable_node`、`unreachable_end` | `definition/checks/graph.ts` |
-| SEMANTICS | 模板引用满足上表 | `unknown_param`、`not_dominating` 等 | `definition/checks/references.ts` |
-| SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `definition/checks/loops.ts` |
-| SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `definition/checks/skills.ts` |
-| SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `definition/checks/source.ts` |
-| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` | `invalid_skill_name` | `conventions/naming.ts` |
-| SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `conventions/naming.ts` |
-| SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `conventions/skill-doc.ts` |
+| SHAPE | 节点 id 唯一；出边目标存在或为 `$end`；多个分支键指向同一目标（warning） | `duplicate_node_id`、`unknown_target`、`duplicate_branch_target` | `validation/rules/graph.ts` |
+| CONNECTIVITY | 所有节点从入口可达；所有节点都能到达终点 | `unreachable_node`、`unreachable_end` | `validation/rules/graph.ts` |
+| SEMANTICS | 模板引用满足上表 | `unknown_param`、`not_dominating` 等 | `validation/rules/references.ts` |
+| SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `validation/rules/loops.ts` |
+| SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `validation/rules/skills.ts` |
+| SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `validation/rules/workflow-id.ts` |
+| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` | `invalid_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `validation/conventions/skill-doc.ts` |
 
 按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
 不嵌套其他组合；`loadWorkflow`、`readWorkflowSnapshot` 只负责读取与错误码，不自行追加规则。
@@ -502,20 +504,20 @@ interactions:
 ```text
 protocol      ← 所有层
 definition    → protocol
-conventions   → protocol, definition
-validation    → protocol, definition, conventions
+validation    → protocol, definition
 run           → protocol
 artifacts     → protocol
-orchestration → protocol, definition, conventions, validation, run, artifacts
+orchestration → protocol, definition, validation, run, artifacts
 cli           → protocol, orchestration
 bin           → cli
 ```
 
 `definition` 与 `run` 互不依赖：输入解析放在 `orchestration/`，避免两边互相引用。
-`definition` 不依赖 `conventions`：engine 能否运行一个工作流与宿主命名、文档约定无关，
+`definition` 只提供机制，不含具体规则：规则形状与执行器（`definition/check.ts`）、校验入口（`inspect.ts`）
+都由调用方传入规则组合；单条规则与场景组合都在 `validation/`。
+`validation/rules` 不依赖 `validation/conventions`：engine 能否运行一个工作流与宿主命名、文档约定无关，
 约定只由 `validation/scenarios.ts` 中需要它的场景（`lint`、bundle 安装）组合进来。
-`validation` 只组合规则、不定义规则，单条规则留在 `definition/checks` 与 `conventions`。
-`engine/tests/layering.test.ts` 固化该方向。
+`engine/tests/layering.test.ts` 固化以上方向。
 
 ## 5. Board
 

@@ -1,6 +1,12 @@
-import { findNode, successorTargets } from "../graph.ts";
-import { END, type Workflow } from "../schema.ts";
-import { CheckStage, DiagnosticCode, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
+import { findNode, successorTargets } from "../../definition/graph.ts";
+import { END, type Workflow } from "../../definition/schema.ts";
+import {
+  CheckStage,
+  DiagnosticCode,
+  DiagnosticResult,
+  type WorkflowCheck,
+  nodePath,
+} from "../../definition/check.ts";
 
 /**
  * 有回边且环上没有任何 max_visits 的强连通分量 = 可以无限自动循环去烧模型预算。

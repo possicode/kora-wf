@@ -5,12 +5,8 @@ import {
   DiagnosticCode,
   DiagnosticResult,
   type WorkflowCheck,
-  boundedLoops,
-  graphChecks,
   runChecks,
-  skillsExist,
-  validReferences,
-} from "../src/definition/checks/index.ts";
+} from "../src/definition/check.ts";
 import { dominators } from "../src/definition/graph.ts";
 import {
   formatDiagnostic,
@@ -23,6 +19,12 @@ import { listWorkflows, loadWorkflow } from "../src/definition/source.ts";
 import * as entry from "../src/index.ts";
 import { parseReference, substituteTemplates } from "../src/definition/templates.ts";
 import { EngineError, ErrorCode } from "../src/protocol/errors.ts";
+import {
+  boundedLoops,
+  graphChecks,
+  skillsExist,
+  validReferences,
+} from "../src/validation/rules/index.ts";
 import { bundleChecks, startChecks } from "../src/validation/scenarios.ts";
 import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.ts";
 

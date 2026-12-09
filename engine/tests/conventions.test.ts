@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { runChecks } from "../src/definition/checks/index.ts";
+import { runChecks } from "../src/definition/check.ts";
 import { parseWorkflow } from "../src/definition/inspect.ts";
 import {
   inspectSkillDoc,
   reservedNames,
   skillDocs,
   skillNamePattern,
-} from "../src/conventions/index.ts";
+} from "../src/validation/conventions/index.ts";
 import { skillDoc } from "./fixture.ts";
 
 function parse(yaml: string) {

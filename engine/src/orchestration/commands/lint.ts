@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { DiagnosticCode, DiagnosticResult } from "../../definition/checks/index.ts";
+import { DiagnosticCode, DiagnosticResult } from "../../definition/check.ts";
 import { inspectWorkflowText } from "../../definition/inspect.ts";
 import type { EngineEnv, LintInput, WorkflowLintResult } from "../../protocol/commands.ts";
 import { lintChecks } from "../../validation/scenarios.ts";

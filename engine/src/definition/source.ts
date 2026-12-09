@@ -5,7 +5,7 @@ import YAML from "yaml";
 import type { WorkflowSummary } from "../protocol/commands.ts";
 import { EngineError, ErrorCode } from "../protocol/errors.ts";
 import { WORKFLOW_NAME, type Workflow, workflowSummarySchema } from "./schema.ts";
-import type { WorkflowCheck } from "./checks/index.ts";
+import type { WorkflowCheck } from "./check.ts";
 import { inspectWorkflowText, invalidWorkflow, parseWorkflow } from "./inspect.ts";
 
 /**

@@ -1,17 +1,17 @@
+import type { WorkflowCheck } from "../definition/check.ts";
+import { reservedNames, skillDocs, skillNamePattern } from "./conventions/index.ts";
 import {
-  type WorkflowCheck,
   boundedLoops,
   graphChecks,
   skillsExist,
   validReferences,
   workflowIdMatches,
-} from "../definition/checks/index.ts";
-import { reservedNames, skillDocs, skillNamePattern } from "../conventions/index.ts";
+} from "./rules/index.ts";
 
 /**
  * 工作流校验的全部场景。每个入口只调用这里的一个函数；想知道某个入口校验了什么，只看这个文件。
  * 结构校验（YAML 语法与 workflow schema）由 inspectWorkflow 固定先执行，不在规则列表中。
- * 单条规则定义在 definition/checks（能否运行）与 conventions（命名与技能文档约定）。
+ * 单条规则定义在 rules/（能否运行）与 conventions/（命名与技能文档约定）。
  *
  * | 场景        | 函数           | 调用方                                                      |
  * | ----------- | -------------- | ----------------------------------------------------------- |

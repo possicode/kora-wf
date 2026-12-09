@@ -6,9 +6,9 @@ import {
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
-} from "../definition/checks/index.ts";
-import type { WorkflowNode } from "../definition/schema.ts";
-import { reportStatuses } from "../protocol/commands.ts";
+} from "../../definition/check.ts";
+import type { WorkflowNode } from "../../definition/schema.ts";
+import { reportStatuses } from "../../protocol/commands.ts";
 
 /**
  * 节点技能文档（SKILL.md）契约，与 `kora-wf/templates/SKILL.md` 保持一致：

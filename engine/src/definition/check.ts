@@ -1,11 +1,12 @@
-import type { Diagnostic, DiagnosticCode } from "../../protocol/diagnostics.ts";
-import type { Workflow } from "../schema.ts";
+import type { Diagnostic, DiagnosticCode } from "../protocol/diagnostics.ts";
+import type { Workflow } from "./schema.ts";
 
 /**
  * 工作流校验的统一形状：每条规则是一个 WorkflowCheck，只读已通过结构校验的工作流，返回诊断。
  * 规则需要的外部能力（技能是否存在、技能文档内容、期望的文件名）由工厂函数在构造时捕获，
  * 规则本身保持纯函数；调用方按场景挑选规则组合，交给 runChecks 执行。
  *
+ * 本文件只定义机制（形状、执行、诊断构造）；单条规则与场景组合都在 validation/。
  * 诊断形状与 code 定义在 protocol/diagnostics.ts（lint 原样输出），这里只负责构造与执行。
  */
 
@@ -13,7 +14,7 @@ export {
   type Diagnostic,
   DiagnosticCode,
   type DiagnosticSeverity,
-} from "../../protocol/diagnostics.ts";
+} from "../protocol/diagnostics.ts";
 
 /**
  * 执行阶段：前一阶段有 error 时不再执行后续阶段，避免图有缺口时连带报出噪音。

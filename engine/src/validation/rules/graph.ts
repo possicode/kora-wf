@@ -1,5 +1,5 @@
-import { findNode, nodesReachingEnd, reachableFromEntry, successorTargets } from "../graph.ts";
-import { END, type Workflow, type WorkflowNode } from "../schema.ts";
+import { findNode, nodesReachingEnd, reachableFromEntry, successorTargets } from "../../definition/graph.ts";
+import { END, type Workflow, type WorkflowNode } from "../../definition/schema.ts";
 import {
   CheckStage,
   type Diagnostic,
@@ -7,7 +7,7 @@ import {
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
-} from "./check.ts";
+} from "../../definition/check.ts";
 
 /** 控制图的形态与连通性。 */
 

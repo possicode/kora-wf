@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
-import { inspectSkillDoc, skillDocs, skillNamePattern } from "../src/conventions/index.ts";
+import { inspectSkillDoc, skillDocs, skillNamePattern } from "../src/validation/conventions/index.ts";
 import type { Workflow } from "../src/definition/schema.ts";
 import { inspectWorkflow, parseWorkflow } from "../src/definition/inspect.ts";
 import { EngineAction } from "../src/protocol/commands.ts";

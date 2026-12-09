@@ -9,7 +9,7 @@ import {
   type WorkflowCheck,
   hasError,
   runChecks,
-} from "./checks/index.ts";
+} from "./check.ts";
 
 /**
  * 工作流定义的校验入口：结构校验固定先执行，再执行调用方给出的规则组合（见 validation/scenarios.ts）。

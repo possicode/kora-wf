@@ -1,4 +1,10 @@
-import { CheckStage, DiagnosticCode, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
+import {
+  CheckStage,
+  DiagnosticCode,
+  DiagnosticResult,
+  type WorkflowCheck,
+  nodePath,
+} from "../../definition/check.ts";
 
 /** 每个节点的执行者都存在；存在性由宿主判断，engine 只把 skill 当作不透明名称。 */
 export function skillsExist(skillExists: (skill: string) => boolean): WorkflowCheck {
