@@ -1,19 +1,22 @@
 import { useState, type ReactElement } from "react";
 import type { WorkflowSummary } from "@possicode/kora-wf-board-contract";
-import { CommandBlock, Field, Modal, Select, TextInput } from "@src/components";
 import { defaultValues, missingParams, startCommand } from "@src/utils";
+import { CommandBlock, Field, Modal, Select, TextInput } from "./ui";
 
 interface Props {
 	workflows: WorkflowSummary[];
 	workspaceRoot: string;
+	/** 打开时默认选中的工作流；缺省用第一个。 */
+	initialWorkflowId?: string;
 	onClose: () => void;
 }
 
-/** 新建运行：选工作流、填参数、复制启动指令；board 自身不执行引擎命令。 */
-export function NewRunDialog({ workflows, workspaceRoot, onClose }: Props): ReactElement | null {
-	const [workflowId, setWorkflowId] = useState(workflows[0]?.id ?? "");
-	const workflow = workflows.find((item) => item.id === workflowId) ?? workflows[0];
-	const [values, setValues] = useState(() => defaultValues(workflow?.params ?? {}));
+/** 新建运行：选工作流、填参数、复制启动指令；board 自身不执行引擎命令。run 列表与工作流预览共用。 */
+export function NewRunDialog({ workflows, workspaceRoot, initialWorkflowId, onClose }: Props): ReactElement | null {
+	const initial = workflows.find((item) => item.id === initialWorkflowId) ?? workflows[0];
+	const [workflowId, setWorkflowId] = useState(initial?.id ?? "");
+	const workflow = workflows.find((item) => item.id === workflowId) ?? initial;
+	const [values, setValues] = useState(() => defaultValues(initial?.params ?? {}));
 
 	if (!workflow) return null;
 

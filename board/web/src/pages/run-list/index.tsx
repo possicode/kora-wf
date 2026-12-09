@@ -1,10 +1,9 @@
 import { useState, type ReactElement } from "react";
 import { Link } from "react-router";
-import { Badge, Button, EmptyState, buttonCls } from "@src/components";
+import { Badge, Button, EmptyState, NewRunDialog, buttonCls } from "@src/components";
 import { RUN_STATUS } from "@src/configs";
 import { KoraArrowIcon, KoraFlowIcon, KoraPlusIcon } from "@src/icons";
 import { formatTime } from "@src/utils";
-import { NewRunDialog } from "./new-run-dialog";
 import { useRunList } from "./use-run-list";
 import { WorkspacePanel } from "./workspace-panel";
 
