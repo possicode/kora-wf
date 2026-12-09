@@ -204,26 +204,26 @@ describe("bundled workflows and node skills", () => {
 
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
-    let reuse = expectExecute(await start(root, "orchestrate"), "intake");
-    reuse = expectExecute(await act(root, reuse, { "goal.md": "reuse" }), "design");
-    reuse = expectExecute(await act(root, reuse, { "design.md": "reuse" }), "generate");
-    reuse = expectExecute(
-      await act(root, reuse, { "workflow.yaml": "id: weekly-report\n" }),
+    let kept = expectExecute(await start(root, "orchestrate"), "intake");
+    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "design");
+    kept = expectExecute(await act(root, kept, { "design.md": "keep" }), "generate");
+    kept = expectExecute(
+      await act(root, kept, { "workflow.yaml": "id: weekly-report\n" }),
       "validate",
     );
-    reuse = expectExecute(
+    kept = expectExecute(
       await act(
         root,
-        reuse,
+        kept,
         { "validation.md": "passed" },
         { status: "completed", branch: "passed" },
       ),
       "publish",
     );
-    const allReuse = await act(root, reuse, {
+    const noSkillChange = await act(root, kept, {
       "bundle/workflow.yaml": "id: weekly-report\n",
       "install-report.md": "installed",
     });
-    expect(allReuse).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
+    expect(noSkillChange).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
   });
 });

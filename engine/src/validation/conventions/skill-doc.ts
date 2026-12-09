@@ -116,7 +116,7 @@ export function inspectSkillDoc(text: string, expected: SkillDocExpectation): Sk
 
 /**
  * 每个节点的技能文档满足契约。readSkill 返回 undefined 表示不检查该技能
- * （例如复用的已安装技能），由调用方决定检查范围。
+ * （例如未随草稿提供的已安装技能），由调用方决定检查范围。
  */
 export function skillDocs(readSkill: (skill: string) => string | undefined): WorkflowCheck {
   return {

@@ -33,7 +33,7 @@ describe("workflow lint", () => {
     await writeWorkflow(
       root,
       "valid",
-      "id: valid\nnodes:\n  - id: only\n    skill: kw-worker\n",
+      "id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n",
     );
 
     const result = await lint(root, workflow);
@@ -59,10 +59,10 @@ describe("workflow lint", () => {
         "id: broken",
         "nodes:",
         "  - id: first",
-        "    skill: kw-worker",
+        "    skill: kw-broken-worker",
         "    next: missing",
         "  - id: orphan",
-        "    skill: kw-worker",
+        "    skill: kw-broken-worker",
       ].join("\n"),
     );
     await writeFile(path.join(root, "workflows", "syntax.yaml"), "id: [", "utf8");
@@ -124,7 +124,7 @@ describe("workflow lint", () => {
     await writeWorkflow(
       root,
       "named",
-      "id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n    next: b\n  - id: b\n    skill: kw-installed\n",
+      "id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n    next: b\n  - id: b\n    skill: kw-orchestrate-installed\n",
     );
     const env = { ...envFor(root), skillExists: () => true };
     stdout = "";
@@ -147,7 +147,7 @@ describe("workflow lint", () => {
           "id: reference",
           "nodes:",
           "  - id: only",
-          "    skill: kw-worker",
+          "    skill: kw-reference-worker",
           "    inputs:",
           "      value: ${params.ghost}",
         ].join("\n"),
@@ -159,9 +159,9 @@ describe("workflow lint", () => {
           "id: unreachable",
           "nodes:",
           "  - id: first",
-          "    skill: kw-worker",
+          "    skill: kw-unreachable-worker",
           "  - id: orphan",
-          "    skill: kw-worker",
+          "    skill: kw-unreachable-worker",
         ].join("\n"),
         code: "unreachable_node",
       },
@@ -171,10 +171,10 @@ describe("workflow lint", () => {
           "id: loop",
           "nodes:",
           "  - id: first",
-          "    skill: kw-worker",
+          "    skill: kw-loop-worker",
           "    next: second",
           "  - id: second",
-          "    skill: kw-worker",
+          "    skill: kw-loop-worker",
           "    next: first",
         ].join("\n"),
         code: "unreachable_end",

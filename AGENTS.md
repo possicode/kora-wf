@@ -53,11 +53,12 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
   `^kw-[a-z][a-z0-9-]*$`。`kora-wf` 驱动技能与模板 `kw-node-skill` 例外。workflow id 不是
   技能名，遵循单独的 workflow id 规则。
 - 内置编排工作流 `orchestrate` 的 id 与 `kw-orchestrate-*` 技能名保留：用户工作流不能占用该
-  id，也不能复用这些技能。其余按 `kw-<workflow全称>-<节点简写>` 新建的技能允许跨工作流复用。
+  id，也不能使用这些技能名。按 `kw-<workflow全称>-<节点简写>` 新建的节点技能归所属 workflow
+  所有，不跨 workflow 复用。
 - `context.yaml`、`output_directory`、`run.json`、ticket 汇报协议和通用 `status` 协议
   只能由 `kora-wf` 声明，节点技能禁止重复。
 - workflow YAML 是运行时输入输出绑定的唯一来源；节点技能中的输入输出名称必须与其完全一致。
 - 产物路径和类型只在 workflow YAML 中声明，节点技能只按产物名描述，禁止写产物路径。
-- 节点 `id` 是工作流内的实例名，`skill` 是执行者；二者不要求同名，同一技能可被多个节点复用。
+- 节点 `id` 是工作流内的实例名，`skill` 是执行者；二者不要求同名。
 - 必须包含 `## 输入与输出`，且只使用 `### 输入` 和 `### 输出` 两个子章节。
 - 必须包含 `## 节点结果判定`，只声明领域判定条件，禁止重复 JSON schema。

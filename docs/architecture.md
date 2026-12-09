@@ -196,7 +196,8 @@ retry: <node-id>
 后替换 frontmatter 与正文。目录名、frontmatter `name` 与 workflow YAML 的 `skill` 必须一致；
 节点 `id` 是工作流内实例名，可与 `skill` 不同。除 `kora-wf` 驱动技能外，技能名必须是
 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的 `id` 完全一致，不截断、
-不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`。
+不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`，且以
+`kw-<workflow全称>-` 开头，归所属 workflow 所有，不跨 workflow 复用。
 仓库中的规范路径是 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md`，构建时随整个
 技能目录一起复制。
 
@@ -288,8 +289,8 @@ retry: <node-id>
 | SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `validation/rules/loops.ts` |
 | SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `validation/rules/skills.ts` |
 | SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `validation/rules/workflow-id.ts` |
-| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$`，并遵循 `kw-<workflow全称>-<节点简写>` | `invalid_skill_name` | `validation/conventions/naming.ts` |
-| SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` 且以 `kw-<workflow id>-` 开头 | `invalid_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 不占用保留工作流 id，不使用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
 | SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `validation/conventions/skill-doc.ts` |
 
 按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
@@ -319,7 +320,7 @@ retry: <node-id>
 `intake → design → generate → validate → publish`。intake 固化目标并直接采用当前 kora-wf
 驱动技能所在安装范围；design 产出经用户确认的机器契约，generate 生成定义与新建/修改技能，
 validate 通过 `passed` 进入 publish 或通过 `fix` 回到 generate。`generate` 声明
-`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；全部复用已有技能时 `skills` 为
+`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；没有技能变更时 `skills` 为
 可选产物且不产出。
 五个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-design`、
 `kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-publish`。
@@ -329,7 +330,7 @@ orchestrate 的关键约束：
 - 安装范围直接取当前 kora-wf 驱动技能所在级别，不暴露 `target_scope` 参数，也不在项目级与
   用户级之间回退。
 - design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
-  节点、参数、分支和 `reuse` / `create` / `update` 技能动作。
+  节点、参数、分支和 `create` / `update` / `keep` 技能动作。
 - generate 的可选 validation 输入在首轮为 `null`，自动返工时读取上一轮报告。
 - publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
   是否需要新开会话。
@@ -763,7 +764,7 @@ bundle 安装规则：
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `orchestrate` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
-  不等于全部内置技能；以后新增的通用内置节点技能供用户工作流复用，不加入保留名单。
+  不等于全部内置技能；其他内置技能名不加入保留名单。
 - bundle 的 `skills/` 目录名同样遵守 `kw-` 命名且不能是保留技能名；目标必须先安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
@@ -825,7 +826,7 @@ orchestrate 手工走查：
 
 1. 从零新建一个使用新技能的周报工作流，确认目标、节点图和 dry-run 清单。
 2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
-3. 全部复用已有技能时没有 `skills` 产物，bundle 仍可安装并启动。
+3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
 4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
 5. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
 

@@ -18,7 +18,7 @@ const NODE = `
 id: sample
 nodes:
   - id: write
-    skill: kw-writer
+    skill: kw-sample-writer
     branch: { done: $end, again: write }
     max_visits: 2
     inputs:
@@ -26,9 +26,9 @@ nodes:
     outputs:
       draft: { path: out/draft.md }
 `;
-const BROKEN_GRAPH = `id: sample\nnodes:\n  - id: a\n    skill: kw-a\n    next: ghost\n`;
+const BROKEN_GRAPH = `id: sample\nnodes:\n  - id: a\n    skill: kw-sample-a\n    next: ghost\n`;
 const OFF_CONVENTION = `id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n`;
-const VALID_DOC = skillDoc("kw-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
+const VALID_DOC = skillDoc("kw-sample-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
 
 describe("startChecks", () => {
   it("runs graph rules, skill existence and id = file name, but no conventions", () => {

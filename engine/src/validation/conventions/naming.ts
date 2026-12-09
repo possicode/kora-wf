@@ -23,8 +23,8 @@ export const RESERVED_WORKFLOW_IDS: ReadonlySet<string> = new Set(["orchestrate"
 
 /**
  * 保留技能名：专属于驱动与 orchestrate 流程的技能（驱动技能、orchestrate 的编排节点、
- * 节点技能模板），用户工作流不能复用，bundle 也不能覆盖。
- * 这不是「全部内置技能」：以后新增的通用内置节点技能供用户工作流复用，不要加入此表。
+ * 节点技能模板），用户工作流不能使用，bundle 也不能覆盖。
+ * 这不是「全部内置技能」：其他内置技能名不加入此表。
  */
 export const RESERVED_SKILL_NAMES: ReadonlySet<string> = new Set([
   DRIVER_SKILL,
@@ -36,17 +36,23 @@ export const RESERVED_SKILL_NAMES: ReadonlySet<string> = new Set([
   "kw-node-skill",
 ]);
 
-/** 每个节点的 skill 匹配 `^kw-[a-z][a-z0-9-]*$`；驱动技能名交给 reservedNames 报告。 */
+/**
+ * 每个节点的 skill 匹配 `^kw-[a-z][a-z0-9-]*$`，并以 `kw-<workflow id>-` 开头。
+ * 前缀把技能绑定到所属 workflow，避免一个节点被多个工作流共用后改动互相牵连。
+ * 驱动技能名交给 reservedNames 报告。
+ */
 export const skillNamePattern: WorkflowCheck = {
   stage: CheckStage.SEMANTICS,
   run(workflow) {
     const diagnostics: Diagnostic[] = [];
+    const prefix = `kw-${workflow.id}-`;
     workflow.nodes.forEach((node, index) => {
-      if (node.skill === DRIVER_SKILL || SKILL_NAME.test(node.skill)) return;
+      if (node.skill === DRIVER_SKILL) return;
+      if (SKILL_NAME.test(node.skill) && node.skill.startsWith(prefix)) return;
       diagnostics.push(
         DiagnosticResult.error(
           DiagnosticCode.INVALID_SKILL_NAME,
-          `Node "${node.id}" skill "${node.skill}" must match ${SKILL_NAME.source}`,
+          `Node "${node.id}" skill "${node.skill}" must match ${SKILL_NAME.source} and start with "${prefix}"`,
           { node_id: node.id, path: `${nodePath(index)}.skill` },
         ),
       );

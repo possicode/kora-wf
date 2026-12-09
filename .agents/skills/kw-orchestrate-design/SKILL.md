@@ -1,12 +1,11 @@
 ---
 name: kw-orchestrate-design
-description: 把已确认的工作流目标设计成节点图、参数、技能动作和机器可读契约，并取得用户确认。
+description: 把已确认的目标设计成节点图、参数、技能动作和机器契约，并取得用户确认。用于 orchestrate 的设计节点。
 ---
 
 # 设计工作流编排图
 
-把 `goal` 转成用户可审阅的节点图，并在完成前取得确认。本节点只写设计契约，不生成可执行的
-workflow 定义文件，不创建技能实现。
+把 `goal` 转成用户可审阅的节点图。本节点只写设计契约：不生成 workflow 定义文件，不创建技能实现。
 
 ## 输入与输出
 
@@ -17,39 +16,34 @@ workflow 定义文件，不创建技能实现。
 
 ### 输出
 
-- `design`：包含人读节点表、Mermaid 流转图和唯一一个 info string 为 `yaml workflow-design`
-  的代码块。机器契约固定包含 workflow id、description、params、nodes，以及每个节点的
-  skill、skill_action 和完整输入输出/出边信息。
+- `design`：人读节点表、Mermaid 流转图，以及唯一一个 info string 为 `yaml workflow-design` 的
+  代码块。机器契约固定包含 workflow id、description、params、nodes，以及每个节点的 skill、
+  skill_action 和完整输入输出与出边。
 
 ## 执行要求
 
-1. 仅从当前 kora-wf 驱动技能所在范围的目标根目录列出可复用节点技能。除驱动技能外，技能名
-   必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与设计中的 workflow id 完全一致，
-   不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。整体匹配
-   `^kw-[a-z][a-z0-9-]*$`；排除内置编排技能 kw-orchestrate-intake、kw-orchestrate-design、
-   kw-orchestrate-generate、kw-orchestrate-validate、kw-orchestrate-publish 和 kw-node-skill。
-   不做跨项目级与用户级回退。
-2. 对每个节点标记 `skill_action`：`reuse`、`create` 或 `update`。能复用时优先复用；只有
-   修改现有节点技能内容时才用 `update`。
-3. workflow id `orchestrate` 和驱动技能名 `kora-wf` 保留给内置包。其余新建或修改技能一律
-   使用 `kw-<workflow全称>-<节点简写>`，匹配 `^kw-[a-z][a-z0-9-]*$`，不能使用上面列出的内置
-   编排技能名。
-4. 检查 workflow id 与目标范围已有定义的冲突，检查 `create` 技能名的目录冲突。发现冲突时
-   让用户改名，或对已有工作流使用 edit。
-5. 保证入口是第一个节点、所有节点从入口可达且能到达终点、必需引用的来源支配消费节点、
-   `next` 与 `branch` 互斥，并且 `$end` 只出现在分支目标中。
-6. `workflow_id` 非 `null` 时读取现有定义与技能，只改用户要求的部分，其余保持不变，并在
-   设计中标明改动点。
-7. 人读节点表、Mermaid 图和机器契约必须表达同一内容。安装范围不进入设计契约，由每个执行
-   节点从当前 kora-wf 驱动技能实时解析。
+1. 只在当前 kora-wf 驱动技能所在级别检查名称冲突，不跨级别回退。每个节点技能都以本 workflow
+   的 id 开头：`kw-<workflow全称>-<节点简写>`，`<workflow全称>` 与 workflow id 完全一致，
+   `<节点简写>` 是职责的简短英文标识，整体匹配 `^kw-[a-z][a-z0-9-]*$`。`kora-wf`、
+   `kw-orchestrate-*`、`kw-node-skill` 是保留名，用户工作流不能使用。
+2. 为每个节点标一个 `skill_action`：新建技能用 `create`；修改本 workflow 现有节点技能用
+   `update`；节点与其技能都不变时用 `keep`。技能归本 workflow 所有，`update` / `keep` 只能
+   指向本 workflow 前缀下的技能，不跨 workflow 复用。节点输入输出变化时用 `update` 并同步
+   技能文档。
+3. 保证图可运行：入口是第一个节点，所有节点从入口可达且能到终点，必需引用的来源支配消费节点，
+   `next` 与 `branch` 互斥，`$end` 只出现在分支目标中。最终以 lint 结果为准。
+4. 检查 workflow id 和技能目录是否与目标范围已有内容冲突；冲突时让用户改名，或改为修改已有
+   工作流。
+5. `workflow_id` 非 `null` 时读取现有定义与技能，只改用户要求的部分，并在设计中标明改动点。
+6. 人读节点表、Mermaid 图和机器契约表达同一内容；安装范围不进入契约，由执行节点实时解析。
 
 ## 交互
 
-节点表与流转图直接展示给用户。用户自然语言修改时，同时更新所有设计表达后再次确认。只需在
-职责、输入输出、分支或名称仍存在歧义时提问。
+节点表和流转图直接展示。用户用自然语言修改时，同步更新三种表达后再确认；只在职责、输入输出、
+分支或名称仍有歧义时提问。
 
 ## 节点结果判定
 
-- `waiting`：设计尚未确认、机器契约与展示内容不一致，或仍有 id / 技能名冲突。
+- `waiting`：设计未确认、机器契约与展示内容不一致，或仍有 id / 技能名冲突。
 - `completed`：用户明确确认节点、分支和技能动作，且机器契约完整一致。
 - `failed`：目标无法形成有明确产物的节点，或用户坚持的结构违反引擎约束且拒绝替代方案。

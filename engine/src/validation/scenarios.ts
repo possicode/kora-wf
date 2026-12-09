@@ -67,7 +67,7 @@ export const snapshotChecks: readonly WorkflowCheck[] = [];
 export interface LintCheckOptions {
   /** 草稿目录优先，再回退到宿主安装。 */
   skillExists?: SkillExists | undefined;
-  /** 只读草稿目录中的技能；复用的已安装技能不在编排范围内。 */
+  /** 只读草稿目录中的技能；未随草稿提供的已安装技能不在本次检查范围内。 */
   readSkill?: ReadSkill | undefined;
 }
 

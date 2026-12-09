@@ -62,7 +62,7 @@ bundle 结构：
 ```text
 bundle/
   workflow.yaml
-  skills/                  可选；全部复用已有技能时可以没有
+  skills/                  可选；没有技能变更时可以没有
     <skill-name>/SKILL.md
 ```
 

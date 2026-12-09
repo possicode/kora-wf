@@ -37,6 +37,13 @@ describe("naming conventions", () => {
     expect(codes(yaml, [reservedNames])).toEqual(["reserved_skill_name"]);
   });
 
+  it("binds every skill name to its workflow id", () => {
+    const mismatched = `id: w\nnodes:\n  - id: a\n    skill: kw-other-writer\n`;
+    const matched = `id: w\nnodes:\n  - id: a\n    skill: kw-w-writer\n`;
+    expect(codes(mismatched, [skillNamePattern])).toEqual(["invalid_skill_name"]);
+    expect(codes(matched, [skillNamePattern])).toEqual([]);
+  });
+
   it("rejects reserved workflow ids and reserved skills", () => {
     const yaml = `id: orchestrate\nnodes:\n  - id: a\n    skill: kw-orchestrate-intake\n`;
     expect(runChecks(parse(yaml), [reservedNames])).toEqual([
