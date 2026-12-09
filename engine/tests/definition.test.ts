@@ -1,21 +1,31 @@
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
+import {
+  CheckStage,
+  type WorkflowCheck,
+  runChecks,
+  startChecks,
+} from "../src/definition/checks/index.ts";
 import { dominators } from "../src/definition/graph.ts";
 import { resolveWorkflowParams } from "../src/definition/params.ts";
 import {
+  inspectWorkflow,
   inspectWorkflowText,
   listWorkflows,
   loadWorkflow,
   parseWorkflow,
 } from "../src/definition/source.ts";
-import { checkWorkflow } from "../src/definition/validate.ts";
 import * as entry from "../src/index.ts";
 import { parseReference, substituteTemplates } from "../src/definition/templates.ts";
 import { EngineError, ErrorCode } from "../src/protocol/errors.ts";
 import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.ts";
 
 function parse(yaml: string) {
-  return parseWorkflow(YAML.parse(yaml), "test.yaml");
+  return parseWorkflow(YAML.parse(yaml), "test.yaml", startChecks());
+}
+
+function checkWorkflow(workflow: ReturnType<typeof parse>) {
+  return runChecks(workflow, startChecks());
 }
 
 function expectInvalid(yaml: string, message: RegExp): void {
@@ -215,28 +225,34 @@ describe("workflow sources", () => {
     expect(listed.map((summary) => summary.id)).toEqual(["broken", "linear", "loop"]);
     expect(listed.find((summary) => summary.id === "linear")?.source).toBe(`${dir}/linear.yaml`);
 
-    const loaded = await loadWorkflow(dir, "linear");
+    const loaded = await loadWorkflow(dir, "linear", startChecks());
     expect(loaded.workflow.params.project_dir?.default).toBe("./app");
-    await expect(loadWorkflow(dir, "broken")).rejects.toMatchObject({
+    await expect(loadWorkflow(dir, "broken", startChecks())).rejects.toMatchObject({
       code: ErrorCode.WORKFLOW_INVALID,
     });
-    await expect(loadWorkflow(dir, "ghost")).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+    await expect(loadWorkflow(dir, "ghost", startChecks())).rejects.toMatchObject({
+      code: ErrorCode.NOT_FOUND,
+    });
   });
 
   it("requires the workflow id to match the file name", async () => {
     const root = await createRoot();
     await writeWorkflow(root, "other", LINEAR);
-    await expect(loadWorkflow(`${root}/workflows`, "other")).rejects.toThrow(/does not match/);
+    await expect(loadWorkflow(`${root}/workflows`, "other", [])).rejects.toMatchObject({
+      code: ErrorCode.WORKFLOW_INVALID,
+      message: expect.stringMatching(/does not match file name "other"/),
+    });
   });
 });
 
 describe("workflow inspection", () => {
-  const codes = (text: string, options = {}) =>
-    inspectWorkflowText(text, options).diagnostics.map((diagnostic) => diagnostic.code);
+  const codes = (text: string, checks: readonly WorkflowCheck[] = startChecks()) =>
+    inspectWorkflowText(text, checks).diagnostics.map((diagnostic) => diagnostic.code);
 
   it("collects every graph error at once, with node and path", () => {
     const inspection = inspectWorkflowText(
       `id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n  - id: b\n    skill: s\n    next: nobody\n`,
+      startChecks(),
     );
     expect(inspection.success).toBe(false);
     if (inspection.success) return;
@@ -247,7 +263,7 @@ describe("workflow inspection", () => {
   });
 
   it("reports structure and YAML syntax problems as diagnostics", () => {
-    const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`);
+    const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`, startChecks());
     expect(structure.success).toBe(false);
     if (!structure.success) expect(structure.diagnostics.map((diagnostic) => diagnostic.path)).toContain("nodes[0].skill");
     expect(codes("id: [")).toEqual(["invalid_structure"]);
@@ -261,7 +277,7 @@ describe("workflow inspection", () => {
   });
 
   it("warns about loops without max_visits but still accepts them", () => {
-    const loop = inspectWorkflowText(LOOP);
+    const loop = inspectWorkflowText(LOOP, startChecks());
     expect(loop.success).toBe(true);
     expect(loop.diagnostics).toEqual([
       expect.objectContaining({ code: "unbounded_loop", severity: "warning" }),
@@ -282,10 +298,36 @@ describe("workflow inspection", () => {
   });
 
   it("checks skills through the host callback", () => {
-    expect(codes(LINEAR, { skillExists: (skill: string) => skill !== "builder" })).toEqual([
+    expect(codes(LINEAR, startChecks({ skillExists: (skill: string) => skill !== "builder" }))).toEqual([
       "missing_skill",
     ]);
-    expect(codes(LINEAR, { skillExists: () => true })).toEqual([]);
+    expect(codes(LINEAR, startChecks({ skillExists: () => true }))).toEqual([]);
+  });
+
+  it("stops at the first stage that reports an error", () => {
+    const calls: string[] = [];
+    const probe = (stage: CheckStage, name: string, fail: boolean): WorkflowCheck => ({
+      stage,
+      run: () => {
+        calls.push(name);
+        return fail ? [{ code: name, severity: "error", message: name }] : [];
+      },
+    });
+    const diagnostics = runChecks(parse(LINEAR), [
+      probe(CheckStage.SEMANTICS, "semantics", false),
+      probe(CheckStage.SHAPE, "shape-a", true),
+      probe(CheckStage.SHAPE, "shape-b", true),
+      probe(CheckStage.CONNECTIVITY, "connectivity", false),
+    ]);
+    expect(calls).toEqual(["shape-a", "shape-b"]);
+    expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["shape-a", "shape-b"]);
+  });
+
+  it("parses structure only when no checks are given, as for run snapshots", () => {
+    const broken = YAML.parse(`id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n`);
+    expect(inspectWorkflow(broken, []).success).toBe(true);
+    expect(inspectWorkflow(broken, startChecks()).success).toBe(false);
+    expect(inspectWorkflow({ id: "w", nodes: [] }, []).success).toBe(false);
   });
 
   it("keeps output paths that differ only by case distinct", () => {
@@ -300,7 +342,10 @@ describe("workflow inspection", () => {
 
   it("is exported from the engine entry", () => {
     expect(entry.inspectWorkflowText).toBe(inspectWorkflowText);
-    expect(typeof entry.inspectWorkflow).toBe("function");
+    expect(entry.inspectWorkflow).toBe(inspectWorkflow);
+    expect(entry.startChecks).toBe(startChecks);
+    expect(entry.runChecks).toBe(runChecks);
+    expect(typeof entry.authoringChecks).toBe("function");
     expect(typeof entry.formatDiagnostic).toBe("function");
   });
 });

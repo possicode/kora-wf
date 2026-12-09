@@ -1,27 +1,45 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
+import { inspectSkillDoc, skillDocs, skillNamePattern } from "../src/conventions/index.ts";
+import { startChecks } from "../src/definition/checks/index.ts";
 import type { Workflow } from "../src/definition/schema.ts";
-import { parseWorkflow } from "../src/definition/source.ts";
-import { EngineAction, reportStatuses } from "../src/protocol/commands.ts";
+import { inspectWorkflow, parseWorkflow } from "../src/definition/source.ts";
+import { EngineAction } from "../src/protocol/commands.ts";
 import { act, createRoot, expectExecute, start } from "./fixture.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
 const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
 const templatePath = path.join(skillsRoot, "kora-wf", "templates", "SKILL.md");
-const allowedStatuses = new Set<string>(reportStatuses);
+
+const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
+
+/**
+ * 内置工作流使用保留名称，因此不套用完整的 authoringChecks：
+ * 去掉 reservedNames，其余规则（图、引用、技能存在、kw- 前缀、文档契约）全部启用。
+ */
+const bundledChecks = [
+  ...startChecks({ skillExists: (skill) => existsSync(skillFile(skill)) }),
+  skillNamePattern,
+  skillDocs((skill) => (existsSync(skillFile(skill)) ? readFileSync(skillFile(skill), "utf8") : undefined)),
+];
+
+async function bundledWorkflowFiles(): Promise<string[]> {
+  return (await readdir(workflowsRoot))
+    .filter((file) => file.endsWith(".yaml"))
+    .sort()
+    .map((file) => path.join(workflowsRoot, file));
+}
 
 async function bundledWorkflows(): Promise<Workflow[]> {
-  const files = (await readdir(workflowsRoot)).filter((file) => file.endsWith(".yaml")).sort();
   return Promise.all(
-    files.map(async (file) => {
-      const source = path.join(workflowsRoot, file);
-      return parseWorkflow(YAML.parse(await readFile(source, "utf8")), source);
-    }),
+    (await bundledWorkflowFiles()).map(async (source) =>
+      parseWorkflow(YAML.parse(await readFile(source, "utf8")), source, startChecks()),
+    ),
   );
 }
 
@@ -75,53 +93,27 @@ describe("bundled workflows and node skills", () => {
     expect([...nodes.values()].every((node) => /^kw-/.test(node?.skill ?? ""))).toBe(true);
   });
 
-  it("requires every node skill to match its I/O names and result rules", async () => {
-    const workflows = await bundledWorkflows();
-    expect(workflows.length).toBeGreaterThan(0);
+  it("checks every bundled workflow and node skill with the engine rules", async () => {
+    const files = await bundledWorkflowFiles();
+    expect(files.length).toBeGreaterThan(0);
 
-    for (const workflow of workflows) {
-      for (const node of workflow.nodes) {
-        const skillPath = path.join(skillsRoot, node.skill, "SKILL.md");
-        expect(existsSync(skillPath), `${node.skill} must have SKILL.md`).toBe(true);
-        const skill = await readFile(skillPath, "utf8");
-
-        expectSkillContract(skill, node.skill);
-        expect(readFrontmatter(skill).name).toBe(node.skill);
-
-        const io = markdownSection(skill, "输入与输出");
-        expect(
-          Array.from(io.matchAll(/^### (.+)$/gm), (match) => match[1]),
-          `${node.skill} must only split I/O into 输入 and 输出`,
-        ).toEqual(["输入", "输出"]);
-        for (const name of [...Object.keys(node.inputs), ...Object.keys(node.outputs)]) {
-          expect(io, `${node.skill} must declare "${name}"`).toContain(`\`${name}\``);
-        }
-        for (const output of Object.values(node.outputs)) {
-          if (!/[./]/.test(output.path)) continue;
-          expect(skill, `${node.skill} must not mention output path ${output.path}`).not.toContain(
-            output.path,
-          );
-        }
-
-        const results = markdownSection(skill, "节点结果判定");
-        expect(results).toContain("`completed`");
-        for (const status of declaredStatuses(results)) {
-          expect(allowedStatuses.has(status), `${node.skill} declares "${status}"`).toBe(true);
-        }
-        for (const branch of Object.keys(node.branch ?? {})) {
-          expect(results, `${node.skill} must explain branch "${branch}"`).toContain(`\`${branch}\``);
-        }
-
-        expect(skill).not.toMatch(/context\.yaml|output_directory|run\.json|ticket/);
-      }
+    for (const file of files) {
+      const inspection = inspectWorkflow(YAML.parse(await readFile(file, "utf8")), bundledChecks);
+      expect(inspection.diagnostics, path.basename(file)).toEqual([]);
     }
   });
 
   it("keeps the node skill template aligned with the contract", async () => {
     const template = await readFile(templatePath, "utf8");
-    expectSkillContract(template, "kw-node-skill");
-    expect(readFrontmatter(template).name).toBe("kw-node-skill");
-    expect(markdownSection(template, "节点结果判定")).toContain("`completed`");
+    expect(
+      inspectSkillDoc(template, {
+        name: "kw-node-skill",
+        inputs: [],
+        outputs: [],
+        outputPaths: [],
+        branches: [],
+      }),
+    ).toEqual([]);
   });
 
   it("requires the generator to copy the installed node skill template", async () => {
@@ -218,29 +210,3 @@ describe("bundled workflows and node skills", () => {
     expect(allReuse).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
   });
 });
-
-function expectSkillContract(skill: string, skillName: string): void {
-  expect(skill, `${skillName} must have I/O section`).toMatch(/^## 输入与输出$/m);
-  expect(skill, `${skillName} must split inputs and outputs`).toContain("### 输入");
-  expect(skill, `${skillName} must split inputs and outputs`).toContain("### 输出");
-  expect(skill, `${skillName} must have result rules`).toMatch(/^## 节点结果判定$/m);
-}
-
-function markdownSection(markdown: string, heading: string): string {
-  const marker = `## ${heading}\n`;
-  const start = markdown.indexOf(marker);
-  expect(start, `Missing section "## ${heading}"`).toBeGreaterThanOrEqual(0);
-  const contentStart = start + marker.length;
-  const nextSection = markdown.indexOf("\n## ", contentStart);
-  return markdown.slice(contentStart, nextSection === -1 ? markdown.length : nextSection);
-}
-
-function readFrontmatter(markdown: string): Record<string, unknown> {
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(markdown);
-  expect(match, "Skill must have YAML frontmatter").not.toBeNull();
-  return YAML.parse(match?.[1] ?? "") as Record<string, unknown>;
-}
-
-function declaredStatuses(markdown: string): string[] {
-  return Array.from(markdown.matchAll(/^-\s+`([a-z_]+)`\s*[：:]/gm), (match) => match[1] ?? "");
-}

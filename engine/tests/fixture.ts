@@ -111,6 +111,33 @@ export function runDir(root: string, runId: string): string {
   return path.join(root, "home", "runs", runId);
 }
 
+/** 满足节点技能文档契约的最小 SKILL.md；io 为 inputs 与 outputs 键，branches 为分支键。 */
+export function skillDoc(
+  name: string,
+  { io = [], branches = [] }: { io?: readonly string[]; branches?: readonly string[] } = {},
+): string {
+  return [
+    "---",
+    `name: ${name}`,
+    "description: test skill",
+    "---",
+    "",
+    "## 输入与输出",
+    "",
+    "### 输入",
+    "",
+    ...io.map((key) => `- \`${key}\`：说明。`),
+    "",
+    "### 输出",
+    "",
+    "## 节点结果判定",
+    "",
+    `- \`completed\`：完成。${branches.map((branch) => ` \`${branch}\``).join("")}`,
+    "- `failed`：失败。",
+    "",
+  ].join("\n");
+}
+
 // ─── 工作流样例 ──────────────────────────────────────────────────────────────
 
 /** 线性：plan → build → verify。 */

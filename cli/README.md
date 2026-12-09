@@ -68,9 +68,11 @@ bundle/
 
 行为：
 
-- workflow 会用 engine 的完整规则校验；保留 id `create-workflow` 不能由 bundle 覆盖。
+- workflow 会用 engine 的编排规则完整校验；保留 id `create-workflow` 不能由 bundle 覆盖，也不能使用保留技能名
+  （驱动技能、`create-workflow` 的编排节点技能与节点技能模板）。
 - 除驱动技能 `kora-wf` 外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。
 - workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
+- bundle 内的技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定）。
 - `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
 - bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
 - workflow 文件在全部技能落位后最后原子替换。

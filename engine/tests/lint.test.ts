@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
-import { createRoot, envFor, writeWorkflow } from "./fixture.ts";
+import { createRoot, envFor, skillDoc, writeWorkflow } from "./fixture.ts";
 
 let stdout = "";
 
@@ -33,7 +33,7 @@ describe("workflow lint", () => {
     await writeWorkflow(
       root,
       "valid",
-      "id: valid\nnodes:\n  - id: only\n    skill: worker\n",
+      "id: valid\nnodes:\n  - id: only\n    skill: kw-worker\n",
     );
 
     const result = await lint(root, workflow);
@@ -59,10 +59,10 @@ describe("workflow lint", () => {
         "id: broken",
         "nodes:",
         "  - id: first",
-        "    skill: worker",
+        "    skill: kw-worker",
         "    next: missing",
         "  - id: orphan",
-        "    skill: worker",
+        "    skill: kw-worker",
       ].join("\n"),
     );
     await writeFile(path.join(root, "workflows", "syntax.yaml"), "id: [", "utf8");
@@ -90,7 +90,7 @@ describe("workflow lint", () => {
     await writeWorkflow(
       root,
       "draft",
-      "id: draft\nnodes:\n  - id: build\n    skill: draft-builder\n",
+      "id: draft\nnodes:\n  - id: build\n    skill: kw-draft-builder\n",
     );
 
     const missing = await lint(root, workflow, "--skills", draftSkills);
@@ -99,10 +99,43 @@ describe("workflow lint", () => {
       problems: [expect.objectContaining({ code: "missing_skill" })],
     });
 
-    await mkdir(path.join(draftSkills, "draft-builder"), { recursive: true });
-    await writeFile(path.join(draftSkills, "draft-builder", "SKILL.md"), "skill", "utf8");
+    await mkdir(path.join(draftSkills, "kw-draft-builder"), { recursive: true });
+    await writeFile(path.join(draftSkills, "kw-draft-builder", "SKILL.md"), "skill", "utf8");
+    const malformed = await lint(root, workflow, "--skills", draftSkills);
+    expect(malformed.output).toMatchObject({
+      ok: false,
+      problems: expect.arrayContaining([
+        expect.objectContaining({ code: "skill_doc_frontmatter", node_id: "build" }),
+      ]),
+    });
+
+    await writeFile(
+      path.join(draftSkills, "kw-draft-builder", "SKILL.md"),
+      skillDoc("kw-draft-builder"),
+      "utf8",
+    );
     const found = await lint(root, workflow, "--skills", draftSkills);
     expect(found.output).toEqual({ ok: true, workflow_id: "draft", problems: [] });
+  });
+
+  it("reports naming conventions and skips docs of installed skills", async () => {
+    const root = await createRoot();
+    const workflow = path.join(root, "workflows", "named.yaml");
+    await writeWorkflow(
+      root,
+      "named",
+      "id: create-workflow\nnodes:\n  - id: a\n    skill: writer\n    next: b\n  - id: b\n    skill: kw-installed\n",
+    );
+    const env = { ...envFor(root), skillExists: () => true };
+    stdout = "";
+    await main(["lint", workflow], env);
+    expect(JSON.parse(stdout)).toMatchObject({
+      ok: false,
+      problems: [
+        expect.objectContaining({ code: "invalid_skill_name", node_id: "a" }),
+        expect.objectContaining({ code: "reserved_workflow_id" }),
+      ],
+    });
   });
 
   it("returns stable diagnostic codes for lint failures", async () => {
@@ -114,7 +147,7 @@ describe("workflow lint", () => {
           "id: reference",
           "nodes:",
           "  - id: only",
-          "    skill: worker",
+          "    skill: kw-worker",
           "    inputs:",
           "      value: ${params.ghost}",
         ].join("\n"),
@@ -126,9 +159,9 @@ describe("workflow lint", () => {
           "id: unreachable",
           "nodes:",
           "  - id: first",
-          "    skill: worker",
+          "    skill: kw-worker",
           "  - id: orphan",
-          "    skill: worker",
+          "    skill: kw-worker",
         ].join("\n"),
         code: "unreachable_node",
       },
@@ -138,10 +171,10 @@ describe("workflow lint", () => {
           "id: loop",
           "nodes:",
           "  - id: first",
-          "    skill: worker",
+          "    skill: kw-worker",
           "    next: second",
           "  - id: second",
-          "    skill: worker",
+          "    skill: kw-worker",
           "    next: first",
         ].join("\n"),
         code: "unreachable_end",

@@ -6,11 +6,17 @@ import { z } from "zod";
 import type { WorkflowSummary } from "../protocol/commands.ts";
 import { EngineError, ErrorCode } from "../protocol/errors.ts";
 import { WORKFLOW_NAME, type Workflow, workflowSchema, workflowSummarySchema } from "./schema.ts";
-import { type Diagnostic, type ValidateOptions, checkWorkflow, hasError } from "./validate.ts";
+import {
+  type Diagnostic,
+  type WorkflowCheck,
+  hasError,
+  runChecks,
+  workflowIdMatches,
+} from "./checks/index.ts";
 
 /**
  * 工作流的来源：工作流目录中的 YAML，以及 run 内的工作流快照。
- * 这是「工作流定义」的校验入口：全部校验汇聚到 inspectWorkflow / parseWorkflow 两处。
+ * 所有入口都先做结构校验，再执行调用方给出的规则组合（见 checks/index.ts）。
  */
 
 export interface LoadedWorkflow {
@@ -34,11 +40,14 @@ export async function listWorkflows(dir: string): Promise<WorkflowSummary[]> {
   return summaries;
 }
 
-/** 按名称查找、解析并完整校验工作流；失败时抛出聚合后的错误。 */
+/**
+ * 按名称查找、解析并校验工作流；自动追加「id 与文件名一致」。失败时抛出聚合后的错误。
+ * checks 由调用方决定，start 传 startChecks。
+ */
 export async function loadWorkflow(
   dir: string,
   name: string,
-  options: ValidateOptions = {},
+  checks: readonly WorkflowCheck[],
 ): Promise<LoadedWorkflow> {
   if (!WORKFLOW_NAME.test(name)) {
     throw new EngineError(ErrorCode.INVALID_INPUT, `Invalid workflow name: ${name}`);
@@ -49,20 +58,13 @@ export async function loadWorkflow(
   }
 
   const text = await readFile(source, "utf8");
-  const inspection = inspectWorkflowText(text, options);
+  const inspection = inspectWorkflowText(text, [...checks, workflowIdMatches(name)]);
   if (!inspection.success) throw invalidWorkflow(source, inspection.diagnostics);
-
-  if (inspection.workflow.id !== name) {
-    throw new EngineError(
-      ErrorCode.WORKFLOW_INVALID,
-      `${source}: workflow id "${inspection.workflow.id}" does not match file name "${name}"`,
-    );
-  }
   return { workflow: inspection.workflow, source };
 }
 
-/** 校验 YAML 文本：结构、图、引用、循环、技能存在性一次收集。 */
-export function inspectWorkflowText(text: string, options: ValidateOptions = {}): Inspection {
+/** 校验 YAML 文本：YAML 语法与结构，再执行给定规则。 */
+export function inspectWorkflowText(text: string, checks: readonly WorkflowCheck[]): Inspection {
   let document: unknown;
   try {
     document = YAML.parse(text);
@@ -70,14 +72,14 @@ export function inspectWorkflowText(text: string, options: ValidateOptions = {})
     const message = error instanceof Error ? error.message : String(error);
     return { success: false, diagnostics: [structureError(message)] };
   }
-  return inspectWorkflow(document, options);
+  return inspectWorkflow(document, checks);
 }
 
 /**
- * 校验已解析的文档；board 等读者若要校验未落盘的草稿，从这里进。
- * 结构问题不并入图校验：字段缺失会让后续每一步都报错，此时只返回结构问题。
+ * 校验已解析的文档：结构校验固定先执行；结构有问题时只返回结构问题，
+ * 因为字段缺失会让后续每条规则都报错。checks 为空即只做结构解析。
  */
-export function inspectWorkflow(document: unknown, options: ValidateOptions = {}): Inspection {
+export function inspectWorkflow(document: unknown, checks: readonly WorkflowCheck[]): Inspection {
   const parsed = workflowSchema.safeParse(document);
   if (!parsed.success) {
     return {
@@ -87,22 +89,22 @@ export function inspectWorkflow(document: unknown, options: ValidateOptions = {}
       ),
     };
   }
-  const diagnostics = checkWorkflow(parsed.data, options);
+  const diagnostics = runChecks(parsed.data, checks);
   return hasError(diagnostics)
     ? { success: false, diagnostics }
     : { success: true, workflow: parsed.data, diagnostics };
 }
 
 /**
- * 结构校验 + 图与引用校验；失败统一为 WORKFLOW_INVALID，消息带上来源。
- * 只适用于已解析好的文档（快照）；YAML 文本走 inspectWorkflowText。
+ * inspectWorkflow 的抛错版本：失败统一为 WORKFLOW_INVALID，消息带上来源。
+ * 只适用于已解析好的文档；YAML 文本走 inspectWorkflowText。
  */
 export function parseWorkflow(
   document: unknown,
   origin: string,
-  options: ValidateOptions = {},
+  checks: readonly WorkflowCheck[],
 ): Workflow {
-  const inspection = inspectWorkflow(document, options);
+  const inspection = inspectWorkflow(document, checks);
   if (!inspection.success) throw invalidWorkflow(origin, inspection.diagnostics);
   return inspection.workflow;
 }
@@ -114,12 +116,13 @@ export async function writeWorkflowSnapshot(file: string, workflow: Workflow): P
 }
 
 /**
- * 快照由 engine 自己写出，加载期已校验过；这里不传 skillExists：
- * 技能可能在其后被卸载，那是派发时的运行期问题，不该让整个 run 变成 corrupted。
+ * 快照由 engine 在 start 时用完整校验过的结果写出，这里只做结构解析：
+ * 图与引用规则可能随引擎升级变化，技能也可能在其后被卸载，
+ * 这些都不该让进行中的 run 变成 corrupted。时间线与快照的一致性由 loadRun 另行检查。
  */
 export async function readWorkflowSnapshot(file: string): Promise<Workflow> {
   try {
-    return parseWorkflow(JSON.parse(await readFile(file, "utf8")), file);
+    return parseWorkflow(JSON.parse(await readFile(file, "utf8")), file, []);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new EngineError(ErrorCode.RUN_CORRUPTED, `Workflow snapshot is unusable: ${message}`);

@@ -1,4 +1,5 @@
 import { entryNode } from "../../definition/graph.ts";
+import { startChecks } from "../../definition/checks/index.ts";
 import { resolveWorkflowParams } from "../../definition/params.ts";
 import { loadWorkflow, writeWorkflowSnapshot } from "../../definition/source.ts";
 import type { EngineEnv, RunProgress, StartInput } from "../../protocol/commands.ts";
@@ -9,12 +10,12 @@ import { planDispatch } from "../dispatch.ts";
 import { respond } from "../respond.ts";
 import { type Run, persist } from "../run.ts";
 
-/** 新开一个 run：加载并完整校验工作流（含技能存在性）、解析参数、写快照，然后派发入口节点。 */
+/** 新开一个 run：加载并按 startChecks 校验工作流（含技能存在性）、解析参数、写快照，然后派发入口节点。 */
 export async function startRun(env: EngineEnv, input: StartInput): Promise<RunProgress> {
   const { workflow } = await loadWorkflow(
     env.workflowDir,
     input.workflow,
-    env.skillExists ? { skillExists: env.skillExists } : {},
+    startChecks({ skillExists: env.skillExists }),
   );
   const params = resolveWorkflowParams(workflow, input.params);
 
