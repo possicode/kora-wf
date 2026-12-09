@@ -66,7 +66,6 @@ export function WorkflowPreviewPage(): ReactElement {
 			<WorkflowRail
 				workflows={workflows}
 				runs={runs}
-				workspace={workspace}
 				selectedId={active.id}
 				onSelect={setSelectedId}
 			/>

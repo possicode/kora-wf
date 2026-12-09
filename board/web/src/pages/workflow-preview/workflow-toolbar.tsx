@@ -17,7 +17,7 @@ export function WorkflowToolbar({ workflowId, detail, loading, onCreateRun }: Pr
 	const fileName = detail?.source.split(/[\\/]/).pop();
 
 	return (
-		<div className="flex flex-wrap items-center gap-3 border-b border-c06 bg-c05 px-4 py-2">
+		<div className="flex min-h-12 flex-wrap items-center gap-3 border-b border-c06 bg-c05 px-4">
 			<Link
 				to="/"
 				className="inline-flex items-center gap-1 rounded-md text-sm text-c08 transition-colors duration-200 hover:text-c07 focus-visible:ring-2 focus-visible:ring-c07/40 focus-visible:outline-none"
