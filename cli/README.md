@@ -78,7 +78,7 @@ bundle/
 - workflow 文件在全部技能落位后最后原子替换。
 - `--json` 额外返回 `source`、`workflow_id`、`skills`、`replacedSkills`。
 
-kora-wf 技能目录还会随包安装 `templates/SKILL.md`，供 `orchestrate` 生成新节点技能。
+`kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
 
 ## `kora-wf board`
 

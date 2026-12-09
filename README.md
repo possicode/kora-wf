@@ -50,7 +50,7 @@ board/                board 功能（整体不发布）
   server/             Hono 服务端
   web/                React 前端（run 列表与详情、工作流预览、流程图）
 .agents/skills/       仓库自用的一套技能
-  kora-wf/            驱动技能 + workflows/*.yaml + 节点技能模板
+  kora-wf/            驱动技能 + workflows/*.yaml
   kw-*/               除驱动技能外的全部节点技能
 docs/architecture.md  唯一设计文档
 ```
@@ -64,7 +64,7 @@ docs/architecture.md  唯一设计文档
 
 - 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
 - 节点技能必须从
-  [kora-wf/templates/SKILL.md](.agents/skills/kora-wf/templates/SKILL.md) 复制后替换；除
+  [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
 - `orchestrate` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。

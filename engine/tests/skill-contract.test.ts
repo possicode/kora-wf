@@ -14,7 +14,12 @@ import { act, createRoot, expectExecute, start } from "./fixture.ts";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
 const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
-const templatePath = path.join(skillsRoot, "kora-wf", "templates", "SKILL.md");
+const templatePath = path.join(
+  skillsRoot,
+  "kw-orchestrate-generate",
+  "templates",
+  "SKILL.md",
+);
 
 const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
 
@@ -125,7 +130,7 @@ describe("bundled workflows and node skills", () => {
     ).toEqual([]);
   });
 
-  it("requires the generator to copy the installed node skill template", async () => {
+  it("requires the generator to copy its bundled node skill template", async () => {
     const generator = await readFile(
       path.join(skillsRoot, "kw-orchestrate-generate", "SKILL.md"),
       "utf8",
@@ -133,6 +138,9 @@ describe("bundled workflows and node skills", () => {
     expect(generator).toContain("复制");
     expect(generator).toContain("`templates/SKILL.md`");
     expect(generator).toContain("替换 frontmatter 和正文");
+
+    const driver = await readFile(path.join(skillsRoot, "kora-wf", "SKILL.md"), "utf8");
+    expect(driver).not.toContain("templates/SKILL.md");
   });
 
   it("separates user directives from kw-node-skill internal commands", async () => {

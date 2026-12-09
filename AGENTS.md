@@ -44,7 +44,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 
 创建或更新 workflow 节点技能时必须执行以下规则：
 
-- 必须从 `.agents/skills/kora-wf/templates/SKILL.md` 创建：复制为
+- 必须从 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md` 创建：复制为
   `.agents/skills/<skill-name>/SKILL.md`，并替换 frontmatter 和正文。
 - 技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的
   `id` 完全一致，不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。示例：

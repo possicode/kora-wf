@@ -58,9 +58,6 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
    - `outputs`：本节点要产出的产物
    - `interactions`：本节点此前提交 `waiting` 后得到的问答，已回答的问题不要再问
 2. 产物写入 `output_directory`，路径与类型以 `outputs` 为准，禁止改无关文件。
-   节点技能要求创建或更新 kora workflow 节点技能时，必须从当前 skill 目录下的
-   `templates/SKILL.md` 复制后替换 frontmatter 与正文。除 `kora-wf` 外，新技能名必须是
-   `kw-<workflow全称>-<节点简写>`，匹配 `^kw-[a-z][a-z0-9-]*$`，并遵守节点技能契约。
 3. 从 `next` 按结果选一条执行：
    - `completed`：必需产物已写入；有多条时每条对应一个分支，必须且只能选一条
    - `waiting`：需要用户回答，把 `"<问题>"` 换成一段用户可读的问题

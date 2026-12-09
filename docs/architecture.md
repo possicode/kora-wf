@@ -185,20 +185,20 @@ retry: <node-id>
 - 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
   `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
   目录并执行只读命令，再把 JSON 结果交给节点。
-- 节点技能要求创建或更新节点技能时，必须复制当前 kora-wf 技能目录下的
-  `templates/SKILL.md`，替换 frontmatter 与正文，不能另造章节结构。仓库内该文件的规范路径是
-  `.agents/skills/kora-wf/templates/SKILL.md`。
+- 驱动技能只负责定位与调度，不承载节点技能编写规范：节点技能模板随 `kw-orchestrate-generate`
+  技能分发，复制模板、命名与章节契约都由该节点自行执行。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
 - 节点由当前 agent 执行，禁止派生子 agent、跳过或合并节点。
 
 ### 3.4 节点技能契约
 
-节点技能从 `<kora-wf 技能目录>/templates/SKILL.md` 创建，目录名、frontmatter `name` 与
-workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，可与 `skill` 不同。除
-`kora-wf` 驱动技能外，技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属
-workflow YAML 的 `id` 完全一致，不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。
-技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`。仓库中的规范路径是
-`.agents/skills/kora-wf/templates/SKILL.md`，构建时随整个技能目录一起复制。
+节点技能从 `kw-orchestrate-generate` 技能自带的 `templates/SKILL.md` 创建：生成节点复制该文件
+后替换 frontmatter 与正文。目录名、frontmatter `name` 与 workflow YAML 的 `skill` 必须一致；
+节点 `id` 是工作流内实例名，可与 `skill` 不同。除 `kora-wf` 驱动技能外，技能名必须是
+`kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的 `id` 完全一致，不截断、
+不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`。
+仓库中的规范路径是 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md`，构建时随整个
+技能目录一起复制。
 
 - 技能只按**产物名**描述产物，不写路径和类型；路径与类型只在 workflow YAML 声明，经
   `context.yaml` 下发。
@@ -790,7 +790,7 @@ pnpm run pack                    # 构建并打包 cli/possicode-kora-wf-<versio
    并用 metafile 校验产物中的 external import 都在 `cli.dependencies` 里。
 4. `build:engine`：esbuild 打包 `engine/src/bin.ts` → `.agents/skills/kora-wf/scripts/run.mjs`。
 5. `build:skills`：`.agents/skills` 整目录复制到 `cli/skills`，其中包含
-   `kora-wf/templates/SKILL.md`。
+   `kw-orchestrate-generate/templates/SKILL.md`。
 
 发布清单：`dist/`、`skills/`、`web/`、`README.md`、`LICENSE`。
 
@@ -839,7 +839,7 @@ orchestrate 手工走查：
 | 分层 | engine 与 board server 的依赖方向由测试锁死，不靠 review 记忆 |
 | 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
 | 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
-| 节点技能 | 从 `<kora-wf>/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
+| 节点技能 | 从 `kw-orchestrate-generate/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
 | 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
 
 ## 9. 已废弃，不要沿用
