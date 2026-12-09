@@ -128,7 +128,6 @@ kora-wf board
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
 
 ```bash
-node "<skill-dir>/scripts/run.mjs" choose
 node "<skill-dir>/scripts/run.mjs" start    <workflow> [--param key=value]...
 node "<skill-dir>/scripts/run.mjs" continue <run-id>
 node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status completed|waiting|failed \
@@ -148,11 +147,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 
 ### 3.2 用户指令语法（AGENTS.md）
 
-用户只使用四种语法，按指令行匹配，不解读意图：
-
-```text
-/kora-wf
-```
+用户只使用三种语法，按指令行匹配，不解读意图。新起必须指定工作流，启动指令由 board 生成后复制：
 
 ```text
 /kora-wf
@@ -181,7 +176,7 @@ retry: <node-id>
   `run_failed` 或命令错误才能结束本轮。
 - `advance` / `answer` 不自己拼，只使用最近一次返回的 `next`，替换 `"<问题>"`、`"<原因>"`、
   `"<用户原话>"` 占位符并保证引号转义。
-- `choose_workflow` 用用户选择结果 `start`，不传参数。
+- 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
 - 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
   `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
@@ -228,7 +223,7 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |
 | `id` | 是 | `^[a-z][a-z0-9-]*$`，与文件名一致 |
-| `description` | 否 | 用于 `choose` 展示 |
+| `description` | 否 | 用于 board 新建时展示 |
 | `params` | 否 | `default` / `required` / `description`；`default` 与 `required: true` 互斥 |
 | `nodes` | 是 | 至少一个；**第一个节点是入口** |
 
@@ -281,7 +276,7 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 
 - 只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
   `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。
-- `choose` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
+- board 通过 `listWorkflows` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照。
   修改 YAML 只影响新 run。
 
@@ -386,7 +381,6 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 | `request_input` | 等待用户回答 | 同上 + `question`；`next.answer` |
 | `run_succeeded` | run 成功结束 | `run_id`、`outputs` |
 | `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
-| `choose_workflow` | 工作流清单 | `workflows` |
 
 `lint` 是唯一不返回 `action` 的命令，输出
 `{ ok, workflow_id, problems }`，不创建 run、不写文件。`ok` 只表示没有 error；诊断中的 warning
@@ -394,7 +388,7 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 
 `next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
 确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
-`completed` 恒为数组：无分支一条，有分支每个分支一条。终态与 `choose_workflow` 不带 `next`。
+`completed` 恒为数组：无分支一条，有分支每个分支一条。终态不带 `next`。
 
 命令解析遵循「YAML 严格、上报宽松」：workflow YAML 用 `strictObject`，未知字段报错；命令行忽略
 未知选项与多余参数，但依赖的字段严格校验（`waiting` 必须有 `--question`、`failed` 必须有
@@ -449,7 +443,6 @@ interactions:
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
-| `choose` | 合并各来源的工作流摘要，坏文件跳过 |
 | `lint` | 只读加载指定 YAML，复用 `start` 的结构、图、引用、循环和可选技能存在性校验；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
@@ -622,7 +615,7 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 
 1. board 固定监听 `127.0.0.1:4173`，端口被占用时启动失败。
 2. engine 的 CLI 层在写命令（`start` / `advance` / `answer` / `retry`）成功后调用
-   `notifyBoard(workspaceRoot, runId)`；`choose` / `continue` 不触发。
+   `notifyBoard(workspaceRoot, runId)`；`continue` 与 `lint` 不触发。
 3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
 4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
    然后经 SSE 广播 `run-changed`。

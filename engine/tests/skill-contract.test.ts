@@ -142,7 +142,7 @@ describe("bundled workflows and node skills", () => {
 
     const userSection = driver.slice(0, nodeStart);
     expect(userSection).toContain("### 用户指令");
-    expect(userSection.match(/^\| `\/kora-wf`/gm)).toHaveLength(4);
+    expect(userSection.match(/^\| `\/kora-wf`/gm)).toHaveLength(3);
     expect(userSection).not.toContain("run.mjs\" lint");
 
     const nodeSection = driver.slice(nodeStart);

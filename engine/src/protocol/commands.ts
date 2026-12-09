@@ -6,7 +6,6 @@ import type { JsonObject, JsonValue } from "./json.ts";
  *
  * | 命令     | 输入          | 输出           |
  * | -------- | ------------- | -------------- |
- * | choose   | —             | ChooseWorkflow |
  * | start    | StartInput    | RunProgress    |
  * | continue | ContinueInput | RunProgress    |
  * | advance  | AdvanceInput  | RunProgress    |
@@ -86,7 +85,6 @@ export type NodeReport =
 // ─── 命令输出 ────────────────────────────────────────────────────────────────
 
 export enum EngineAction {
-  CHOOSE_WORKFLOW = "choose_workflow",
   EXECUTE_NODE = "execute_node",
   REQUEST_INPUT = "request_input",
   RUN_SUCCEEDED = "run_succeeded",
@@ -105,11 +103,6 @@ export interface WorkflowSummary {
   params: Record<string, ParamSummary>;
   /** 工作流文件的绝对路径。 */
   source: string;
-}
-
-export interface ChooseWorkflow {
-  action: EngineAction.CHOOSE_WORKFLOW;
-  workflows: WorkflowSummary[];
 }
 
 /** 把一次节点执行交给 agent 所需的全部信息。 */
@@ -189,4 +182,4 @@ export interface WorkflowLintResult {
   problems: WorkflowLintProblem[];
 }
 
-export type EngineResult = ChooseWorkflow | RunProgress | WorkflowLintResult;
+export type EngineResult = RunProgress | WorkflowLintResult;

@@ -1,7 +1,6 @@
 import { Command, CommanderError } from "commander";
 import { advanceRun } from "../orchestration/commands/advance.ts";
 import { answerRun } from "../orchestration/commands/answer.ts";
-import { chooseWorkflow } from "../orchestration/commands/choose.ts";
 import { continueRun } from "../orchestration/commands/continue.ts";
 import { lintWorkflow } from "../orchestration/commands/lint.ts";
 import { retryRun } from "../orchestration/commands/retry.ts";
@@ -66,10 +65,6 @@ function buildProgram(
   // 宽松原则：所有命令忽略未知选项和多余参数。
   const command = (name: string): Command =>
     program.command(name).allowUnknownOption().allowExcessArguments();
-
-  command("choose")
-    .description("列出可用工作流")
-    .action(() => run(chooseWorkflow(env), READ));
 
   command("start")
     .description("开一个新 run，返回入口节点")
