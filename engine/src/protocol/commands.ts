@@ -1,4 +1,5 @@
 import type { ArtifactRecord } from "./context.ts";
+import type { Diagnostic } from "./diagnostics.ts";
 import type { JsonObject, JsonValue } from "./json.ts";
 
 /**
@@ -6,7 +7,6 @@ import type { JsonObject, JsonValue } from "./json.ts";
  *
  * | 命令     | 输入          | 输出           |
  * | -------- | ------------- | -------------- |
- * | choose   | —             | ChooseWorkflow |
  * | start    | StartInput    | RunProgress    |
  * | continue | ContinueInput | RunProgress    |
  * | advance  | AdvanceInput  | RunProgress    |
@@ -86,7 +86,6 @@ export type NodeReport =
 // ─── 命令输出 ────────────────────────────────────────────────────────────────
 
 export enum EngineAction {
-  CHOOSE_WORKFLOW = "choose_workflow",
   EXECUTE_NODE = "execute_node",
   REQUEST_INPUT = "request_input",
   RUN_SUCCEEDED = "run_succeeded",
@@ -105,11 +104,6 @@ export interface WorkflowSummary {
   params: Record<string, ParamSummary>;
   /** 工作流文件的绝对路径。 */
   source: string;
-}
-
-export interface ChooseWorkflow {
-  action: EngineAction.CHOOSE_WORKFLOW;
-  workflows: WorkflowSummary[];
 }
 
 /** 把一次节点执行交给 agent 所需的全部信息。 */
@@ -175,18 +169,11 @@ export interface RunFailed {
 
 export type RunProgress = ExecuteNode | RequestInput | RunSucceeded | RunFailed;
 
-export interface WorkflowLintProblem {
-  code: string;
-  severity: "error" | "warning";
-  node_id?: string;
-  path?: string;
-  message: string;
-}
-
 export interface WorkflowLintResult {
   ok: boolean;
   workflow_id: string | null;
-  problems: WorkflowLintProblem[];
+  /** 与校验规则的产出同一形状，见 diagnostics.ts。 */
+  problems: Diagnostic[];
 }
 
-export type EngineResult = ChooseWorkflow | RunProgress | WorkflowLintResult;
+export type EngineResult = RunProgress | WorkflowLintResult;

@@ -40,7 +40,6 @@ describe("board notification from cli", () => {
     expect(vi.mocked(notifyBoard).mock.calls).toEqual([[root, runId]]);
 
     await cli(root, "continue", runId);
-    await cli(root, "choose");
     expect(notifyBoard).toHaveBeenCalledTimes(1);
 
     await cli(root, "retry", runId, "--node", "decide");

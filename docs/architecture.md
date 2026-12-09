@@ -42,8 +42,12 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
   src/
     bin.ts                 宿主适配：组装 EngineEnv，调用 CLI
     index.ts               对外只读入口（board / CLI 共用）
-    protocol/              命令输入输出、context、错误码、JSON 类型
-    definition/            YAML schema、模板、图、校验、参数、来源与快照
+    protocol/              命令输入输出、context、错误码、诊断（形状与 code）、JSON 类型
+    definition/            工作流定义：YAML schema、模板、图、参数、规则形状与执行器（check.ts）、校验入口、来源与快照
+    validation/            全部校验规则及其组合：想知道「校验了什么」只看这里
+      scenarios.ts         校验场景：每个入口执行哪些规则（唯一组合处）
+      rules/               能否运行的单条规则：图、引用、循环、技能存在、id 与文件名
+      conventions/         宿主与技能约定的单条规则：kw- 命名、保留名称、SKILL.md 契约
     run/                   run.json schema、事件、apply、派生、不变量、布局、存储
     artifacts/             产物类型注册表与扫描
     orchestration/         调度、输入解析、派发、返回生成、守卫、命令
@@ -128,7 +132,6 @@ kora-wf board
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
 
 ```bash
-node "<skill-dir>/scripts/run.mjs" choose
 node "<skill-dir>/scripts/run.mjs" start    <workflow> [--param key=value]...
 node "<skill-dir>/scripts/run.mjs" continue <run-id>
 node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status completed|waiting|failed \
@@ -148,11 +151,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 
 ### 3.2 用户指令语法（AGENTS.md）
 
-用户只使用四种语法，按指令行匹配，不解读意图：
-
-```text
-/kora-wf
-```
+用户只使用三种语法，按指令行匹配，不解读意图。新起必须指定工作流，启动指令由 board 生成后复制：
 
 ```text
 /kora-wf
@@ -181,7 +180,7 @@ retry: <node-id>
   `run_failed` 或命令错误才能结束本轮。
 - `advance` / `answer` 不自己拼，只使用最近一次返回的 `next`，替换 `"<问题>"`、`"<原因>"`、
   `"<用户原话>"` 占位符并保证引号转义。
-- `choose_workflow` 用用户选择结果 `start`，不传参数。
+- 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
 - 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
   `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
@@ -228,7 +227,7 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |
 | `id` | 是 | `^[a-z][a-z0-9-]*$`，与文件名一致 |
-| `description` | 否 | 用于 `choose` 展示 |
+| `description` | 否 | 用于 board 新建时展示 |
 | `params` | 否 | `default` / `required` / `description`；`default` 与 `required: true` 互斥 |
 | `nodes` | 是 | 至少一个；**第一个节点是入口** |
 
@@ -268,21 +267,50 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 - 支配在有环图上同样成立：从入口到消费节点的每条路径都经过被引用节点，所以必需引用永远可解析。
 - 派发时从有效时间线上被引用节点最近一次 completed step 取产物路径。
 
-加载期校验顺序，任一失败即 `workflow_invalid`：
+工作流校验：
 
-1. YAML 结构（`strictObject`，未知字段报错）、标识符、产物路径、同节点路径不重叠。
-2. 节点 id 唯一；`next` / `branch` 目标存在或为 `$end`。
-3. 所有节点从入口可达。
-4. 所有节点都能到达终点（无出边节点或 `branch` 含 `$end`）。
-5. 模板引用满足上表。
-6. 宿主注入 `skillExists` 时，每个 `skill` 都存在（`start` 与 `lint` 共用）。
+校验先做结构解析，再执行场景给出的规则组合。结构解析固定执行：YAML 结构（`strictObject`，
+未知字段报错）、标识符、产物路径、同节点路径不重叠。结构有问题时只返回结构诊断。
+
+规则都实现为 `WorkflowCheck`（`{ stage, run(workflow) => Diagnostic[] }`，与执行器一起定义在 `definition/check.ts`），诊断统一由
+`DiagnosticResult.error` / `DiagnosticResult.warning` 构造（包括结构诊断与 lint 的 `workflow_unreadable`），
+`Diagnostic` 形状与全部 code（`DiagnosticCode`）定义在 `protocol/diagnostics.ts`，lint 的 `problems` 原样输出；由 `runChecks` 按阶段
+执行；一个阶段内的诊断全部收集，该阶段出现 error 就不再执行后续阶段，避免图有缺口时报出连带的噪音。
+规则需要的外部能力（技能是否存在、技能文档内容、期望的文件名）由工厂函数在构造时注入，规则本身是纯函数。
+
+| 阶段 | 规则 | 诊断码 | 位置 |
+| --- | --- | --- | --- |
+| SHAPE | 节点 id 唯一；出边目标存在或为 `$end`；多个分支键指向同一目标（warning） | `duplicate_node_id`、`unknown_target`、`duplicate_branch_target` | `validation/rules/graph.ts` |
+| CONNECTIVITY | 所有节点从入口可达；所有节点都能到达终点 | `unreachable_node`、`unreachable_end` | `validation/rules/graph.ts` |
+| SEMANTICS | 模板引用满足上表 | `unknown_param`、`not_dominating` 等 | `validation/rules/references.ts` |
+| SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `validation/rules/loops.ts` |
+| SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `validation/rules/skills.ts` |
+| SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `validation/rules/workflow-id.ts` |
+| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` | `invalid_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `validation/conventions/skill-doc.ts` |
+
+按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
+不嵌套其他组合；`loadWorkflow`、`readWorkflowSnapshot` 只负责读取与错误码，不自行追加规则。
+
+| 场景 | 调用方 | 组合 | 说明 |
+| --- | --- | --- | --- |
+| `start` | `orchestration/commands/start.ts` | `startChecks({ name, skillExists })`：图、引用、循环、技能存在、id 与文件名一致 | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
+| 读 run 快照（`continue` / `advance` / `answer` / `retry`） | `orchestration/run.ts` | `snapshotChecks`：无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
+| `lint` | `orchestration/commands/lint.ts` | `lintChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
+| bundle 安装 | `cli/src/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
+| 仓库契约测试 | `engine/tests/skill-contract.test.ts` | `startChecks` + `skillNamePattern` + `skillDocs` | 测试专用，不属于运行时场景；内置工作流使用保留名称，因此不含 `reservedNames` |
+
+`start` 失败统一为 `workflow_invalid`。`lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
+`inspectWorkflowText`、`formatDiagnostic`、诊断类型与外部场景 `bundleChecks`；单条规则、`runChecks`
+与其余场景都留在 engine 内部。
 
 工作流来源与快照：
 
 - 只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
   `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。
-- `choose` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
-- `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照。
+- board 通过 `listWorkflows` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
+- `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照，读快照时只做结构解析。
   修改 YAML 只影响新 run。
 
 当前内置工作流 `create-workflow`：
@@ -386,7 +414,6 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 | `request_input` | 等待用户回答 | 同上 + `question`；`next.answer` |
 | `run_succeeded` | run 成功结束 | `run_id`、`outputs` |
 | `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
-| `choose_workflow` | 工作流清单 | `workflows` |
 
 `lint` 是唯一不返回 `action` 的命令，输出
 `{ ok, workflow_id, problems }`，不创建 run、不写文件。`ok` 只表示没有 error；诊断中的 warning
@@ -394,7 +421,7 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 
 `next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
 确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
-`completed` 恒为数组：无分支一条，有分支每个分支一条。终态与 `choose_workflow` 不带 `next`。
+`completed` 恒为数组：无分支一条，有分支每个分支一条。终态不带 `next`。
 
 命令解析遵循「YAML 严格、上报宽松」：workflow YAML 用 `strictObject`，未知字段报错；命令行忽略
 未知选项与多余参数，但依赖的字段严格校验（`waiting` 必须有 `--question`、`failed` 必须有
@@ -444,13 +471,12 @@ interactions:
 
 | 命令 | 语义 |
 | --- | --- |
-| `start` | 加载并校验工作流、调用 `skillExists`、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
+| `start` | 加载工作流并按 `startChecks` 校验（含 `skillExists` 与 id 与文件名一致）、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
 | `continue` | 只读不加锁：终态返回终态；head running 原样返回 `execute_node`；head waiting 原样返回 `request_input` |
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
-| `choose` | 合并各来源的工作流摘要，坏文件跳过 |
-| `lint` | 只读加载指定 YAML，复用 `start` 的结构、图、引用、循环和可选技能存在性校验；不写 `.workflow/` |
+| `lint` | 只读加载指定 YAML，按 `lintChecks` 校验：`start` 的运行规则加命名约定，`--skills` 草稿技能再检查文档契约；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
 
@@ -478,15 +504,20 @@ interactions:
 ```text
 protocol      ← 所有层
 definition    → protocol
+validation    → protocol, definition
 run           → protocol
 artifacts     → protocol
-orchestration → protocol, definition, run, artifacts
+orchestration → protocol, definition, validation, run, artifacts
 cli           → protocol, orchestration
 bin           → cli
 ```
 
 `definition` 与 `run` 互不依赖：输入解析放在 `orchestration/`，避免两边互相引用。
-`engine/tests/layering.test.ts` 固化该方向。
+`definition` 只提供机制，不含具体规则：规则形状与执行器（`definition/check.ts`）、校验入口（`inspect.ts`）
+都由调用方传入规则组合；单条规则与场景组合都在 `validation/`。
+`validation/rules` 不依赖 `validation/conventions`：engine 能否运行一个工作流与宿主命名、文档约定无关，
+约定只由 `validation/scenarios.ts` 中需要它的场景（`lint`、bundle 安装）组合进来。
+`engine/tests/layering.test.ts` 固化以上方向。
 
 ## 5. Board
 
@@ -500,6 +531,8 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 - 新建：选择工作流、填写参数、复制启动指令。
 - 按 run 快照画图（含分支、循环、回边），叠加节点状态与执行次数。
 - 右侧面板展示节点定义、产物、执行历史。
+- 工作流预览：左栏卡片列出工作流目录中的工作流（参数数、运行次数与最近运行时间，与新建下拉同源），
+  右侧按当前 YAML 画图，不叠加状态，节点面板只展示定义（入口、skill、出边、产物路径、输入）。
 - 生成并复制启动、继续、从节点重跑三类指令。
 - engine 写命令成功后自动刷新。
 
@@ -514,7 +547,7 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 ```text
 board/contract/src/
   index.ts       ApiResponse、接口 DTO、领域类型、BoardEvents
-  codes.ts       GENERAL_RES_CODE、RUN_RES_CODE、ResCodeItem
+  codes.ts       GENERAL_RES_CODE、RUN_RES_CODE、WORKFLOW_RES_CODE、ResCodeItem
   protocol.ts    BOARD_HOST/PORT、API 前缀与 notify 路径、BOARD_EVENT、BoardNotifyRequest
 
 board/server/src/
@@ -525,23 +558,33 @@ board/server/src/
   run/
     read.ts      唯一读 .workflow/runs/ 的地方
     query.ts     把 engine 派生结果投影成页面形状
+  workflow/
+    read.ts      读取工作流目录中的单份定义（只做结构解析）
   events/
     event-bus.ts 按事件名分组的进程内广播
   api/           唯一依赖 hono 的目录
     app.ts       组装 API、静态托管、onError
-    routes.ts    4 个接口 + 未知接口 404
+    routes.ts    5 个接口 + 未知接口 404
     body.ts      读取并校验 JSON 请求体
     response.ts  ApiResult.success / failure
     sse.ts       EventBus → SSE，25s 心跳
 
 board/web/src/
-  main.tsx、app.tsx（BrowserRouter，/ 与 /runs/:runId）
-  api.ts、command.ts、status.ts、format.ts
-  hooks/        use-query、use-run-changes
-  ui/           不认识业务类型的 UI 原语
-  run-list/     列表页、工作区面板、新建弹窗
-  run-detail/   详情页、工具栏、节点面板、执行历史、指令弹窗
-  flow/         流程图容器、布局纯函数、节点组件
+  index.tsx           挂载 RouterProvider
+  routes/             / · /runs/:runId · /workflows
+  apis/               请求层（统一 Toast）、接口函数、SSE 订阅
+  configs/            状态展示配置、主题
+  hooks/              use-live-resource（首屏 + SSE 重拉）、use-mount、use-theme
+  utils/              指令文本、格式化、cx
+  components/
+    ui/               不认识业务类型的 UI 原语
+    layout/           顶栏外壳
+    flow/             流程图、节点面板、执行历史；run 详情与工作流预览共用，不传状态即只看定义
+    new-run-dialog.tsx 新建运行弹窗：run 列表与工作流预览共用
+  pages/
+    run-list/         首页：工作区面板、run 列表、新建弹窗
+    run-detail/       run 详情：工具栏、指令弹窗
+    workflow-preview/ 工作流预览：左栏卡片列表 + 只读流程图 + 新建运行入口
 ```
 
 服务端分层由 `board/server/test/board-layers.test.ts` 锁死：
@@ -549,7 +592,7 @@ board/web/src/
 | 层 | 文件 | 允许依赖 |
 | --- | --- | --- |
 | `base` | `errors.ts`、`workspace.ts` | 无 |
-| `domain` | `overview.ts`、`run/` | base |
+| `domain` | `overview.ts`、`run/`、`workflow/` | base |
 | `events` | `events/` | 无 |
 | `api` | `api/` | base、domain、events |
 | `entry` | `index.ts` | base、domain、events、api |
@@ -565,6 +608,7 @@ board 不重复实现 engine 的读取与派生：
 | 磁盘布局 | `runsDir` / `runPaths` / `isRunId`（`engine/src/run/layout.ts`，经 `engine/src/index.ts`） |
 | run 结构版本 | `RUN_SCHEMA_VERSION` |
 | 工作流清单 | `listWorkflows`（解析失败、id 与文件名不符的跳过） |
+| 单份工作流定义 | `inspectWorkflowText`（规则组合为空，只做结构解析）与 `formatDiagnostic` |
 | 派生规则 | `headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` / `pendingQuestion` |
 
 board 只做形状投影，**不字段级校验 engine 写出的文件**。只挡四类情况：
@@ -576,12 +620,22 @@ board 只做形状投影，**不字段级校验 engine 写出的文件**。只�
 | `run.json` 读不出来或不是对象 | `110103` |
 | `workflow.json` 读不出来、不是对象或没有 `nodes` 数组 | `110104` |
 
+工作流预览读工作流目录中的 YAML，查找规则与清单一致（文件名即 id）。只做结构解析、不跑图与技能
+规则：页面只读展示，能否运行仍由 `start` 完整校验。挡三类情况：
+
+| 情况 | 响应码 |
+| --- | --- |
+| 未安装 kora-wf 技能，没有工作流目录 | `120101` |
+| 文件不存在，或 YAML 中的 id 与文件名不一致 | `120102` |
+| 读不出来、YAML 语法或结构不合法 | `120103` |
+
 工作区约定与 engine 宿主适配层一致：
 
 - run 数据根：`<工作目录>/.workflow`，board 只读其中的 `runs/`。
 - 工作流目录：先找项目级 `<root>/.agents/skills/kora-wf`，再找用户级
   `<home>/.agents/skills/kora-wf`，不合并两处；都没安装时为 `null`，每次请求重新检查。
-- 有 run 时一律按 `workflow.json` 快照画图，不读当前 YAML。
+- run 详情一律按 `workflow.json` 快照画图，不读当前 YAML；工作流预览只读当前 YAML，
+  因此同一工作流在两处可能不同（YAML 修改后只影响新 run）。
 
 ### 5.4 HTTP 接口
 
@@ -598,6 +652,7 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 | --- | --- |
 | `POST /api/overview` | 一次返回 `workspace { root, workflow_dir }`、工作流列表、本工作区全部 run（按创建时间倒序） |
 | `POST /api/run` | body `{ run_id }`；返回快照、完整时间线、每个节点派生状态 |
+| `POST /api/workflow` | body `{ workflow_id }`；返回 `{ source, workflow }`，即 YAML 绝对路径与展开默认值后的定义 |
 | `POST /api/notify` | engine 上报 body `{ workspace_root, run_id }`；只广播本工作区，不读写磁盘 |
 | `GET /api/events` | SSE，事件名 `run-changed`，data 为 `{ run_id }`，25s 心跳 |
 
@@ -613,6 +668,9 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 | 110102 | `...SCHEMA_UNSUPPORTED` | run 版本不受支持，需升级 kora-wf |
 | 110103 | `...STATE_INVALID` | run.json 已损坏 |
 | 110104 | `...SNAPSHOT_INVALID` | workflow.json 已损坏 |
+| 120101 | `WORKFLOW_RES_CODE.FIND_WORKFLOW_DETAIL.WORKFLOW_DIR_MISSING` | 未安装 kora-wf 技能 |
+| 120102 | `...WORKFLOW_NOT_FOUND` | 工作流不存在 |
+| 120103 | `...WORKFLOW_INVALID` | 工作流定义无法解析 |
 
 前端自身失败用负数码（连不上 `-1`、响应体不合法 `-2`、其他 `-3`），不与服务端冲突。
 
@@ -622,21 +680,23 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 
 1. board 固定监听 `127.0.0.1:4173`，端口被占用时启动失败。
 2. engine 的 CLI 层在写命令（`start` / `advance` / `answer` / `retry`）成功后调用
-   `notifyBoard(workspaceRoot, runId)`；`choose` / `continue` 不触发。
+   `notifyBoard(workspaceRoot, runId)`；`continue` 与 `lint` 不触发。
 3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
 4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
    然后经 SSE 广播 `run-changed`。
-5. 前端：列表页任意 run 变化都重拉概览；详情页只在 `run_id` 匹配时重拉；SSE 断线重连成功
-   无条件补拉一次。
+5. 前端：run 列表与工作流预览在任意 run 变化时都重拉概览；run 详情只在 `run_id` 匹配时重拉；
+   SSE 断线重连成功无条件补拉一次。预览页的工作流定义只在切换卡片时拉一次，不订阅 SSE。
 
 board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重连即可恢复正确状态。
 
 ### 5.6 页面
 
-- 路由：`/` 列表页，`/runs/:runId` 详情页，未知路径重定向到 `/`。
+- 路由：`/` 列表页，`/runs/:runId` 详情页，`/workflows` 工作流预览页，未知路径重定向到 `/`。
 - 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、`run_id`、`workflow_id`、
   当前节点、创建时间；右上角「新建」，没有可用工作流时禁用。
 - 新建弹窗：工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
+- 工作流预览：左栏固定卡片列表，点击切换右侧流程图；每次进入默认第一个，选中项不写入 URL。
+  只画当前 YAML 的定义、不叠加状态；右上角「新建运行」复用新建弹窗并预选当前工作流。
 - 详情页：`run_id` 只展示不可切换；顶栏显示工作流、状态、继续按钮；流程图按快照绘制，
   节点颜色表示状态、角标表示执行次数，回边用虚线。
 - 节点面板：定义（名称、id、skill、next / 分支、max_visits）、产物（名称、类型、是否必需、
@@ -657,7 +717,7 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 | 按钮 | 显示条件 | 指令 |
 | --- | --- | --- |
-| 启动 | 列表页「新建」且有可用工作流 | `/kora-wf` + `workflow: <id>` + 可选多行 `param:` |
+| 启动 | 列表页「新建」或预览页「新建运行」，且有可用工作流 | `/kora-wf` + `workflow: <id>` + 可选多行 `param:` |
 | 继续 | run 进行中 | `/kora-wf` + `run_id: <run_id>` |
 | 重跑 | 该节点在当前 run 有执行记录 | `/kora-wf` + `run_id: <run_id>` + `retry: <node_id>` |
 
@@ -698,9 +758,11 @@ bundle/
 
 bundle 安装规则：
 
-- workflow 复用 engine 的完整加载期校验；id 不能是保留项 `create-workflow`。
-- 除驱动技能 `kora-wf` 外，技能名匹配 `^kw-[a-z][a-z0-9-]*$`，且不能使用内置编排技能名。
-- 每个节点技能必须存在于 bundle 或目标范围；目标必须先安装 kora-wf。
+- workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
+  `create-workflow` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
+- 保留技能名只包含专属于驱动与 `create-workflow` 流程的技能（`kora-wf`、`kw-create-*`、`kw-node-skill`），
+  不等于全部内置技能；以后新增的通用内置节点技能供用户工作流复用，不加入保留名单。
+- bundle 的 `skills/` 目录名同样遵守 `kw-` 命名且不能是保留技能名；目标必须先安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`replacedSkills`。

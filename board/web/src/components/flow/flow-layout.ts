@@ -24,6 +24,8 @@ export type StepData = {
   selected: boolean;
   /** 已产出的产物数 / 声明的产物数，卡片右侧显示 `done/total`。 */
   progress: NodeProgress;
+  /** 只看定义（工作流详情）：不画状态标记与产物进度。 */
+  definition: boolean;
 };
 export type StepFlowNode = Node<StepData, "step">;
 type EndFlowNode = Node<Record<string, never>, "end">;
@@ -105,6 +107,7 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
         state: undefined,
         selected: false,
         progress: nodeProgress(node, undefined),
+        definition: false,
       },
       style: { width: size.width, height: size.height },
     };

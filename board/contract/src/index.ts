@@ -82,6 +82,13 @@ export interface RunDetail extends RunSummary {
   nodes: Record<string, NodeState>;
 }
 
+/** `POST /api/workflow`：工作流目录中的一份定义，只画图不叠加状态。 */
+export interface WorkflowDetail {
+  /** 工作流 YAML 的绝对路径。 */
+  source: string;
+  workflow: WorkflowDefinition;
+}
+
 /** SSE 事件 `run-changed` 的数据。SSE 不套 ApiResponse：事件名即类型，没有成功 / 失败语义。 */
 export interface RunChangedEvent {
   run_id: string;
@@ -128,6 +135,8 @@ export interface WorkflowNode {
   /** 分支键 → 目标节点 id 或 "$end"。 */
   branch?: Record<string, string>;
   max_visits?: number;
+  /** 交给节点技能的静态输入；早期快照可能缺省。 */
+  inputs?: Record<string, JsonValue>;
   outputs: Record<string, OutputSpec>;
 }
 

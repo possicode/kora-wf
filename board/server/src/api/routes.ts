@@ -7,10 +7,11 @@ import {
   GENERAL_RES_CODE,
   type BoardNotifyRequest,
 } from "@possicode/kora-wf-board-contract";
-import { isRunId } from "@possicode/kora-wf-engine";
+import { isRunId, WORKFLOW_NAME } from "@possicode/kora-wf-engine";
 import { BoardError } from "../errors.ts";
 import { readOverview } from "../overview.ts";
 import { loadRun } from "../run/read.ts";
+import { loadWorkflowDetail } from "../workflow/read.ts";
 import type { Workspace } from "../workspace.ts";
 import type { EventBus } from "../events/event-bus.ts";
 import { readBody } from "./body.ts";
@@ -21,6 +22,9 @@ import { streamRunEvents } from "./sse.ts";
 const runIdSchema = z.string().refine(isRunId, "invalid run_id");
 
 const runRequestSchema = z.object({ run_id: runIdSchema });
+
+/** 工作流 id 即文件名，规则来自 engine。 */
+const workflowRequestSchema = z.object({ workflow_id: z.string().regex(WORKFLOW_NAME) });
 
 const notifyRequestSchema: z.ZodType<BoardNotifyRequest> = z.object({
   workspace_root: z.string(),
@@ -43,6 +47,12 @@ export function createApi(workspace: Workspace, bus: EventBus): Hono {
   api.post("/run", async (context) => {
     const { run_id } = await readBody(context, runRequestSchema);
     return ApiResult.success(context, await loadRun(workspace, run_id));
+  });
+
+  /** 单个工作流定义（工作流目录中的当前版本，不是 run 快照）。 */
+  api.post("/workflow", async (context) => {
+    const { workflow_id } = await readBody(context, workflowRequestSchema);
+    return ApiResult.success(context, await loadWorkflowDetail(workspace, workflow_id));
   });
 
   /** engine 写命令成功后上报；固定端口下其他工作区也会打到这里，只广播本工作区的。 */

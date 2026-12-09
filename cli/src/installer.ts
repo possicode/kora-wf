@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import {
   copyFile,
   cp,
@@ -14,6 +14,9 @@ import {
 import path from "node:path";
 import {
   type Diagnostic,
+  RESERVED_SKILL_NAMES,
+  SKILL_NAME,
+  bundleChecks,
   formatDiagnostic,
   inspectWorkflowText,
 } from "@possicode/kora-wf-engine";
@@ -63,19 +66,6 @@ const DEFAULT_ASSETS: readonly Asset[] = [
     mode: "merge",
   },
 ];
-
-const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
-const SKILL_NAME = /^kw-[a-z][a-z0-9-]*$/;
-const RESERVED_WORKFLOW_IDS = new Set(["create-workflow"]);
-const RESERVED_SKILL_NAMES = new Set([
-  "kora-wf",
-  "kw-create-intake",
-  "kw-create-design",
-  "kw-create-generate",
-  "kw-create-validate",
-  "kw-create-publish",
-  "kw-node-skill",
-]);
 
 /**
  * 安装器先完整预检，只有没有任何 conflict 时才写入。
@@ -148,7 +138,9 @@ export async function installWorkflowAssets({
 
 /**
  * 读取、校验并展开一个可分享 bundle。
- * workflow 校验复用 engine；技能存在性同时检查 bundle 和目标安装目录。
+ * workflow 校验一次执行 engine 的 bundleChecks：图与引用、命名约定、技能存在性
+ * （bundle 或目标安装目录），以及 bundle 内技能的文档契约。本函数只补充 bundle 目录结构
+ * 与安装目标相关的检查。
  */
 export async function loadBundle(
   bundleRoot: string,
@@ -165,52 +157,27 @@ export async function loadBundle(
   const workflowText = await readFile(workflowPath, "utf8");
 
   const skillDirectories = await readBundleSkillDirectories(root);
-  const initial = inspectWorkflowText(workflowText, { skillExists: () => true });
-  if (!initial.success) throw bundleWorkflowError(workflowPath, initial.diagnostics);
-
-  const workflowId = initial.workflow.id;
-  if (RESERVED_WORKFLOW_IDS.has(workflowId)) {
-    throw new Error(`workflow id 为保留名称：${workflowId}`);
-  }
-  if (!WORKFLOW_NAME.test(workflowId)) {
-    throw new Error(`workflow id 不合法：${workflowId}`);
-  }
-
-  for (const node of initial.workflow.nodes) {
-    assertSafeSkillName(node.skill, "workflow");
-  }
-  for (const skill of skillDirectories) {
-    assertSafeSkillName(skill, "bundle");
-  }
+  for (const skill of skillDirectories) assertSafeSkillName(skill);
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
   }
 
   const bundledSkills = new Set(skillDirectories);
-  const missingSkills = [
-    ...new Set(
-      initial.workflow.nodes
-        .map((node) => node.skill)
-        .filter(
-          (skill) =>
-            !bundledSkills.has(skill) &&
-            !existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md")),
-        ),
-    ),
-  ];
-  if (missingSkills.length > 0) {
-    throw new Error(`技能不存在：${missingSkills.join("、")}`);
-  }
-
-  const finalInspection = inspectWorkflowText(workflowText, {
-    skillExists: (skill) =>
-      bundledSkills.has(skill) ||
-      existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md")),
-  });
-  if (!finalInspection.success) {
-    throw bundleWorkflowError(workflowPath, finalInspection.diagnostics);
-  }
+  const inspection = inspectWorkflowText(
+    workflowText,
+    bundleChecks({
+      skillExists: (skill) =>
+        bundledSkills.has(skill) ||
+        (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),
+      readSkill: (skill) =>
+        bundledSkills.has(skill)
+          ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
+          : undefined,
+    }),
+  );
+  if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
+  const workflowId = inspection.workflow.id;
 
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
@@ -493,14 +460,19 @@ async function walkSkillTree(
   }
 }
 
-function assertSafeSkillName(skill: string, source: "workflow" | "bundle"): void {
-  const where = source === "workflow" ? "定义中" : "bundle 中";
+/** bundle 的 skills/ 目录名会成为安装目录名，沿用 engine 的命名约定。 */
+function assertSafeSkillName(skill: string): void {
   if (RESERVED_SKILL_NAMES.has(skill)) {
-    throw new Error(`${where}技能名为内置保留名称：${skill}`);
+    throw new Error(`bundle 中技能名为保留名称，不能覆盖：${skill}`);
   }
   if (!SKILL_NAME.test(skill)) {
-    throw new Error(`${where}技能名必须匹配 ^kw-[a-z][a-z0-9-]*$：${skill}`);
+    throw new Error(`bundle 中技能名必须匹配 ${SKILL_NAME.source}：${skill}`);
   }
+}
+
+/** skill 来自待安装的 YAML，不可信：只接受单段目录名，避免探测安装目录之外的路径。 */
+function isPlainName(skill: string): boolean {
+  return skill === path.basename(skill) && skill !== "." && skill !== "..";
 }
 
 function bundleWorkflowError(origin: string, diagnostics: readonly Diagnostic[]): Error {

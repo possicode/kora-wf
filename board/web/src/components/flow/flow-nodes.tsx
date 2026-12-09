@@ -80,7 +80,7 @@ export function StepNode({ data }: NodeProps<StepFlowNode>): ReactElement {
 				NODE_CARD[status],
 				data.selected ? "outline-c01/70" : "outline-c01/0",
 			)}
-			title={`${label} · ${style.label}${label === data.node.id ? "" : `\n${data.node.id}`}`}
+			title={`${label}${data.definition ? "" : ` · ${style.label}`}${label === data.node.id ? "" : `\n${data.node.id}`}`}
 		>
 			<Handle type="target" position={Position.Top} id="in" className={HANDLE} style={handleStyle(Position.Top)} />
 			<Handle type="source" position={Position.Bottom} id="out" className={HANDLE} style={handleStyle(Position.Bottom)} />
@@ -101,12 +101,12 @@ export function StepNode({ data }: NodeProps<StepFlowNode>): ReactElement {
 
 			<KoraFlowIcon className="size-3 shrink-0 opacity-50" />
 			<span className="min-w-0 flex-1 truncate text-left font-medium leading-none">{label}</span>
-			{total > 0 && (
+			{!data.definition && total > 0 && (
 				<span className="shrink-0 text-[10px] leading-none tabular-nums opacity-60">
 					{done}/{total}
 				</span>
 			)}
-			<StatusMark status={status} />
+			{!data.definition && <StatusMark status={status} />}
 
 			{visits > 1 && (
 				<span className="absolute -top-2 -right-2 inline-flex items-center gap-0.5 rounded-full border border-c06 bg-c13 px-1 py-px text-[10px] leading-none text-c08 shadow-sm">

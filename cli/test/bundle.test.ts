@@ -32,7 +32,7 @@ describe("loadBundle", () => {
   it("loads bundled skills before the workflow asset", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-weekly-writer"),
-      skills: { "kw-weekly-writer": { "SKILL.md": "skill", "notes.md": "notes" } },
+      skills: { "kw-weekly-writer": { "SKILL.md": skillDoc("kw-weekly-writer"), "notes.md": "notes" } },
     });
     const target = await createTarget();
 
@@ -92,7 +92,7 @@ describe("loadBundle", () => {
           createBundle({
             workflow: workflow("create-workflow", "kw-existing-writer"),
           }),
-        message: /保留名称/,
+        message: /Workflow id "create-workflow" is reserved/,
       },
       {
         name: "reserved skill",
@@ -100,16 +100,16 @@ describe("loadBundle", () => {
           createBundle({
             workflow: workflow("custom", "kora-wf"),
           }),
-        message: /内置保留名称/,
+        message: /reserved skill "kora-wf"/,
       },
       {
-        name: "reserved built-in kw skill",
+        name: "reserved create-workflow skill",
         bundle: () =>
           createBundle({
             workflow: workflow("custom", "kw-create-intake"),
             skills: { "kw-create-intake": { "SKILL.md": "skill" } },
           }),
-        message: /内置保留名称/,
+        message: /保留名称，不能覆盖/,
       },
       {
         name: "missing kw prefix in workflow",
@@ -117,7 +117,7 @@ describe("loadBundle", () => {
           createBundle({
             workflow: workflow("custom", "writer"),
           }),
-        message: /必须匹配 \^kw-/,
+        message: /skill "writer" must match \^kw-/,
       },
       {
         name: "missing kw prefix in bundle skill",
@@ -127,6 +127,15 @@ describe("loadBundle", () => {
             skills: { writer: { "SKILL.md": "skill" } },
           }),
         message: /必须匹配 \^kw-/,
+      },
+      {
+        name: "bundled skill breaks the doc contract",
+        bundle: () =>
+          createBundle({
+            workflow: workflow("custom", "kw-writer"),
+            skills: { "kw-writer": { "SKILL.md": "skill" } },
+          }),
+        message: /Skill "kw-writer" \(node "only"\): SKILL.md must start with YAML frontmatter/,
       },
       {
         name: "missing SKILL.md",
@@ -162,7 +171,17 @@ describe("loadBundle", () => {
     await expect(loadBundle(bundle, noKora)).rejects.toThrow(/目标未安装 kora-wf/);
 
     const missingSkill = await createTarget();
-    await expect(loadBundle(bundle, missingSkill)).rejects.toThrow(/技能不存在/);
+    await expect(loadBundle(bundle, missingSkill)).rejects.toThrow(
+      /references missing skill "kw-existing-writer"/,
+    );
+  });
+
+  it("does not check docs of skills reused from the target", async () => {
+    const bundle = await createBundle({
+      workflow: workflow("weekly-report", "kw-existing-writer"),
+    });
+    const target = await createTarget({ "kw-existing-writer": "not a contract-shaped doc" });
+    await expect(loadBundle(bundle, target)).resolves.toMatchObject({ workflowId: "weekly-report" });
   });
 });
 
@@ -172,7 +191,7 @@ describe("bundle installation", () => {
       workflow: workflow("weekly-report", "kw-writer"),
       skills: {
         "kw-writer": {
-          "SKILL.md": "new skill",
+          "SKILL.md": NEW_SKILL,
           "new.md": "new file",
         },
       },
@@ -208,14 +227,14 @@ describe("bundle installation", () => {
     );
     expect(
       await readFile(path.join(target, ".agents", "skills", "kw-writer", "SKILL.md"), "utf8"),
-    ).toBe("new skill");
+    ).toBe(NEW_SKILL);
     expect(existsSync(path.join(target, ".agents", "skills", "kw-writer", "stale.md"))).toBe(false);
   });
 
   it("writes nothing when any planned destination conflicts", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": "new skill" } },
+      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     const workflowsPath = path.join(
@@ -242,7 +261,7 @@ describe("bundle installation", () => {
   it("exposes bundle metadata through install --from --json", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": "new skill" } },
+      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     process.chdir(target);
@@ -280,7 +299,7 @@ describe("bundle installation", () => {
   it("returns exit code 2 without writes when install --from conflicts", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": "new skill" } },
+      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     const workflowsPath = path.join(
@@ -360,6 +379,29 @@ async function createTarget(skills: Record<string, string> = {}): Promise<string
 function workflow(id: string, skill: string): string {
   return `id: ${id}\nnodes:\n  - id: only\n    skill: ${skill}\n`;
 }
+
+/** 满足节点技能文档契约的最小 SKILL.md（节点无输入输出、无分支）。 */
+function skillDoc(name: string): string {
+  return [
+    "---",
+    `name: ${name}`,
+    "description: test skill",
+    "---",
+    "",
+    "## 输入与输出",
+    "",
+    "### 输入",
+    "",
+    "### 输出",
+    "",
+    "## 节点结果判定",
+    "",
+    "- `completed`：完成。",
+    "",
+  ].join("\n");
+}
+
+const NEW_SKILL = skillDoc("kw-writer");
 
 async function createTemporaryRoot(prefix: string): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), `workflow-${prefix}-`));

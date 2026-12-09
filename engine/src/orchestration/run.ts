@@ -10,6 +10,7 @@ import { applyEvents } from "../run/apply.ts";
 import { activeSteps, headStep } from "../run/query.ts";
 import { type RunState, type Step, StepStatus } from "../run/schema.ts";
 import { readRunState, withRunLock, writeRunState, writeStepContext } from "../run/store.ts";
+import { snapshotChecks } from "../validation/scenarios.ts";
 import { successorOf } from "./schedule.ts";
 
 /**
@@ -34,7 +35,7 @@ export interface StepWrite {
 export async function loadRun(env: EngineEnv, runId: string): Promise<Run> {
   const paths = runPaths(env.dataDir, runId);
   const state = await readRunState(paths);
-  const workflow = await readWorkflowSnapshot(paths.workflowFile);
+  const workflow = await readWorkflowSnapshot(paths.workflowFile, snapshotChecks);
   const run: Run = { paths, state, workflow };
   assertTimelineMatchesWorkflow(run);
   return run;

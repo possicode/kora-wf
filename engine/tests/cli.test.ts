@@ -131,15 +131,6 @@ describe("cli", () => {
       output: { error: { code: ErrorCode.INVALID_INPUT } },
     });
   });
-
-  it("lists workflows", async () => {
-    const root = await createRoot({ linear: LINEAR, branch: BRANCH });
-    const result = await cli(root, "choose");
-    expect(result.output).toMatchObject({
-      action: EngineAction.CHOOSE_WORKFLOW,
-      workflows: [{ id: "branch" }, { id: "linear", params: { project_dir: { default: "./app" } } }],
-    });
-  });
 });
 
 describe("cli parsing", () => {

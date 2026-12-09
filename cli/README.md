@@ -68,9 +68,11 @@ bundle/
 
 行为：
 
-- workflow 会用 engine 的完整规则校验；保留 id `create-workflow` 不能由 bundle 覆盖。
+- workflow 会用 engine 的编排规则完整校验；保留 id `create-workflow` 不能由 bundle 覆盖，也不能使用保留技能名
+  （驱动技能、`create-workflow` 的编排节点技能与节点技能模板）。
 - 除驱动技能 `kora-wf` 外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。
 - workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
+- bundle 内的技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定）。
 - `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
 - bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
 - workflow 文件在全部技能落位后最后原子替换。
@@ -83,7 +85,8 @@ kora-wf 技能目录还会随包安装 `templates/SKILL.md`，供 `create-workfl
 在当前工作目录启动工作流面板服务：
 
 - 固定监听 `127.0.0.1:4173`，启动成功后自动打开默认浏览器，`Ctrl+C` 停止。
-- 面板读取 `<当前目录>/.workflow/runs/`，展示 run 列表与详情，并通过 SSE 实时刷新。
+- 面板读取 `<当前目录>/.workflow/runs/`，展示 run 列表与详情，并通过 SSE 实时刷新；
+  另有工作流预览页，左栏切换工作流，只读展示工作流目录中当前定义的流程图与节点定义。
 - 面板只读磁盘，不写文件；run 状态和产物由工作流引擎写入执行命令时所在目录的
   `.workflow/runs/`。
 - 工作流定义优先取 `<当前目录>/.agents/skills/kora-wf/workflows/`，不存在时回退到用户级

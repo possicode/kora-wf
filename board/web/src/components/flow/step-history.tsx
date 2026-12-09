@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import type { Step } from "@possicode/kora-wf-board-contract";
-import { ArtifactPath, Badge } from "@src/components";
+import { ArtifactPath, Badge } from "@src/components/ui";
 import { NODE_STATUS } from "@src/configs";
 import { cx, formatTime } from "@src/utils";
 

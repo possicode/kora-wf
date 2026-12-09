@@ -8,11 +8,18 @@ import type {
   BoardOverview,
   RunChangedEvent,
   RunDetail,
+  WorkflowDetail,
 } from "@possicode/kora-wf-board-contract";
 import { EventBus } from "../src/events/event-bus.ts";
-import { BOARD_EVENT, GENERAL_RES_CODE, RUN_RES_CODE } from "@possicode/kora-wf-board-contract";
+import {
+  BOARD_EVENT,
+  GENERAL_RES_CODE,
+  RUN_RES_CODE,
+  WORKFLOW_RES_CODE,
+} from "@possicode/kora-wf-board-contract";
 
 const RUN_CODE = RUN_RES_CODE.FIND_RUN_DETAIL;
+const WORKFLOW_CODE = WORKFLOW_RES_CODE.FIND_WORKFLOW_DETAIL;
 import { createWorkspace, resolveWorkflowDir } from "../src/workspace.ts";
 
 const temporaryRoots: string[] = [];
@@ -382,6 +389,44 @@ describe("board runs api", () => {
     expect((await data<RunDetail>(post("/api/run", { run_id: "done" }))).status).toBe("succeeded");
     const fresh = await data<RunDetail>(post("/api/run", { run_id: "fresh" }));
     expect(fresh.nodes.verify).toEqual({ status: "idle", visits: 0, outputs: {} });
+  });
+});
+
+describe("board workflow api", () => {
+  it("按 id 返回工作流目录中的定义与源文件，默认值已展开", async () => {
+    const { root, post } = await createFixture();
+    const detail = await data<WorkflowDetail>(post("/api/workflow", { workflow_id: "loop" }));
+    expect(detail.source).toBe(
+      path.join(root, ".agents", "skills", "kora-wf", "workflows", "loop.yaml"),
+    );
+    expect(detail.workflow).toEqual(LOOP_SNAPSHOT);
+  });
+
+  it("不存在、id 与文件名不一致、结构无法解析、未安装与非法 id 分别返回对应错误码", async () => {
+    const { root, post } = await createFixture();
+    await writeFile(
+      path.join(root, ".agents", "skills", "kora-wf", "workflows", "renamed.yaml"),
+      LOOP_YAML,
+      "utf8",
+    );
+    expect(await errorCode(post("/api/workflow", { workflow_id: "missing" }))).toBe(
+      WORKFLOW_CODE.WORKFLOW_NOT_FOUND.code,
+    );
+    expect(await errorCode(post("/api/workflow", { workflow_id: "renamed" }))).toBe(
+      WORKFLOW_CODE.WORKFLOW_NOT_FOUND.code,
+    );
+    expect(await errorCode(post("/api/workflow", { workflow_id: "broken" }))).toBe(
+      WORKFLOW_CODE.WORKFLOW_INVALID.code,
+    );
+    expect(await errorCode(post("/api/workflow", { workflow_id: "../loop" }))).toBe(
+      GENERAL_RES_CODE.PARAM_ERROR.code,
+    );
+    expect(await errorCode(post("/api/workflow"))).toBe(GENERAL_RES_CODE.PARAM_ERROR.code);
+
+    const none = await createFixture({ install: "none" });
+    expect(await errorCode(none.post("/api/workflow", { workflow_id: "loop" }))).toBe(
+      WORKFLOW_CODE.WORKFLOW_DIR_MISSING.code,
+    );
   });
 });
 

@@ -16,7 +16,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   entry: ["base", "domain", "events", "api"],
 };
 
-/** 顶层文件 → 层；目录整体归层：run/ 是 domain，events/ 是 events，api/ 是 api。 */
+/** 顶层文件 → 层；目录整体归层：run/、workflow/ 是 domain，events/ 是 events，api/ 是 api。 */
 const FILES: Record<string, string> = {
   "errors.ts": "base",
   "workspace.ts": "base",
@@ -26,6 +26,7 @@ const FILES: Record<string, string> = {
 
 const DIRS: Record<string, string> = {
   "run/": "domain",
+  "workflow/": "domain",
   "events/": "events",
   "api/": "api",
 };

@@ -1,9 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { Link, useParams } from "react-router";
-import { EmptyState } from "@src/components";
+import { EmptyState, FlowGraph, NodePanel } from "@src/components";
 import { CommandDialog, type CommandRequest } from "./command-dialog";
-import { FlowGraph } from "./flow";
-import { NodePanel } from "./node-panel";
 import { RunToolbar } from "./run-toolbar";
 import { useRunDetail } from "./use-run-detail";
 

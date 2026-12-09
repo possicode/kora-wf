@@ -9,8 +9,9 @@
  * 这里刻意不导出写入入口：`run.json`、`workflow.json` 都是 engine 写出的，
  * 读者无需（也不应该）再校验一次 run 结构，只需要挡住版本不兼容与文件读不出来。
  *
- * 工作流定义的校验是例外：编排时需要在落盘前校验草稿，与 start 共用同一套规则，
- * 因此导出 inspectWorkflow / inspectWorkflowText，只返回诊断，不写任何文件。
+ * 工作流定义的校验是例外：只导出校验入口与外部场景的规则组合（bundleChecks），
+ * 单条规则与其余场景留在 engine 内部（全部场景见 `validation/scenarios.ts`），避免成为对外契约。
+ * 校验只返回诊断，不写任何文件。
  */
 
 // ─── 磁盘布局 ───────────────────────────────────────────────────────────────
@@ -34,14 +35,18 @@ export {
 // ─── 工作流定义 ─────────────────────────────────────────────────────────────
 
 export type { ParamSpec, Workflow, WorkflowNode } from "./definition/schema.ts";
-export {
-  formatDiagnostic,
-  inspectWorkflow,
-  inspectWorkflowText,
-  listWorkflows,
-} from "./definition/source.ts";
-export type { Inspection } from "./definition/source.ts";
-export type { Diagnostic, DiagnosticSeverity, ValidateOptions } from "./definition/validate.ts";
+export { WORKFLOW_NAME } from "./definition/schema.ts";
+export { listWorkflows } from "./definition/source.ts";
+
+// ─── 工作流校验 ─────────────────────────────────────────────────────────────
+
+export { formatDiagnostic, inspectWorkflowText } from "./definition/inspect.ts";
+export type { Inspection } from "./definition/inspect.ts";
+export type { Diagnostic, DiagnosticSeverity } from "./protocol/diagnostics.ts";
+export { DiagnosticCode } from "./protocol/diagnostics.ts";
+export { RESERVED_SKILL_NAMES, SKILL_NAME } from "./validation/conventions/index.ts";
+export { bundleChecks } from "./validation/scenarios.ts";
+export type { BundleCheckOptions } from "./validation/scenarios.ts";
 
 // ─── 领域类型 ───────────────────────────────────────────────────────────────
 

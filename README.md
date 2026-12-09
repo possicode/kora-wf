@@ -25,7 +25,8 @@ kora-wf install      # 默认安装到当前项目的 .agents/skills/
 kora-wf board        # 启动面板 http://127.0.0.1:4173
 ```
 
-安装完成后，在支持 `.agents/skills/` 约定的 agent 会话里输入 `/kora-wf` 即可开始。
+安装完成后，在面板「新建」中选择工作流、填写参数并复制启动指令，粘贴到支持 `.agents/skills/`
+约定的 agent 会话即可开始。面板首页的「工作流」入口列出全部可用工作流，可查看流程图与各节点定义。
 
 `install` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
 [cli/README.md](cli/README.md)。
@@ -47,7 +48,7 @@ cli/                  @possicode/kora-wf：唯一发布物（npm 包）
 board/                board 功能（整体不发布）
   contract/           协议内核：DTO、响应码、常量
   server/             Hono 服务端
-  web/                React 前端（流程图、run 列表与详情）
+  web/                React 前端（run 列表与详情、工作流预览、流程图）
 .agents/skills/       仓库自用的一套技能
   kora-wf/            驱动技能 + workflows/*.yaml + 节点技能模板
   kw-*/               除驱动技能外的全部节点技能
@@ -67,7 +68,7 @@ docs/architecture.md  唯一设计文档
   `kora-wf` 外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由
   YAML 声明。
 - `create-workflow` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。
-- 用户指令只有四种：新起（可选工作流与参数）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
+- 用户指令只有三种：新起（指定工作流与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 
 完整协议与设计细节见 [docs/architecture.md](docs/architecture.md)。
 
