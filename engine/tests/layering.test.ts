@@ -10,7 +10,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   run: ["protocol"],
   artifacts: ["protocol"],
   conventions: ["protocol", "definition"],
-  orchestration: ["protocol", "definition", "conventions", "run", "artifacts"],
+  validation: ["protocol", "definition", "conventions"],
+  orchestration: ["protocol", "definition", "conventions", "validation", "run", "artifacts"],
   cli: ["protocol", "orchestration"],
 };
 

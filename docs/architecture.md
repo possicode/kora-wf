@@ -42,9 +42,10 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
   src/
     bin.ts                 宿主适配：组装 EngineEnv，调用 CLI
     index.ts               对外只读入口（board / CLI 共用）
-    protocol/              命令输入输出、context、错误码、JSON 类型
-    definition/            YAML schema、模板、图、校验规则（checks/）、参数、来源与快照
-    conventions/           宿主与技能约定的校验规则：kw- 命名、保留名称、SKILL.md 契约
+    protocol/              命令输入输出、context、错误码、诊断（形状与 code）、JSON 类型
+    definition/            YAML schema、模板、图、校验入口与单条规则（checks/）、参数、来源与快照
+    conventions/           宿主与技能约定的单条规则：kw- 命名、保留名称、SKILL.md 契约
+    validation/            校验场景：每个入口执行哪些规则（scenarios.ts）
     run/                   run.json schema、事件、apply、派生、不变量、布局、存储
     artifacts/             产物类型注册表与扫描
     orchestration/         调度、输入解析、派发、返回生成、守卫、命令
@@ -266,11 +267,12 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 
 工作流校验：
 
-校验先做结构解析，再执行调用方挑选的规则组合。结构解析固定执行：YAML 结构（`strictObject`，
+校验先做结构解析，再执行场景给出的规则组合。结构解析固定执行：YAML 结构（`strictObject`，
 未知字段报错）、标识符、产物路径、同节点路径不重叠。结构有问题时只返回结构诊断。
 
 规则都实现为 `WorkflowCheck`（`{ stage, run(workflow) => Diagnostic[] }`），诊断统一由
-`DiagnosticResult.error` / `DiagnosticResult.warning` 构造，由 `runChecks` 按阶段
+`DiagnosticResult.error` / `DiagnosticResult.warning` 构造（包括结构诊断与 lint 的 `workflow_unreadable`），
+`Diagnostic` 形状与全部 code（`DiagnosticCode`）定义在 `protocol/diagnostics.ts`，lint 的 `problems` 原样输出；由 `runChecks` 按阶段
 执行；一个阶段内的诊断全部收集，该阶段出现 error 就不再执行后续阶段，避免图有缺口时报出连带的噪音。
 规则需要的外部能力（技能是否存在、技能文档内容、期望的文件名）由工厂函数在构造时注入，规则本身是纯函数。
 
@@ -286,19 +288,20 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 | SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `conventions/naming.ts` |
 | SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `conventions/skill-doc.ts` |
 
-按场景组合：
+按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
+不嵌套其他组合；`loadWorkflow`、`readWorkflowSnapshot` 只负责读取与错误码，不自行追加规则。
 
-| 场景 | 组合 | 说明 |
-| --- | --- | --- |
-| 读 run 快照（`continue` / `advance` / `answer` / `retry`） | 无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
-| `start` | `startChecks({ skillExists })`，`loadWorkflow` 自动追加 `workflowIdMatches` | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
-| `lint` | `authoringChecks({ skillExists, readSkill })` | 在 `startChecks` 上加命名约定；只对 `--skills` 草稿目录中的技能检查文档契约 |
-| bundle 安装 | `authoringChecks({ skillExists, readSkill })` | 技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
-| 仓库契约测试 | `startChecks` + `skillNamePattern` + `skillDocs` | 内置工作流使用保留名称，因此不含 `reservedNames` |
+| 场景 | 调用方 | 组合 | 说明 |
+| --- | --- | --- | --- |
+| `start` | `orchestration/commands/start.ts` | `startChecks({ name, skillExists })`：图、引用、循环、技能存在、id 与文件名一致 | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
+| 读 run 快照（`continue` / `advance` / `answer` / `retry`） | `orchestration/run.ts` | `snapshotChecks`：无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
+| `lint` | `orchestration/commands/lint.ts` | `lintChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
+| bundle 安装 | `cli/src/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
+| 仓库契约测试 | `engine/tests/skill-contract.test.ts` | `startChecks` + `skillNamePattern` + `skillDocs` | 测试专用，不属于运行时场景；内置工作流使用保留名称，因此不含 `reservedNames` |
 
-`start` 失败统一为 `workflow_invalid`。`lint` 返回全部诊断（含 warning）。全部规则、`runChecks`、
-`startChecks`、`authoringChecks` 与 `inspectWorkflow` / `inspectWorkflowText` 都从 `engine/src/index.ts` 导出，
-调用方按需引入。
+`start` 失败统一为 `workflow_invalid`。`lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
+`inspectWorkflowText`、`formatDiagnostic`、诊断类型与外部场景 `bundleChecks`；单条规则、`runChecks`
+与其余场景都留在 engine 内部。
 
 工作流来源与快照：
 
@@ -471,7 +474,7 @@ interactions:
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
-| `lint` | 只读加载指定 YAML，按 `authoringChecks` 校验：`start` 的全部规则加命名约定，`--skills` 草稿技能再检查文档契约；不写 `.workflow/` |
+| `lint` | 只读加载指定 YAML，按 `lintChecks` 校验：`start` 的运行规则加命名约定，`--skills` 草稿技能再检查文档契约；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
 
@@ -500,16 +503,18 @@ interactions:
 protocol      ← 所有层
 definition    → protocol
 conventions   → protocol, definition
+validation    → protocol, definition, conventions
 run           → protocol
 artifacts     → protocol
-orchestration → protocol, definition, conventions, run, artifacts
+orchestration → protocol, definition, conventions, validation, run, artifacts
 cli           → protocol, orchestration
 bin           → cli
 ```
 
 `definition` 与 `run` 互不依赖：输入解析放在 `orchestration/`，避免两边互相引用。
 `definition` 不依赖 `conventions`：engine 能否运行一个工作流与宿主命名、文档约定无关，
-约定只由需要的调用方（`lint`、CLI 安装、契约测试）显式引入。
+约定只由 `validation/scenarios.ts` 中需要它的场景（`lint`、bundle 安装）组合进来。
+`validation` 只组合规则、不定义规则，单条规则留在 `definition/checks` 与 `conventions`。
 `engine/tests/layering.test.ts` 固化该方向。
 
 ## 5. Board
@@ -722,7 +727,7 @@ bundle/
 
 bundle 安装规则：
 
-- workflow 一次执行 engine 的 `authoringChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
+- workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `create-workflow` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
 - 保留技能名只包含专属于驱动与 `create-workflow` 流程的技能（`kora-wf`、`kw-create-*`、`kw-node-skill`），
   不等于全部内置技能；以后新增的通用内置节点技能供用户工作流复用，不加入保留名单。

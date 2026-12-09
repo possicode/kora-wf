@@ -1,4 +1,5 @@
 import type { ArtifactRecord } from "./context.ts";
+import type { Diagnostic } from "./diagnostics.ts";
 import type { JsonObject, JsonValue } from "./json.ts";
 
 /**
@@ -168,18 +169,11 @@ export interface RunFailed {
 
 export type RunProgress = ExecuteNode | RequestInput | RunSucceeded | RunFailed;
 
-export interface WorkflowLintProblem {
-  code: string;
-  severity: "error" | "warning";
-  node_id?: string;
-  path?: string;
-  message: string;
-}
-
 export interface WorkflowLintResult {
   ok: boolean;
   workflow_id: string | null;
-  problems: WorkflowLintProblem[];
+  /** 与校验规则的产出同一形状，见 diagnostics.ts。 */
+  problems: Diagnostic[];
 }
 
 export type EngineResult = RunProgress | WorkflowLintResult;

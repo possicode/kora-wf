@@ -1,6 +1,13 @@
 import { findNode, nodesReachingEnd, reachableFromEntry, successorTargets } from "../graph.ts";
 import { END, type Workflow, type WorkflowNode } from "../schema.ts";
-import { CheckStage, type Diagnostic, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
+import {
+  CheckStage,
+  type Diagnostic,
+  DiagnosticCode,
+  DiagnosticResult,
+  type WorkflowCheck,
+  nodePath,
+} from "./check.ts";
 
 /** 控制图的形态与连通性。 */
 
@@ -16,7 +23,7 @@ export const uniqueNodeIds: WorkflowCheck = {
         return;
       }
       diagnostics.push(
-        DiagnosticResult.error("duplicate_node_id", `Duplicate node id: ${node.id}`, {
+        DiagnosticResult.error(DiagnosticCode.DUPLICATE_NODE_ID, `Duplicate node id: ${node.id}`, {
           node_id: node.id,
           path: `${nodePath(index)}.id`,
         }),
@@ -36,7 +43,7 @@ export const knownEdgeTargets: WorkflowCheck = {
         if (target === END || findNode(workflow, target)) continue;
         diagnostics.push(
           DiagnosticResult.error(
-            "unknown_target",
+            DiagnosticCode.UNKNOWN_TARGET,
             `Node "${node.id}" points to unknown node "${target}"`,
             { node_id: node.id, path: `${nodePath(index)}.${edgeField(node)}` },
           ),
@@ -61,7 +68,7 @@ export const distinctBranchTargets: WorkflowCheck = {
       if (new Set(targets).size === targets.length) return;
       diagnostics.push(
         DiagnosticResult.warning(
-          "duplicate_branch_target",
+          DiagnosticCode.DUPLICATE_BRANCH_TARGET,
           `Node "${node.id}" branches to the same target through more than one key; ` +
             "the result is decided by the agent's choice, not by the graph",
           { node_id: node.id, path: `${nodePath(index)}.branch` },
@@ -79,7 +86,7 @@ export const reachableNodes: WorkflowCheck = {
     const reached = reachableFromEntry(workflow);
     return nodesWhere(workflow, (node) => !reached.has(node.id)).map(({ node, index }) =>
       DiagnosticResult.error(
-        "unreachable_node",
+        DiagnosticCode.UNREACHABLE_NODE,
         `Node is unreachable from the entry node: "${node.id}"`,
         { node_id: node.id, path: nodePath(index) },
       ),
@@ -94,7 +101,7 @@ export const nodesCanEnd: WorkflowCheck = {
     const reaching = nodesReachingEnd(workflow);
     return nodesWhere(workflow, (node) => !reaching.has(node.id)).map(({ node, index }) =>
       DiagnosticResult.error(
-        "unreachable_end",
+        DiagnosticCode.UNREACHABLE_END,
         `Node can never reach the end of the workflow: "${node.id}"`,
         { node_id: node.id, path: nodePath(index) },
       ),

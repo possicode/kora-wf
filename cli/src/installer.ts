@@ -16,7 +16,7 @@ import {
   type Diagnostic,
   RESERVED_SKILL_NAMES,
   SKILL_NAME,
-  authoringChecks,
+  bundleChecks,
   formatDiagnostic,
   inspectWorkflowText,
 } from "@possicode/kora-wf-engine";
@@ -138,7 +138,7 @@ export async function installWorkflowAssets({
 
 /**
  * 读取、校验并展开一个可分享 bundle。
- * workflow 校验一次执行 engine 的 authoringChecks：图与引用、命名约定、技能存在性
+ * workflow 校验一次执行 engine 的 bundleChecks：图与引用、命名约定、技能存在性
  * （bundle 或目标安装目录），以及 bundle 内技能的文档契约。本函数只补充 bundle 目录结构
  * 与安装目标相关的检查。
  */
@@ -166,7 +166,7 @@ export async function loadBundle(
   const bundledSkills = new Set(skillDirectories);
   const inspection = inspectWorkflowText(
     workflowText,
-    authoringChecks({
+    bundleChecks({
       skillExists: (skill) =>
         bundledSkills.has(skill) ||
         (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),

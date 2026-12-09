@@ -2,30 +2,39 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import {
   CheckStage,
+  DiagnosticCode,
+  DiagnosticResult,
   type WorkflowCheck,
+  boundedLoops,
+  graphChecks,
   runChecks,
-  startChecks,
+  skillsExist,
+  validReferences,
 } from "../src/definition/checks/index.ts";
 import { dominators } from "../src/definition/graph.ts";
-import { resolveWorkflowParams } from "../src/definition/params.ts";
 import {
+  formatDiagnostic,
   inspectWorkflow,
   inspectWorkflowText,
-  listWorkflows,
-  loadWorkflow,
   parseWorkflow,
-} from "../src/definition/source.ts";
+} from "../src/definition/inspect.ts";
+import { resolveWorkflowParams } from "../src/definition/params.ts";
+import { listWorkflows, loadWorkflow } from "../src/definition/source.ts";
 import * as entry from "../src/index.ts";
 import { parseReference, substituteTemplates } from "../src/definition/templates.ts";
 import { EngineError, ErrorCode } from "../src/protocol/errors.ts";
+import { bundleChecks, startChecks } from "../src/validation/scenarios.ts";
 import { BRANCH, LINEAR, LOOP, createRoot, writeWorkflow } from "./fixture.ts";
 
+/** 本文件测单条规则，不测场景组合：图、引用、循环三类运行规则（场景见 validation.test.ts）。 */
+const RULES: readonly WorkflowCheck[] = [...graphChecks, validReferences, boundedLoops];
+
 function parse(yaml: string) {
-  return parseWorkflow(YAML.parse(yaml), "test.yaml", startChecks());
+  return parseWorkflow(YAML.parse(yaml), "test.yaml", RULES);
 }
 
 function checkWorkflow(workflow: ReturnType<typeof parse>) {
-  return runChecks(workflow, startChecks());
+  return runChecks(workflow, RULES);
 }
 
 function expectInvalid(yaml: string, message: RegExp): void {
@@ -225,20 +234,20 @@ describe("workflow sources", () => {
     expect(listed.map((summary) => summary.id)).toEqual(["broken", "linear", "loop"]);
     expect(listed.find((summary) => summary.id === "linear")?.source).toBe(`${dir}/linear.yaml`);
 
-    const loaded = await loadWorkflow(dir, "linear", startChecks());
+    const loaded = await loadWorkflow(dir, "linear", startChecks({ name: "linear" }));
     expect(loaded.workflow.params.project_dir?.default).toBe("./app");
-    await expect(loadWorkflow(dir, "broken", startChecks())).rejects.toMatchObject({
+    await expect(loadWorkflow(dir, "broken", startChecks({ name: "broken" }))).rejects.toMatchObject({
       code: ErrorCode.WORKFLOW_INVALID,
     });
-    await expect(loadWorkflow(dir, "ghost", startChecks())).rejects.toMatchObject({
+    await expect(loadWorkflow(dir, "ghost", startChecks({ name: "ghost" }))).rejects.toMatchObject({
       code: ErrorCode.NOT_FOUND,
     });
   });
 
-  it("requires the workflow id to match the file name", async () => {
+  it("rejects a workflow whose id does not match the file name under startChecks", async () => {
     const root = await createRoot();
     await writeWorkflow(root, "other", LINEAR);
-    await expect(loadWorkflow(`${root}/workflows`, "other", [])).rejects.toMatchObject({
+    await expect(loadWorkflow(`${root}/workflows`, "other", startChecks({ name: "other" }))).rejects.toMatchObject({
       code: ErrorCode.WORKFLOW_INVALID,
       message: expect.stringMatching(/does not match file name "other"/),
     });
@@ -246,13 +255,13 @@ describe("workflow sources", () => {
 });
 
 describe("workflow inspection", () => {
-  const codes = (text: string, checks: readonly WorkflowCheck[] = startChecks()) =>
+  const codes = (text: string, checks: readonly WorkflowCheck[] = RULES) =>
     inspectWorkflowText(text, checks).diagnostics.map((diagnostic) => diagnostic.code);
 
   it("collects every graph error at once, with node and path", () => {
     const inspection = inspectWorkflowText(
       `id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n  - id: b\n    skill: s\n    next: nobody\n`,
-      startChecks(),
+      RULES,
     );
     expect(inspection.success).toBe(false);
     if (inspection.success) return;
@@ -263,7 +272,7 @@ describe("workflow inspection", () => {
   });
 
   it("reports structure and YAML syntax problems as diagnostics", () => {
-    const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`, startChecks());
+    const structure = inspectWorkflowText(`id: w\nnodes:\n  - id: a\n    skil: s\n`, RULES);
     expect(structure.success).toBe(false);
     if (!structure.success) expect(structure.diagnostics.map((diagnostic) => diagnostic.path)).toContain("nodes[0].skill");
     expect(codes("id: [")).toEqual(["invalid_structure"]);
@@ -277,7 +286,7 @@ describe("workflow inspection", () => {
   });
 
   it("warns about loops without max_visits but still accepts them", () => {
-    const loop = inspectWorkflowText(LOOP, startChecks());
+    const loop = inspectWorkflowText(LOOP, RULES);
     expect(loop.success).toBe(true);
     expect(loop.diagnostics).toEqual([
       expect.objectContaining({ code: "unbounded_loop", severity: "warning" }),
@@ -298,10 +307,10 @@ describe("workflow inspection", () => {
   });
 
   it("checks skills through the host callback", () => {
-    expect(codes(LINEAR, startChecks({ skillExists: (skill: string) => skill !== "builder" }))).toEqual([
+    expect(codes(LINEAR, [skillsExist((skill) => skill !== "builder")])).toEqual([
       "missing_skill",
     ]);
-    expect(codes(LINEAR, startChecks({ skillExists: () => true }))).toEqual([]);
+    expect(codes(LINEAR, [skillsExist(() => true)])).toEqual([]);
   });
 
   it("stops at the first stage that reports an error", () => {
@@ -310,7 +319,7 @@ describe("workflow inspection", () => {
       stage,
       run: () => {
         calls.push(name);
-        return fail ? [{ code: name, severity: "error", message: name }] : [];
+        return fail ? [DiagnosticResult.error(DiagnosticCode.DUPLICATE_NODE_ID, name)] : [];
       },
     });
     const diagnostics = runChecks(parse(LINEAR), [
@@ -320,13 +329,13 @@ describe("workflow inspection", () => {
       probe(CheckStage.CONNECTIVITY, "connectivity", false),
     ]);
     expect(calls).toEqual(["shape-a", "shape-b"]);
-    expect(diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["shape-a", "shape-b"]);
+    expect(diagnostics.map((diagnostic) => diagnostic.message)).toEqual(["shape-a", "shape-b"]);
   });
 
   it("parses structure only when no checks are given, as for run snapshots", () => {
     const broken = YAML.parse(`id: w\nnodes:\n  - id: a\n    skill: s\n    next: ghost\n`);
     expect(inspectWorkflow(broken, []).success).toBe(true);
-    expect(inspectWorkflow(broken, startChecks()).success).toBe(false);
+    expect(inspectWorkflow(broken, RULES).success).toBe(false);
     expect(inspectWorkflow({ id: "w", nodes: [] }, []).success).toBe(false);
   });
 
@@ -340,12 +349,20 @@ describe("workflow inspection", () => {
     });
   });
 
-  it("is exported from the engine entry", () => {
+  it("exposes only the inspection entry and the bundle scenario from the engine entry", () => {
     expect(entry.inspectWorkflowText).toBe(inspectWorkflowText);
-    expect(entry.inspectWorkflow).toBe(inspectWorkflow);
-    expect(entry.startChecks).toBe(startChecks);
-    expect(entry.runChecks).toBe(runChecks);
-    expect(typeof entry.authoringChecks).toBe("function");
-    expect(typeof entry.formatDiagnostic).toBe("function");
+    expect(entry.formatDiagnostic).toBe(formatDiagnostic);
+    expect(entry.bundleChecks).toBe(bundleChecks);
+    for (const internal of [
+      "inspectWorkflow",
+      "startChecks",
+      "lintChecks",
+      "snapshotChecks",
+      "authoringChecks",
+      "runChecks",
+      "graphChecks",
+    ]) {
+      expect(entry).not.toHaveProperty(internal);
+    }
   });
 });

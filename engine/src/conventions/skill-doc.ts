@@ -2,6 +2,7 @@ import YAML from "yaml";
 import {
   CheckStage,
   type Diagnostic,
+  DiagnosticCode,
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
@@ -27,10 +28,11 @@ export interface SkillDocExpectation {
   branches: readonly string[];
 }
 
-export interface SkillDocIssue {
-  code: string;
-  message: string;
-}
+/**
+ * 单份技能文档的检查结果。脱离工作流单独检查时没有节点与严重级别，
+ * 接入规则（skillDocs）时统一转成 error 级 Diagnostic；code 与 Diagnostic 共用同一张表。
+ */
+export type SkillDocIssue = Pick<Diagnostic, "code" | "message">;
 
 const IO_SECTION = "输入与输出";
 const RESULT_SECTION = "节点结果判定";
@@ -43,62 +45,71 @@ const allowedStatuses = new Set<string>(reportStatuses);
 export function inspectSkillDoc(text: string, expected: SkillDocExpectation): SkillDocIssue[] {
   const markdown = text.replaceAll("\r\n", "\n");
   const issues: SkillDocIssue[] = [];
-  const issue = (code: string, message: string) => issues.push({ code, message });
+  const issue = (code: DiagnosticCode, message: string) => issues.push({ code, message });
 
   const frontmatter = readFrontmatter(markdown);
   if (!frontmatter) {
-    issue("skill_doc_frontmatter", "SKILL.md must start with YAML frontmatter");
+    issue(DiagnosticCode.SKILL_DOC_FRONTMATTER, "SKILL.md must start with YAML frontmatter");
   } else if (frontmatter.name !== expected.name) {
     issue(
-      "skill_doc_name_mismatch",
+      DiagnosticCode.SKILL_DOC_NAME_MISMATCH,
       `frontmatter name "${String(frontmatter.name)}" must equal "${expected.name}"`,
     );
   }
 
   const io = markdownSection(markdown, IO_SECTION);
   if (io === undefined) {
-    issue("skill_doc_missing_section", `missing section "## ${IO_SECTION}"`);
+    issue(DiagnosticCode.SKILL_DOC_MISSING_SECTION, `missing section "## ${IO_SECTION}"`);
   } else {
     const subsections = Array.from(io.matchAll(/^### (.+)$/gm), (match) => match[1]?.trim());
     if (subsections.join("\n") !== IO_SUBSECTIONS.join("\n")) {
-      issue("skill_doc_io_layout", `"## ${IO_SECTION}" must contain only "### 输入" and "### 输出"`);
+      issue(DiagnosticCode.SKILL_DOC_IO_LAYOUT, `"## ${IO_SECTION}" must contain only "### 输入" and "### 输出"`);
     }
     for (const name of [...expected.inputs, ...expected.outputs]) {
       if (!io.includes(`\`${name}\``)) {
-        issue("skill_doc_missing_io", `"## ${IO_SECTION}" must describe \`${name}\``);
+        issue(DiagnosticCode.SKILL_DOC_MISSING_IO, `"## ${IO_SECTION}" must describe \`${name}\``);
       }
     }
   }
 
   for (const outputPath of expected.outputPaths) {
     if (/[./]/.test(outputPath) && markdown.includes(outputPath)) {
-      issue("skill_doc_output_path", `must not mention output path "${outputPath}"; declare it only in workflow YAML`);
+      issue(
+        DiagnosticCode.SKILL_DOC_OUTPUT_PATH,
+        `must not mention output path "${outputPath}"; declare it only in workflow YAML`,
+      );
     }
   }
 
   const results = markdownSection(markdown, RESULT_SECTION);
   if (results === undefined) {
-    issue("skill_doc_missing_section", `missing section "## ${RESULT_SECTION}"`);
+    issue(DiagnosticCode.SKILL_DOC_MISSING_SECTION, `missing section "## ${RESULT_SECTION}"`);
   } else {
     if (!results.includes("`completed`")) {
-      issue("skill_doc_missing_completed", `"## ${RESULT_SECTION}" must explain \`completed\``);
+      issue(DiagnosticCode.SKILL_DOC_MISSING_COMPLETED, `"## ${RESULT_SECTION}" must explain \`completed\``);
     }
     for (const match of results.matchAll(STATUS_LINE)) {
       const status = match[1] ?? "";
       if (!allowedStatuses.has(status)) {
-        issue("skill_doc_unknown_status", `"## ${RESULT_SECTION}" declares unknown status "${status}"`);
+        issue(
+          DiagnosticCode.SKILL_DOC_UNKNOWN_STATUS,
+          `"## ${RESULT_SECTION}" declares unknown status "${status}"`,
+        );
       }
     }
     for (const branch of expected.branches) {
       if (!results.includes(`\`${branch}\``)) {
-        issue("skill_doc_missing_branch", `"## ${RESULT_SECTION}" must explain branch \`${branch}\``);
+        issue(
+          DiagnosticCode.SKILL_DOC_MISSING_BRANCH,
+          `"## ${RESULT_SECTION}" must explain branch \`${branch}\``,
+        );
       }
     }
   }
 
   const term = PROTOCOL_TERMS.exec(markdown)?.[0];
   if (term) {
-    issue("skill_doc_protocol_term", `must not repeat driver protocol term "${term}"`);
+    issue(DiagnosticCode.SKILL_DOC_PROTOCOL_TERM, `must not repeat driver protocol term "${term}"`);
   }
   return issues;
 }

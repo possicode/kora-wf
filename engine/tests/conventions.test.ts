@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { runChecks } from "../src/definition/checks/index.ts";
-import { parseWorkflow } from "../src/definition/source.ts";
+import { parseWorkflow } from "../src/definition/inspect.ts";
 import {
-  authoringChecks,
   inspectSkillDoc,
   reservedNames,
   skillDocs,
@@ -81,20 +80,5 @@ describe("skill doc contract", () => {
     expect(codes(NODE, [skillDocs(() => undefined)])).toEqual([]);
     expect(codes(NODE, [skillDocs(() => "broken")])).toContain("skill_doc_missing_section");
     expect(runChecks(parse(NODE), [skillDocs(() => valid)])).toEqual([]);
-  });
-});
-
-describe("authoringChecks", () => {
-  it("adds naming and doc rules on top of startChecks", () => {
-    const yaml = `id: create-workflow\nnodes:\n  - id: a\n    skill: writer\n`;
-    const doc = skillDoc("kw-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
-    expect(codes(yaml, authoringChecks())).toEqual(["invalid_skill_name", "reserved_workflow_id"]);
-    expect(codes(NODE, authoringChecks({ skillExists: () => false }))).toEqual(["missing_skill"]);
-    expect(codes(NODE, authoringChecks({ readSkill: () => doc }))).toEqual([]);
-  });
-
-  it("does not run conventions when the graph is broken", () => {
-    const yaml = `id: w\nnodes:\n  - id: a\n    skill: writer\n    next: ghost\n`;
-    expect(codes(yaml, authoringChecks())).toEqual(["unknown_target"]);
   });
 });

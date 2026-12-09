@@ -1,7 +1,14 @@
 import { dominators, findNode } from "../graph.ts";
 import type { Workflow, WorkflowNode } from "../schema.ts";
 import { type TemplateReference, templateOccurrences } from "../templates.ts";
-import { CheckStage, type Diagnostic, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
+import {
+  CheckStage,
+  type Diagnostic,
+  DiagnosticCode,
+  DiagnosticResult,
+  type WorkflowCheck,
+  nodePath,
+} from "./check.ts";
 
 /**
  * inputs 中的模板引用：
@@ -23,7 +30,7 @@ export const validReferences: WorkflowCheck = {
         if (!reference) {
           diagnostics.push(
             DiagnosticResult.error(
-              "unknown_expression",
+              DiagnosticCode.UNKNOWN_EXPRESSION,
               `Node "${node.id}" input has unknown expression: \${${occurrence.raw}}`,
               { node_id: node.id, path },
             ),
@@ -33,7 +40,7 @@ export const validReferences: WorkflowCheck = {
         if (reference.optional && !occurrence.whole) {
           diagnostics.push(
             DiagnosticResult.error(
-              "optional_reference_not_whole",
+              DiagnosticCode.OPTIONAL_REFERENCE_NOT_WHOLE,
               `Node "${node.id}" optional reference \${${reference.expression}} must be the whole input value`,
               { node_id: node.id, path },
             ),
@@ -54,17 +61,20 @@ function checkReference(
   node: WorkflowNode,
   nodeDominators: ReadonlySet<string>,
   reference: TemplateReference,
-): { code: string; message: string } | undefined {
+): { code: DiagnosticCode; message: string } | undefined {
   const where = `Node "${node.id}" input \${${reference.expression}}`;
   switch (reference.kind) {
     case "param": {
       const spec = workflow.params[reference.name];
       if (!spec) {
-        return { code: "unknown_param", message: `${where} references unknown parameter "${reference.name}"` };
+        return {
+          code: DiagnosticCode.UNKNOWN_PARAM,
+          message: `${where} references unknown parameter "${reference.name}"`,
+        };
       }
       if (!reference.optional && spec.required !== true && !Object.hasOwn(spec, "default")) {
         return {
-          code: "param_may_be_absent",
+          code: DiagnosticCode.PARAM_MAY_BE_ABSENT,
           message: `${where} references a parameter that may be absent; append "?"`,
         };
       }
@@ -73,28 +83,31 @@ function checkReference(
     case "output": {
       const source = findNode(workflow, reference.node);
       if (!source) {
-        return { code: "unknown_node", message: `${where} references unknown node "${reference.node}"` };
+        return {
+          code: DiagnosticCode.UNKNOWN_NODE,
+          message: `${where} references unknown node "${reference.node}"`,
+        };
       }
       const output = source.outputs[reference.output];
       if (!output) {
-        return { code: "unknown_output", message: `${where} references an undeclared output` };
+        return { code: DiagnosticCode.UNKNOWN_OUTPUT, message: `${where} references an undeclared output` };
       }
       if (reference.optional) return undefined;
       if (source.id === node.id) {
         return {
-          code: "self_reference",
+          code: DiagnosticCode.SELF_REFERENCE,
           message: `${where} references its own output; append "?" to read the previous run`,
         };
       }
       if (!output.required) {
         return {
-          code: "optional_output_reference",
+          code: DiagnosticCode.OPTIONAL_OUTPUT_REFERENCE,
           message: `${where} references an optional output; append "?"`,
         };
       }
       if (!nodeDominators.has(source.id)) {
         return {
-          code: "not_dominating",
+          code: DiagnosticCode.NOT_DOMINATING,
           message: `${where} references "${source.id}", which is not on every path to "${node.id}"; append "?"`,
         };
       }

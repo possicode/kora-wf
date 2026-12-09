@@ -1,6 +1,6 @@
 import { findNode, successorTargets } from "../graph.ts";
 import { END, type Workflow } from "../schema.ts";
-import { CheckStage, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
+import { CheckStage, DiagnosticCode, DiagnosticResult, type WorkflowCheck, nodePath } from "./check.ts";
 
 /**
  * 有回边且环上没有任何 max_visits 的强连通分量 = 可以无限自动循环去烧模型预算。
@@ -14,7 +14,7 @@ export const boundedLoops: WorkflowCheck = {
       .map((component) => {
         const head = component[0] ?? "";
         return DiagnosticResult.warning(
-          "unbounded_loop",
+          DiagnosticCode.UNBOUNDED_LOOP,
           `Cycle ${component.map((id) => `"${id}"`).join(" → ")} has no max_visits; ` +
             "it can loop without a bound until the agent chooses an exit branch",
           { node_id: head, path: nodePath(workflow.nodes.findIndex((node) => node.id === head)) },

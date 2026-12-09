@@ -1,6 +1,7 @@
 import {
   CheckStage,
   type Diagnostic,
+  DiagnosticCode,
   DiagnosticResult,
   type WorkflowCheck,
   nodePath,
@@ -44,7 +45,7 @@ export const skillNamePattern: WorkflowCheck = {
       if (node.skill === DRIVER_SKILL || SKILL_NAME.test(node.skill)) return;
       diagnostics.push(
         DiagnosticResult.error(
-          "invalid_skill_name",
+          DiagnosticCode.INVALID_SKILL_NAME,
           `Node "${node.id}" skill "${node.skill}" must match ${SKILL_NAME.source}`,
           { node_id: node.id, path: `${nodePath(index)}.skill` },
         ),
@@ -62,7 +63,7 @@ export const reservedNames: WorkflowCheck = {
     if (RESERVED_WORKFLOW_IDS.has(workflow.id)) {
       diagnostics.push(
         DiagnosticResult.error(
-          "reserved_workflow_id",
+          DiagnosticCode.RESERVED_WORKFLOW_ID,
           `Workflow id "${workflow.id}" is reserved`,
           { path: "id" },
         ),
@@ -72,7 +73,7 @@ export const reservedNames: WorkflowCheck = {
       if (!RESERVED_SKILL_NAMES.has(node.skill)) return;
       diagnostics.push(
         DiagnosticResult.error(
-          "reserved_skill_name",
+          DiagnosticCode.RESERVED_SKILL_NAME,
           `Node "${node.id}" uses reserved skill "${node.skill}"`,
           { node_id: node.id, path: `${nodePath(index)}.skill` },
         ),

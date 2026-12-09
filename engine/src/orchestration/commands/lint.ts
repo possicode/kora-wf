@@ -1,19 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { authoringChecks } from "../../conventions/index.ts";
-import { inspectWorkflowText } from "../../definition/source.ts";
-import type {
-  EngineEnv,
-  LintInput,
-  WorkflowLintProblem,
-  WorkflowLintResult,
-} from "../../protocol/commands.ts";
+import { DiagnosticCode, DiagnosticResult } from "../../definition/checks/index.ts";
+import { inspectWorkflowText } from "../../definition/inspect.ts";
+import type { EngineEnv, LintInput, WorkflowLintResult } from "../../protocol/commands.ts";
+import { lintChecks } from "../../validation/scenarios.ts";
 
-/**
- * 只读校验工作流文本；不创建 run，也不写任何文件。
- * 使用 authoringChecks：在 start 的规则之上加命名约定，提供草稿技能目录时再检查其中技能的文档契约。
- */
+/** 只读校验工作流文本，按 lintChecks 返回全部诊断（含 warning）；不创建 run，也不写任何文件。 */
 export async function lintWorkflow(
   env: EngineEnv,
   input: LintInput,
@@ -26,12 +19,11 @@ export async function lintWorkflow(
       ok: false,
       workflow_id: null,
       problems: [
-        {
-          code: "workflow_unreadable",
-          severity: "error",
-          path: input.workflowPath,
-          message: error instanceof Error ? error.message : String(error),
-        },
+        DiagnosticResult.error(
+          DiagnosticCode.WORKFLOW_UNREADABLE,
+          error instanceof Error ? error.message : String(error),
+          { path: input.workflowPath },
+        ),
       ],
     };
   }
@@ -39,23 +31,16 @@ export async function lintWorkflow(
   const draftsRoot = input.skillsDir === undefined ? undefined : path.resolve(input.skillsDir);
   const inspection = inspectWorkflowText(
     text,
-    authoringChecks({
+    lintChecks({
       skillExists: lintSkillExists(env, draftsRoot),
       readSkill: draftsRoot === undefined ? undefined : (skill) => readDraftSkill(draftsRoot, skill),
     }),
   );
-  const problems: WorkflowLintProblem[] = inspection.diagnostics.map((diagnostic) => ({
-    code: diagnostic.code,
-    severity: diagnostic.severity,
-    message: diagnostic.message,
-    ...(diagnostic.node_id === undefined ? {} : { node_id: diagnostic.node_id }),
-    ...(diagnostic.path === undefined ? {} : { path: diagnostic.path }),
-  }));
 
   return {
     ok: inspection.success,
     workflow_id: inspection.success ? inspection.workflow.id : null,
-    problems,
+    problems: inspection.diagnostics,
   };
 }
 

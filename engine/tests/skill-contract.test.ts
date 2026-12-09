@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { inspectSkillDoc, skillDocs, skillNamePattern } from "../src/conventions/index.ts";
-import { startChecks } from "../src/definition/checks/index.ts";
 import type { Workflow } from "../src/definition/schema.ts";
-import { inspectWorkflow, parseWorkflow } from "../src/definition/source.ts";
+import { inspectWorkflow, parseWorkflow } from "../src/definition/inspect.ts";
 import { EngineAction } from "../src/protocol/commands.ts";
+import { startChecks } from "../src/validation/scenarios.ts";
 import { act, createRoot, expectExecute, start } from "./fixture.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -18,12 +18,14 @@ const templatePath = path.join(skillsRoot, "kora-wf", "templates", "SKILL.md");
 
 const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
 
+const workflowName = (file: string) => path.basename(file, ".yaml");
+
 /**
- * 内置工作流使用保留名称，因此不套用完整的 authoringChecks：
- * 去掉 reservedNames，其余规则（图、引用、技能存在、kw- 前缀、文档契约）全部启用。
+ * 仓库契约测试专用组合，不属于运行时场景：内置工作流使用保留名称，因此不套用 lintChecks，
+ * 而是在 startChecks 上加 kw- 前缀与文档契约（去掉 reservedNames）。
  */
-const bundledChecks = [
-  ...startChecks({ skillExists: (skill) => existsSync(skillFile(skill)) }),
+const builtinChecks = (name: string) => [
+  ...startChecks({ name, skillExists: (skill) => existsSync(skillFile(skill)) }),
   skillNamePattern,
   skillDocs((skill) => (existsSync(skillFile(skill)) ? readFileSync(skillFile(skill), "utf8") : undefined)),
 ];
@@ -38,7 +40,11 @@ async function bundledWorkflowFiles(): Promise<string[]> {
 async function bundledWorkflows(): Promise<Workflow[]> {
   return Promise.all(
     (await bundledWorkflowFiles()).map(async (source) =>
-      parseWorkflow(YAML.parse(await readFile(source, "utf8")), source, startChecks()),
+      parseWorkflow(
+        YAML.parse(await readFile(source, "utf8")),
+        source,
+        startChecks({ name: workflowName(source) }),
+      ),
     ),
   );
 }
@@ -98,7 +104,10 @@ describe("bundled workflows and node skills", () => {
     expect(files.length).toBeGreaterThan(0);
 
     for (const file of files) {
-      const inspection = inspectWorkflow(YAML.parse(await readFile(file, "utf8")), bundledChecks);
+      const inspection = inspectWorkflow(
+        YAML.parse(await readFile(file, "utf8")),
+        builtinChecks(workflowName(file)),
+      );
       expect(inspection.diagnostics, path.basename(file)).toEqual([]);
     }
   });

@@ -1,22 +1,19 @@
+import type { Diagnostic, DiagnosticCode } from "../../protocol/diagnostics.ts";
 import type { Workflow } from "../schema.ts";
 
 /**
  * 工作流校验的统一形状：每条规则是一个 WorkflowCheck，只读已通过结构校验的工作流，返回诊断。
  * 规则需要的外部能力（技能是否存在、技能文档内容、期望的文件名）由工厂函数在构造时捕获，
  * 规则本身保持纯函数；调用方按场景挑选规则组合，交给 runChecks 执行。
+ *
+ * 诊断形状与 code 定义在 protocol/diagnostics.ts（lint 原样输出），这里只负责构造与执行。
  */
 
-export type DiagnosticSeverity = "error" | "warning";
-
-export interface Diagnostic {
-  code: string;
-  severity: DiagnosticSeverity;
-  /** 出问题的节点 id；工作流级问题没有。 */
-  node_id?: string;
-  /** 字段级位置，如 `nodes[2].inputs.solution`。 */
-  path?: string;
-  message: string;
-}
+export {
+  type Diagnostic,
+  DiagnosticCode,
+  type DiagnosticSeverity,
+} from "../../protocol/diagnostics.ts";
 
 /**
  * 执行阶段：前一阶段有 error 时不再执行后续阶段，避免图有缺口时连带报出噪音。
@@ -52,16 +49,22 @@ export function hasError(diagnostics: readonly Diagnostic[]): boolean {
   return diagnostics.some((diagnostic) => diagnostic.severity === "error");
 }
 
-/** 诊断构造：规则统一经此产出 Diagnostic，severity 由方法名决定。 */
+/** 诊断的定位信息；省略的字段不出现在结果中。 */
+export type DiagnosticLocation = Pick<Diagnostic, "node_id" | "path">;
+
+/**
+ * 诊断构造（与 board 的 ApiResult 同一约定：静态工厂，不是返回类型）。
+ * 所有 Diagnostic 都经此产出，不手写对象字面量；severity 由方法名决定。
+ */
 export class DiagnosticResult {
   /** 阻断：含 error 的工作流不可运行。 */
-  static error(code: string, message: string, extra: Partial<Diagnostic> = {}): Diagnostic {
-    return { code, severity: "error", message, ...extra };
+  static error(code: DiagnosticCode, message: string, location: DiagnosticLocation = {}): Diagnostic {
+    return { code, severity: "error", message, ...location };
   }
 
   /** 提示：不阻断，lint 原样展示。 */
-  static warning(code: string, message: string, extra: Partial<Diagnostic> = {}): Diagnostic {
-    return { code, severity: "warning", message, ...extra };
+  static warning(code: DiagnosticCode, message: string, location: DiagnosticLocation = {}): Diagnostic {
+    return { code, severity: "warning", message, ...location };
   }
 }
 
