@@ -13,7 +13,7 @@ interface Props {
 	onContinue: () => void;
 }
 
-/** 详情页顶栏：返回、工作流名、run_id、状态与继续。 */
+/** 详情页顶栏：返回、运行标题、工作流、run_id、状态与继续。 */
 export function RunToolbar({ runId, detail, loading, onContinue }: Props): ReactElement {
 	return (
 		<div className="flex flex-wrap items-center gap-3 border-b border-c06 bg-c05 px-4 py-2">
@@ -26,10 +26,15 @@ export function RunToolbar({ runId, detail, loading, onContinue }: Props): React
 			</Link>
 			{detail ? (
 				<>
-					<span className="font-mono font-semibold text-c07">{detail.workflow.id}</span>
-					{detail.workflow.description && (
-						<span className="hidden truncate text-sm text-c08 md:inline">{detail.workflow.description}</span>
-					)}
+					<h1 className="min-w-0 truncate text-sm font-semibold text-c07" title={detail.title}>
+						{detail.title}
+					</h1>
+					<span
+						className="hidden shrink-0 items-center gap-1 text-xs text-c08 md:flex"
+						title={detail.workflow.description}
+					>
+						工作流 <code className="font-mono text-c07">{detail.workflow.id}</code>
+					</span>
 				</>
 			) : loading ? (
 				<span className="text-sm text-c08">加载中…</span>

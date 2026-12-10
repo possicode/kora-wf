@@ -8,7 +8,7 @@ import { jsonObjectSchema } from "../protocol/json.ts";
  * 当前节点、run 状态、ticket 都由时间线派生（见 query.ts），不落盘。
  */
 
-export const RUN_SCHEMA_VERSION = 3;
+export const RUN_SCHEMA_VERSION = 4;
 
 export enum StepStatus {
   RUNNING = "running",
@@ -74,6 +74,7 @@ export const stepSchema = z.object({
 export const runStateSchema = z.object({
   schema: z.literal(RUN_SCHEMA_VERSION),
   run_id: z.string(),
+  title: z.string(),
   workflow_id: z.string(),
   workspace_root: z.string(),
   params: jsonObjectSchema,

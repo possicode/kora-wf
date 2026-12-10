@@ -9,6 +9,7 @@ import { RUN_SCHEMA_VERSION, type RunState, type Step, StepStatus } from "./sche
 
 export interface NewRun {
   runId: string;
+  title: string;
   workflowId: string;
   workspaceRoot: string;
   params: JsonObject;
@@ -19,6 +20,7 @@ export function initialState(run: NewRun): RunState {
   return {
     schema: RUN_SCHEMA_VERSION,
     run_id: run.runId,
+    title: run.title,
     workflow_id: run.workflowId,
     workspace_root: run.workspaceRoot,
     params: run.params,

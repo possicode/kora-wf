@@ -3,12 +3,14 @@
 当用户消息以 `/kora-wf` 开头时，加载并遵循
 `.agents/skills/kora-wf/SKILL.md`。
 
-对用户只展示三种语法，按指令行匹配，不解读意图。新起必须指定工作流，启动指令由工作流面板生成后复制；
-`workflow:` 是工作流标识，可选的 `param:` 行覆盖工作流参数默认值，每行一个，可重复：
+对用户只展示三种语法，按指令行匹配，不解读意图。新起必须指定工作流与运行标题，启动指令由工作流面板
+生成后复制；`workflow:` 是工作流标识，`title:` 是必填的运行标题，可选的 `param:` 行覆盖工作流参数
+默认值，每行一个，可重复：
 
 ```text
 /kora-wf
 workflow: <workflow-name>
+title: <run-title>
 param: <key>=<value>
 ```
 
@@ -27,11 +29,11 @@ run_id: <run-id>
 retry: <node-id>
 ```
 
-`workflow:` 只能指定工作流，不解读需求内容；工作流参数只能由 `param:` 行显式给出，不从需求内容推断。
-做什么由工作流编排的节点决定。
+`workflow:` 只能指定工作流，`title:` 只是 run 的展示名称、不是工作流参数；两者都不解读需求内容，
+工作流参数只能由 `param:` 行显式给出，不从需求内容推断。做什么由工作流编排的节点决定。
 
 Node.js engine 及其内部控制参数都保持为内部实现。不要让用户单独执行 `start`、
-`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名、参数、run id 或重试节点。
+`advance`、`continue` 或其他 engine 命令，用户只提供 workflow 名、标题、参数、run id 或重试节点。
 
 `.agents/skills/kora-wf/scripts/run.mjs` 是 `engine/` 的构建产物，不提交到仓库。在本仓库中
 处理 `/kora-wf` 前，若该文件不存在，或 `engine/src/` 有改动尚未重新构建，先执行：

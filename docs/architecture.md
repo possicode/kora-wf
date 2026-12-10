@@ -132,7 +132,7 @@ kora-wf board
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
 
 ```bash
-node "<skill-dir>/scripts/run.mjs" start    <workflow> [--param key=value]...
+node "<skill-dir>/scripts/run.mjs" start    <workflow> --title <title> [--param key=value]...
 node "<skill-dir>/scripts/run.mjs" continue <run-id>
 node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status completed|waiting|failed \
                                             [--branch <key>] [--question <text>] [--error <text>]
@@ -156,6 +156,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 ```text
 /kora-wf
 workflow: <workflow-name>
+title: <run-title>
 param: <key>=<value>
 ```
 
@@ -170,14 +171,18 @@ run_id: <run-id>
 retry: <node-id>
 ```
 
-- `workflow:` 只指定工作流；参数只能由可重复、可省略的 `param:` 行显式给出，不从需求内容推断。
+- `workflow:` 只指定工作流；`title:` 是必填的运行标题，只用于展示与识别 run，不参与工作流参数。
+- 参数只能由可重复、可省略的 `param:` 行显式给出，不从需求内容推断。
 - `param:` 值取第一个 `=` 之后的整行，原样传给 `--param`；由 engine 做类型解析与校验。
+- `title:` 取冒号之后的整行，原样传给 `--title`；缺失 `title:` 的启动指令不执行。
 - engine 内部控制参数与命令保持内部实现，不让用户单独执行。
 
 ### 3.3 驱动技能（kora-wf/SKILL.md）
 
 - 收到 `execute_node` 必须本轮执行并提交结果；只有 `request_input`、`run_succeeded`、
   `run_failed` 或命令错误才能结束本轮。
+- 启动命令必须带 `--title`；`title:` 作为单行展示文本原样传入，缺失 `title:` 时不调用引擎，
+  提示用户从面板复制完整指令。
 - `advance` / `answer` 不自己拼，只使用最近一次返回的 `next`，替换 `"<问题>"`、`"<原因>"`、
   `"<用户原话>"` 占位符并保证引号转义。
 - 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
@@ -216,7 +221,7 @@ retry: <node-id>
 | 概念 | 定义 |
 | --- | --- |
 | Workflow | 一份 YAML 定义的有向图：节点、出边、输入模板、产物声明 |
-| Run | 一次执行实例：工作流快照、参数、只追加时间线 |
+| Run | 一次执行实例：工作流快照、标题、参数、只追加时间线 |
 | Step | 节点的一次执行；循环与重试会产生多个 step，每个 step 独立目录 |
 | 时间线 | `run.json` 的 `steps` 数组，只追加 |
 | 有效时间线 | 去掉 `superseded_by` 已作废的 step 后剩下的部分 |
@@ -340,12 +345,13 @@ orchestrate 的关键约束：
 
 ### 4.3 run.json 与派生
 
-`run.json` 只追加，结构版本为 3：
+`run.json` 只追加，结构版本为 4：
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "run_id": "20261201-093000Z-weekly-report-3fa9c1",
+  "title": "生成周报工作流",
   "workflow_id": "weekly-report",
   "workspace_root": "/Users/me/project",
   "params": { "channel_id": "oc_example" },
@@ -367,6 +373,9 @@ orchestrate 的关键约束：
 Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`finished_at`、`interactions`、
 `outputs`（只在 completed 记录）、`branch`（分支节点 completed 时）、`error`（failed 时）、
 `superseded_by`（被重试作废时记录发起回退的 step seq）。
+
+`title` 是 run 的展示标题，`start` 时必填：去掉首尾空白后不能为空，也不能含换行。它是 run 的元数据，
+不是工作流参数，不参与 `inputs` 解析。
 
 全部派生量都是纯函数，不落盘：
 
@@ -474,7 +483,7 @@ interactions:
 
 | 命令 | 语义 |
 | --- | --- |
-| `start` | 加载工作流并按 `startChecks` 校验（含 `skillExists` 与 id 与文件名一致）、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
+| `start` | 加载工作流并按 `startChecks` 校验（含 `skillExists` 与 id 与文件名一致）、校验标题、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
 | `continue` | 只读不加锁：终态返回终态；head running 原样返回 `execute_node`；head waiting 原样返回 `request_input` |
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
@@ -531,7 +540,7 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 做：
 
 - 首页展示工作区、工作流目录与本工作区全部 run，点击进入详情。
-- 新建：选择工作流、填写参数、复制启动指令。
+- 新建：填写运行标题、选择工作流、填写参数、复制启动指令。
 - 按 run 快照画图（含分支、循环、回边），叠加节点状态与执行次数。
 - 右侧面板展示节点定义、产物、执行历史。
 - 工作流预览：左栏卡片列出工作流目录中的工作流（参数数、运行次数与最近运行时间，与新建下拉同源），
@@ -695,12 +704,12 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 ### 5.6 页面
 
 - 路由：`/` 列表页，`/runs/:runId` 详情页，`/workflows` 工作流预览页，未知路径重定向到 `/`。
-- 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、`run_id`、`workflow_id`、
-  当前节点、创建时间；右上角「新建」，没有可用工作流时禁用。
-- 新建弹窗：工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
+- 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、运行标题、`workflow_id`、
+  当前节点、创建时间，不展示 `run_id`；右上角「新建」，没有可用工作流时禁用。
+- 新建弹窗：运行标题（必填）+ 工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
 - 工作流预览：左栏固定卡片列表，点击切换右侧流程图；每次进入默认第一个，选中项不写入 URL。
   只画当前 YAML 的定义、不叠加状态；右上角「新建运行」复用新建弹窗并预选当前工作流。
-- 详情页：`run_id` 只展示不可切换；顶栏显示工作流、状态、继续按钮；流程图按快照绘制，
+- 详情页：顶栏显示运行标题、工作流、`run_id`、状态与继续按钮；`run_id` 只展示不可切换；流程图按快照绘制，
   节点颜色表示状态、角标表示执行次数，回边用虚线。
 - 节点面板：定义（名称、id、skill、next / 分支、max_visits）、产物（名称、类型、是否必需、
   实际路径或「未产出」）、执行历史（倒序，含问答、失败原因、分支、产物；作废 step 灰显）。
@@ -720,9 +729,12 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 | 按钮 | 显示条件 | 指令 |
 | --- | --- | --- |
-| 启动 | 列表页「新建」或预览页「新建运行」，且有可用工作流 | `/kora-wf` + `workflow: <id>` + 可选多行 `param:` |
+| 启动 | 列表页「新建」或预览页「新建运行」，且有可用工作流 | `/kora-wf` + `workflow: <id>` + `title: <title>` + 可选多行 `param:` |
 | 继续 | run 进行中 | `/kora-wf` + `run_id: <run_id>` |
 | 重跑 | 该节点在当前 run 有执行记录 | `/kora-wf` + `run_id: <run_id>` + `retry: <node_id>` |
+
+`title:` 必填且只允许单行：去掉首尾空白后为空时禁用复制；标题不会写进 `params`，只写入 `run.json`
+供列表与详情展示。
 
 `param:` 只为以下三类参数生成：
 

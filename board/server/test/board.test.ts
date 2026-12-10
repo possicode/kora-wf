@@ -158,15 +158,17 @@ async function writeRun(
   {
     createdAt,
     steps,
-    schema = 3,
+    title = "测试运行",
+    schema = 4,
     workflowId = "loop",
-  }: { createdAt: string; steps: StepInput[]; schema?: number; workflowId?: string },
+  }: { createdAt: string; steps: StepInput[]; title?: string; schema?: number; workflowId?: string },
 ): Promise<void> {
   const dir = path.join(root, ".workflow", "runs", runId);
   await mkdir(dir, { recursive: true });
   const state = {
     schema,
     run_id: runId,
+    title,
     workflow_id: workflowId,
     workspace_root: root,
     params: { project_dir: "./app" },
@@ -231,10 +233,12 @@ describe("board overview api", () => {
     const { root, post } = await createFixture();
     await writeRun(root, "run-old", {
       createdAt: "2026-12-01T09:00:00.000+08:00",
+      title: "首次运行",
       steps: [{ seq: 1, node: "build", status: "running" }],
     });
     await writeRun(root, "run-new", {
       createdAt: "2026-12-02T09:00:00.000+08:00",
+      title: "构建验收",
       steps: [{ seq: 1, node: "build", status: "failed", error: "boom" }],
     });
 
@@ -252,10 +256,10 @@ describe("board overview api", () => {
       project_dir: { default: "./app", description: "项目目录" },
     });
     expect(
-      overview.runs.map((run) => [run.run_id, run.workflow_id, run.status]),
+      overview.runs.map((run) => [run.run_id, run.title, run.workflow_id, run.status]),
     ).toEqual([
-      ["run-new", "loop", "failed"],
-      ["run-old", "loop", "active"],
+      ["run-new", "构建验收", "loop", "failed"],
+      ["run-old", "首次运行", "loop", "active"],
     ]);
   });
 });
@@ -279,7 +283,7 @@ describe("board runs api", () => {
     await writeRun(root, "d", {
       createdAt: "2026-12-04T09:00:00.000+08:00",
       steps: [{ seq: 1, node: "build", status: "running" }],
-      schema: 4,
+      schema: 3,
     });
 
     const overview = await data<BoardOverview>(post("/api/overview"));

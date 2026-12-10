@@ -16,14 +16,14 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
 | --- | --- |
 | `/kora-wf` + `run_id: <run-id>` + `retry: <node-id>` | `retry <run-id> --node <node-id>` |
 | `/kora-wf` + `run_id: <run-id>` | `continue <run-id>` |
-| `/kora-wf` + `workflow: <workflow-name>` | `start <workflow-name>`，每条 `param:` 行追加一个 `--param` |
+| `/kora-wf` + `workflow: <workflow-name>` + `title: <run-title>` | `start <workflow-name> --title "<run-title>"`，每条 `param:` 行追加 `--param` |
 
-只有 `/kora-wf`、没有上述指令行时不调用引擎，告知用户在工作流面板新建 run 并复制启动指令后重新发送，
-结束本轮；禁止替用户选择或猜测工作流。
+不匹配上表时不调用引擎，告知用户在工作流面板新建 run 并复制启动指令后重新发送，结束本轮；
+禁止替用户选择或猜测工作流。
 
-`param: <key>=<value>` 只跟在 `workflow:` 后出现，可重复；每行原样取 `param:` 之后去掉首尾空白的整段文本，
-作为一个 `--param "<key>=<value>"` 传入，保证引号转义正确，不改写、不补全、不校验值（由引擎校验）。
-没有 `param:` 行时不传参数。
+启动指令中 `title:` 必填且只有一行，`param:` 可重复。每行原样取冒号后去掉首尾空白的整段文本，分别作为
+`--title "<run-title>"`、`--param "<key>=<value>"` 传入，保证引号转义正确，不改写、不补全、不校验值
+（由引擎校验）。没有 `param:` 行时不传参数。
 
 命令都以 `node "<skill-dir>/scripts/run.mjs"` 开头，`<skill-dir>` 为本 skill 目录的绝对路径。
 

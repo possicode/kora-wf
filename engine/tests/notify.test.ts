@@ -35,7 +35,7 @@ describe("board notification from cli", () => {
   it("notifies after successful write commands only", async () => {
     const root = await createRoot({ branch: BRANCH });
 
-    const started = await cli(root, "start", "branch");
+    const started = await cli(root, "start", "branch", "--title", "通知测试");
     const runId = started.output.run_id as string;
     expect(vi.mocked(notifyBoard).mock.calls).toEqual([[root, runId]]);
 

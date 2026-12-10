@@ -49,8 +49,13 @@ export function envFor(root: string): EngineEnv {
   };
 }
 
-export function start(root: string, workflow: string, params?: Record<string, string>) {
-  return startRun(envFor(root), { workflow, ...(params ? { params } : {}) });
+export function start(
+  root: string,
+  workflow: string,
+  params?: Record<string, string>,
+  title = "test run",
+) {
+  return startRun(envFor(root), { workflow, title, ...(params ? { params } : {}) });
 }
 
 export function proceed(root: string, runId: string) {

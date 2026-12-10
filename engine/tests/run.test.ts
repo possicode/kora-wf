@@ -23,7 +23,14 @@ const file = (name: string) => ({ path: `/out/${name}`, type: ArtifactType.FILE 
 
 function timeline(events: RunEvent[]): RunState {
   return applyEvents(
-    initialState({ runId: "r", workflowId: "w", workspaceRoot: "/ws", params: {}, at: AT }),
+    initialState({
+      runId: "r",
+      title: "测试 run",
+      workflowId: "w",
+      workspaceRoot: "/ws",
+      params: {},
+      at: AT,
+    }),
     events,
   );
 }

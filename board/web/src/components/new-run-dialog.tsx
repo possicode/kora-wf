@@ -11,11 +11,12 @@ interface Props {
 	onClose: () => void;
 }
 
-/** 新建运行：选工作流、填参数、复制启动指令；board 自身不执行引擎命令。run 列表与工作流预览共用。 */
+/** 新建运行：填标题、选工作流、填参数、复制启动指令；board 自身不执行引擎命令。run 列表与工作流预览共用。 */
 export function NewRunDialog({ workflows, workspaceRoot, initialWorkflowId, onClose }: Props): ReactElement | null {
 	const initial = workflows.find((item) => item.id === initialWorkflowId) ?? workflows[0];
 	const [workflowId, setWorkflowId] = useState(initial?.id ?? "");
 	const workflow = workflows.find((item) => item.id === workflowId) ?? initial;
+	const [title, setTitle] = useState("");
 	const [values, setValues] = useState(() => defaultValues(initial?.params ?? {}));
 
 	if (!workflow) return null;
@@ -26,13 +27,23 @@ export function NewRunDialog({ workflows, workspaceRoot, initialWorkflowId, onCl
 		setValues(defaultValues(next?.params ?? {}));
 	};
 
-	const command = startCommand(workflow.id, workflow.params, values);
+	const command = startCommand(workflow.id, title, workflow.params, values);
 	const missing = missingParams(workflow.params, values);
+	const titleMissing = title.trim() === "";
 	const hasParams = Object.keys(workflow.params).length > 0;
 
 	return (
 		<Modal title="新建运行" onClose={onClose}>
 			<div className="space-y-4">
+				<Field label="运行标题" required description="用于在运行记录里识别这次运行，不会传给工作流。">
+					<TextInput
+						value={title}
+						onChange={(event) => setTitle(event.target.value)}
+						placeholder="例如：给周报工作流补一个发布节点"
+						autoFocus
+					/>
+				</Field>
+
 				<Field label="选择工作流" description={workflow.description}>
 					<Select
 						mono
@@ -62,7 +73,12 @@ export function NewRunDialog({ workflows, workspaceRoot, initialWorkflowId, onCl
 				)}
 
 				<div>
-					<CommandBlock command={command} workspaceRoot={workspaceRoot} disabled={missing.length > 0} />
+					<CommandBlock
+						command={command}
+						workspaceRoot={workspaceRoot}
+						disabled={titleMissing || missing.length > 0}
+					/>
+					{titleMissing && <p className="mt-1.5 text-xs text-c11">请填写运行标题</p>}
 					{missing.length > 0 && (
 						<p className="mt-1.5 text-xs text-c11">请填写必填参数：{missing.join("、")}</p>
 					)}

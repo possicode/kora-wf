@@ -73,8 +73,11 @@ export function RunListPage(): ReactElement {
 											{RUN_STATUS[run.status].label}
 										</Badge>
 										<span className="min-w-0">
-											<span className="block truncate font-mono text-sm text-c07">
-												{run.run_id}
+											<span
+												className="block truncate text-sm font-medium text-c07"
+												title={run.title}
+											>
+												{run.title}
 											</span>
 											<span className="block truncate text-xs text-c08">
 												工作流 <span className="font-mono">{run.workflow_id}</span>

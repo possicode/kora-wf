@@ -48,7 +48,7 @@ function fill(template: string, placeholder: string, text: string): string[] {
 describe("cli", () => {
   it("drives a run through start, advance and continue", async () => {
     const root = await createRoot({ branch: BRANCH });
-    const started = await cli(root, "start", "branch");
+    const started = await cli(root, "start", "branch", "--title", "分支测试");
     expect(started).toMatchObject({ code: 0, output: { action: EngineAction.EXECUTE_NODE } });
     const handoff = started.output as { run_id: string; ticket: string; output_directory: string };
 
@@ -72,7 +72,7 @@ describe("cli", () => {
 
   it("returns next command templates that run as-is once placeholders are filled", async () => {
     const root = await createRoot({ branch: BRANCH });
-    const started = await cli(root, "start", "branch");
+    const started = await cli(root, "start", "branch", "--title", "分支测试");
     const handoff = started.output as { run_id: string; ticket: string; output_directory: string };
     const next = started.output.next as ExecuteNext;
     expect(started.output).not.toHaveProperty("branches");
@@ -107,14 +107,33 @@ describe("cli", () => {
 
   it("ignores unknown options and extra arguments", async () => {
     const root = await createRoot({ linear: LINEAR });
-    const result = await cli(root, "start", "linear", "extra", "--unknown", "value", "--param", "project_dir=./web");
+    const result = await cli(
+      root,
+      "start",
+      "linear",
+      "--title",
+      "忽略未知选项",
+      "extra",
+      "--unknown",
+      "value",
+      "--param",
+      "project_dir=./web",
+    );
     expect(result.code).toBe(0);
     expect(result.output.action).toBe(EngineAction.EXECUTE_NODE);
   });
 
   it("prints coded errors and exits with 1", async () => {
     const root = await createRoot({ linear: LINEAR });
-    expect(await cli(root, "start", "ghost")).toMatchObject({
+    expect(await cli(root, "start", "linear")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.INVALID_INPUT, message: expect.stringMatching(/--title/) } },
+    });
+    expect(await cli(root, "start", "linear", "--title", "  ")).toMatchObject({
+      code: 1,
+      output: { error: { code: ErrorCode.INVALID_INPUT } },
+    });
+    expect(await cli(root, "start", "ghost", "--title", "x")).toMatchObject({
       code: 1,
       output: { error: { code: ErrorCode.NOT_FOUND } },
     });
