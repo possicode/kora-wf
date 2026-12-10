@@ -1,15 +1,18 @@
 import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
 import {
+  headStep,
   isRunId,
   runPaths,
   runsDir,
   RUN_SCHEMA_VERSION,
+  stepPaths,
   type RunPaths,
   type RunState,
   type Workflow,
 } from "@possicode/kora-wf-engine";
-import type { RunDetail, RunSummary } from "@possicode/kora-wf-board-contract";
+import type { NodeState, RunDetail, RunSummary } from "@possicode/kora-wf-board-contract";
 import { BoardError, errorMessage } from "../errors.ts";
 import { GENERAL_RES_CODE, RUN_RES_CODE } from "@possicode/kora-wf-board-contract";
 import type { Workspace } from "../workspace.ts";
@@ -53,17 +56,42 @@ export async function loadRun(workspace: Workspace, runId: string): Promise<RunD
   const state = await readState(paths);
   const workflow = await readSnapshot(paths.workflowFile);
   try {
+    const nodes = nodeStates(workflow, state);
+    fillCurrentOutputs(paths.dir, workflow, state, nodes);
     return {
       ...summarize(state),
       workspace_root: state.workspace_root,
       params: state.params,
       workflow,
       steps: state.steps,
-      nodes: nodeStates(workflow, state),
+      nodes,
     };
   } catch (error) {
     // 有效时间线为空：engine 不会写出这种文件，只可能是被外部改坏
     throw new BoardError(CODE.STATE_INVALID, `${paths.stateFile}: ${errorMessage(error)}`);
+  }
+}
+
+/**
+ * head 尚未完成时，节点可能已经把产物写进 step 输出目录，但 run.json 只在 completed 时记录
+ * outputs。这里按磁盘现状补齐当前执行的产物，避免节点等待回答时面板仍显示「未产出」。
+ */
+function fillCurrentOutputs(
+  runDir: string,
+  workflow: Workflow,
+  state: RunState,
+  nodes: Record<string, NodeState>,
+): void {
+  const head = headStep(state);
+  if (head.status === "completed") return;
+  const node = workflow.nodes.find((item) => item.id === head.node);
+  const visited = nodes[head.node];
+  if (!node || !visited) return;
+
+  const { outputDir } = stepPaths(runDir, head);
+  for (const [name, spec] of Object.entries(node.outputs)) {
+    const artifact = path.resolve(outputDir, spec.path);
+    if (existsSync(artifact)) visited.outputs[name] = { path: artifact, type: spec.type };
   }
 }
 

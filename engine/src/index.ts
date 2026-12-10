@@ -16,8 +16,8 @@
 
 // ─── 磁盘布局 ───────────────────────────────────────────────────────────────
 
-export { isRunId, runPaths, runsDir } from "./run/layout.ts";
-export type { RunPaths } from "./run/layout.ts";
+export { isRunId, runPaths, runsDir, stepPaths } from "./run/layout.ts";
+export type { RunPaths, StepPaths } from "./run/layout.ts";
 
 // ─── run.json ───────────────────────────────────────────────────────────────
 

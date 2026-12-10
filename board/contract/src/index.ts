@@ -69,7 +69,7 @@ export interface NodeState {
   error?: string;
   /** completed 时选中的分支。 */
   branch?: string;
-  /** 最近一次完成的执行产出的产物。 */
+  /** 最近一次执行已落盘的产物：completed 取记录，执行中 / 等待中按 step 输出目录探测。 */
   outputs: Record<string, ArtifactRecord>;
 }
 
