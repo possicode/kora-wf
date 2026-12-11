@@ -59,6 +59,7 @@ export function applyEvent(state: RunState, event: RunEvent): RunState {
       return updateHead(state, (step) => ({
         ...step,
         status: StepStatus.WAITING,
+        outputs: event.outputs,
         interactions: [...step.interactions, { question: event.question }],
       }));
 
@@ -85,6 +86,7 @@ export function applyEvent(state: RunState, event: RunEvent): RunState {
         ...step,
         status: StepStatus.FAILED,
         finished_at: event.at,
+        outputs: event.outputs,
         error: event.error,
       }));
 

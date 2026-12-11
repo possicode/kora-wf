@@ -371,7 +371,8 @@ orchestrate 的关键约束：
 ```
 
 Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`finished_at`、`interactions`、
-`outputs`（只在 completed 记录）、`branch`（分支节点 completed 时）、`error`（failed 时）、
+`outputs`（每次上报时记录磁盘上已存在的合格产物；只有 completed 的产物可被下游引用）、
+`branch`（分支节点 completed 时）、`error`（failed 时）、
 `superseded_by`（被重试作废时记录发起回退的 step seq）。
 
 `title` 是 run 的展示标题，`start` 时必填：去掉首尾空白后不能为空，也不能含换行。它是 run 的元数据，

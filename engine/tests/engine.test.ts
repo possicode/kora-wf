@@ -307,6 +307,10 @@ describe("waiting and answers", () => {
       "plan",
     );
     expect(asked).toMatchObject({ question: "Which stack?", ticket: "1.0" });
+    const waiting = await readState(root, plan.run_id);
+    expect(waiting.steps[0]?.outputs).toEqual({
+      plan: { path: path.join(plan.output_directory, "plan.md"), type: "file" },
+    });
     expect(await proceed(root, plan.run_id)).toEqual(asked);
 
     await expect(
@@ -325,6 +329,17 @@ describe("waiting and answers", () => {
       code: ErrorCode.STALE_TICKET,
     });
     expectExecute(await act(root, resumed, PLAN_FILES), "build");
+  });
+
+  it("records artifacts reported together with a failure", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const plan = expectExecute(await start(root, "linear"), "plan");
+    await act(root, plan, { "plan.md": "draft" }, { status: "failed", error: "boom" });
+    const state = await readState(root, plan.run_id);
+    expect(state.steps[0]).toMatchObject({
+      status: "failed",
+      outputs: { plan: { path: path.join(plan.output_directory, "plan.md"), type: "file" } },
+    });
   });
 
   it("rejects answers while the node is running", async () => {

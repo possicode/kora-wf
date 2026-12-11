@@ -61,7 +61,7 @@ export const stepSchema = z.object({
   /** completed / failed 时记录。 */
   finished_at: timestampSchema.optional(),
   interactions: z.array(interactionSchema),
-  /** 只在 completed 时记录。 */
+  /** 每次上报时记录磁盘上已存在的合格产物；只有 completed 的产物可被下游引用。 */
   outputs: z.record(z.string(), artifactRecordSchema).optional(),
   /** 分支节点 completed 时选中的分支键。 */
   branch: z.string().optional(),

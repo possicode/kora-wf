@@ -4,7 +4,7 @@ import type { ArtifactRecord, OutputSpec } from "../protocol/context.ts";
 import { artifactKinds } from "./kinds.ts";
 
 /**
- * 产物检查的两个入口：节点完成时扫描声明的产物；派发时复核被引用的已记录产物。
+ * 产物检查的两个入口：每次上报时扫描声明的产物；派发时复核被引用的已记录产物。
  * 两者共用同一套类型规则。
  */
 
