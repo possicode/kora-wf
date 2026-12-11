@@ -56,7 +56,7 @@ function lintSkillExists(
   return (skill) => draftSkillFile(draftsRoot, skill) !== undefined || env.skillExists?.(skill) === true;
 }
 
-/** 只检查草稿目录中的技能文档；复用的已安装技能不在本次编排范围内。 */
+/** 只检查草稿目录中的技能文档；未随草稿提供的已安装技能不在本次检查范围内。 */
 function readDraftSkill(draftsRoot: string, skill: string): string | undefined {
   const file = draftSkillFile(draftsRoot, skill);
   return file === undefined ? undefined : readFileSync(file, "utf8");

@@ -86,12 +86,17 @@ function reportEvent(
 ): RunEvent {
   switch (report.status) {
     case ReportStatus.WAITING:
-      return { type: RunEventType.STEP_WAITING, question: report.question };
+      return { type: RunEventType.STEP_WAITING, question: report.question, outputs: scan.outputs };
     case ReportStatus.FAILED:
-      return { type: RunEventType.STEP_FAILED, error: report.error, at };
+      return { type: RunEventType.STEP_FAILED, error: report.error, outputs: scan.outputs, at };
     case ReportStatus.COMPLETED:
       if (scan.issues.length > 0) {
-        return { type: RunEventType.STEP_FAILED, error: scan.issues.join("; "), at };
+        return {
+          type: RunEventType.STEP_FAILED,
+          error: scan.issues.join("; "),
+          outputs: scan.outputs,
+          at,
+        };
       }
       return {
         type: RunEventType.STEP_COMPLETED,

@@ -1,47 +1,38 @@
 import type { ReactElement } from "react";
-import type { RunSummary, WorkspaceInfo, WorkflowSummary } from "@possicode/kora-wf-board-contract";
-import { Badge, CopyButton } from "@src/components";
+import type { RunSummary, WorkflowSummary } from "@possicode/kora-wf-board-contract";
+import { Badge } from "@src/components";
 import { cx, formatTime } from "@src/utils";
 
-interface RunStats {
-	count: number;
-	/** 最近一次 run 的创建时间；runs 已按创建时间倒序。 */
-	latest: string | undefined;
-}
-
-/** 按工作流统计本工作区的 run 次数与最近一次时间。 */
-function runStats(runs: RunSummary[]): Map<string, RunStats> {
-	const stats = new Map<string, RunStats>();
+/** 取每个工作流最近一次 run 的创建时间；runs 已按创建时间倒序。 */
+function latestRunByWorkflow(runs: RunSummary[]): Map<string, string> {
+	const latest = new Map<string, string>();
 	for (const run of runs) {
-		const current = stats.get(run.workflow_id);
-		if (current) current.count += 1;
-		else stats.set(run.workflow_id, { count: 1, latest: run.created_at });
+		if (!latest.has(run.workflow_id)) latest.set(run.workflow_id, run.created_at);
 	}
-	return stats;
+	return latest;
 }
 
 interface Props {
 	workflows: WorkflowSummary[];
 	runs: RunSummary[];
-	workspace: WorkspaceInfo;
 	selectedId: string;
 	onSelect: (workflowId: string) => void;
 }
 
 /** 预览页左栏：纵向工作流卡片，点击切换右侧流程图；统计随 run 变化刷新。 */
-export function WorkflowRail({ workflows, runs, workspace, selectedId, onSelect }: Props): ReactElement {
-	const stats = runStats(runs);
+export function WorkflowRail({ workflows, runs, selectedId, onSelect }: Props): ReactElement {
+	const latestRuns = latestRunByWorkflow(runs);
 
 	return (
 		<aside className="flex w-64 shrink-0 flex-col border-r border-c06 bg-c05">
-			<header className="flex items-center gap-2 border-b border-c06 px-4 py-2.5">
+			<header className="flex min-h-12 items-center gap-2 px-4">
 				<h2 className="text-[13px] font-medium text-c07">工作流</h2>
 				<Badge size="sm">{workflows.length}</Badge>
 			</header>
 
 			<div className="flex-1 space-y-1 overflow-y-auto p-2">
 				{workflows.map((workflow) => {
-					const stat = stats.get(workflow.id);
+					const lastRun = latestRuns.get(workflow.id);
 					const selected = workflow.id === selectedId;
 					return (
 						<button
@@ -68,28 +59,14 @@ export function WorkflowRail({ workflows, runs, workspace, selectedId, onSelect 
 							</span>
 							<span className="mt-1 block text-xs text-c08">
 								参数 <span className="text-c07 tabular-nums">{Object.keys(workflow.params).length}</span>
-								<span className="mx-1.5">·</span>
-								运行 <span className="text-c07 tabular-nums">{stat?.count ?? 0}</span> 次
 							</span>
 							<span className="mt-0.5 block text-xs text-c08">
-								{stat ? `最近 ${formatTime(stat.latest)}` : "尚未运行"}
+								{lastRun ? `最近 ${formatTime(lastRun)}` : "尚未运行"}
 							</span>
 						</button>
 					);
 				})}
 			</div>
-
-			{workspace.workflow_dir && (
-				<footer className="flex items-center gap-1 border-t border-c06 px-3 py-2">
-					<code
-						className="min-w-0 flex-1 truncate font-mono text-[11px] text-c08"
-						title={workspace.workflow_dir}
-					>
-						{workspace.workflow_dir}
-					</code>
-					<CopyButton text={workspace.workflow_dir} title="复制工作流目录" />
-				</footer>
-			)}
 		</aside>
 	);
 }

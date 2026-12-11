@@ -51,6 +51,7 @@ export interface BoardOverview {
 
 export interface RunSummary {
   run_id: string;
+  title: string;
   workflow_id: string;
   status: RunStatus;
   /** 有效时间线最后一个 step 的节点。 */

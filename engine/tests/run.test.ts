@@ -23,7 +23,14 @@ const file = (name: string) => ({ path: `/out/${name}`, type: ArtifactType.FILE 
 
 function timeline(events: RunEvent[]): RunState {
   return applyEvents(
-    initialState({ runId: "r", workflowId: "w", workspaceRoot: "/ws", params: {}, at: AT }),
+    initialState({
+      runId: "r",
+      title: "测试 run",
+      workflowId: "w",
+      workspaceRoot: "/ws",
+      params: {},
+      at: AT,
+    }),
     events,
   );
 }
@@ -43,13 +50,14 @@ describe("timeline apply and queries", () => {
   it("changes the ticket when a question is answered", () => {
     const state = timeline([
       { type: RunEventType.STEP_STARTED, node: "a", at: AT },
-      { type: RunEventType.STEP_WAITING, question: "Q1?" },
+      { type: RunEventType.STEP_WAITING, question: "Q1?", outputs: { doc: file("a1") } },
       { type: RunEventType.STEP_ANSWERED, answer: "A1" },
-      { type: RunEventType.STEP_WAITING, question: "Q2?" },
+      { type: RunEventType.STEP_WAITING, question: "Q2?", outputs: { doc: file("a2") } },
     ]);
     const step = headStep(state);
     expect(step.status).toBe(StepStatus.WAITING);
     expect(step.interactions).toEqual([{ question: "Q1?", answer: "A1" }, { question: "Q2?" }]);
+    expect(step.outputs).toEqual({ doc: file("a2") });
     expect(ticketOf(step)).toBe("1.1");
   });
 
@@ -60,7 +68,7 @@ describe("timeline apply and queries", () => {
       { type: RunEventType.STEP_STARTED, node: "b", at: AT },
       { type: RunEventType.STEP_COMPLETED, outputs: { doc: file("b1") }, at: AT },
       { type: RunEventType.STEP_STARTED, node: "c", at: AT },
-      { type: RunEventType.STEP_FAILED, error: "boom", at: AT },
+      { type: RunEventType.STEP_FAILED, error: "boom", outputs: {}, at: AT },
       { type: RunEventType.REWOUND, fromSeq: 2 },
       { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
@@ -85,7 +93,7 @@ describe("timeline apply and queries", () => {
   it("detects broken timelines", () => {
     const valid = timeline([
       { type: RunEventType.STEP_STARTED, node: "a", at: AT },
-      { type: RunEventType.STEP_FAILED, error: "x", at: AT },
+      { type: RunEventType.STEP_FAILED, error: "x", outputs: {}, at: AT },
       { type: RunEventType.STEP_STARTED, node: "b", at: AT },
     ]);
     expect(() => assertRunInvariants(valid)).toThrow(/step 1 is failed/);

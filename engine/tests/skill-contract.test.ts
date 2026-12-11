@@ -14,7 +14,12 @@ import { act, createRoot, expectExecute, start } from "./fixture.ts";
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
 const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
-const templatePath = path.join(skillsRoot, "kora-wf", "templates", "SKILL.md");
+const templatePath = path.join(
+  skillsRoot,
+  "kw-orchestrate-generate",
+  "templates",
+  "SKILL.md",
+);
 
 const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
 
@@ -57,11 +62,11 @@ describe("bundled workflows and node skills", () => {
     expect(names).toEqual(
       expect.arrayContaining([
         "kora-wf",
-        "kw-create-intake",
-        "kw-create-design",
-        "kw-create-generate",
-        "kw-create-validate",
-        "kw-create-publish",
+        "kw-orchestrate-intake",
+        "kw-orchestrate-design",
+        "kw-orchestrate-generate",
+        "kw-orchestrate-validate",
+        "kw-orchestrate-publish",
       ]),
     );
     for (const name of names) {
@@ -70,9 +75,9 @@ describe("bundled workflows and node skills", () => {
     }
   });
 
-  it("routes create-workflow through design, generation and validation", async () => {
+  it("routes orchestrate through design, generation and validation", async () => {
     const create = (await bundledWorkflows()).find(
-      (workflow) => workflow.id === "create-workflow",
+      (workflow) => workflow.id === "orchestrate",
     );
     const nodes = new Map(create?.nodes.map((node) => [node.id, node]));
     expect([...nodes.keys()]).toEqual(["intake", "design", "generate", "validate", "publish"]);
@@ -125,14 +130,17 @@ describe("bundled workflows and node skills", () => {
     ).toEqual([]);
   });
 
-  it("requires the generator to copy the installed node skill template", async () => {
+  it("requires the generator to copy its bundled node skill template", async () => {
     const generator = await readFile(
-      path.join(skillsRoot, "kw-create-generate", "SKILL.md"),
+      path.join(skillsRoot, "kw-orchestrate-generate", "SKILL.md"),
       "utf8",
     );
     expect(generator).toContain("复制");
     expect(generator).toContain("`templates/SKILL.md`");
     expect(generator).toContain("替换 frontmatter 和正文");
+
+    const driver = await readFile(path.join(skillsRoot, "kora-wf", "SKILL.md"), "utf8");
+    expect(driver).not.toContain("templates/SKILL.md");
   });
 
   it("separates user directives from kw-node-skill internal commands", async () => {
@@ -156,20 +164,20 @@ describe("bundled workflows and node skills", () => {
     expect(nodeSection).toContain("`lint` 只读，不创建 run");
 
     const validator = await readFile(
-      path.join(skillsRoot, "kw-create-validate", "SKILL.md"),
+      path.join(skillsRoot, "kw-orchestrate-validate", "SKILL.md"),
       "utf8",
     );
     expect(validator).toContain("当前已加载的 `kora-wf` 驱动技能");
     expect(validator).toContain("不要再次执行 `/kora-wf`");
   });
 
-  it("runs create-workflow through all five nodes", async () => {
-    const source = path.join(workflowsRoot, "create-workflow.yaml");
+  it("runs orchestrate through all five nodes", async () => {
+    const source = path.join(workflowsRoot, "orchestrate.yaml");
     const root = await createRoot({
-      "create-workflow": await readFile(source, "utf8"),
+      orchestrate: await readFile(source, "utf8"),
     });
 
-    let result = expectExecute(await start(root, "create-workflow"), "intake");
+    let result = expectExecute(await start(root, "orchestrate"), "intake");
     result = expectExecute(await act(root, result, { "goal.md": "goal" }), "design");
     result = expectExecute(await act(root, result, { "design.md": "design" }), "generate");
     result = expectExecute(
@@ -196,26 +204,26 @@ describe("bundled workflows and node skills", () => {
 
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
-    let reuse = expectExecute(await start(root, "create-workflow"), "intake");
-    reuse = expectExecute(await act(root, reuse, { "goal.md": "reuse" }), "design");
-    reuse = expectExecute(await act(root, reuse, { "design.md": "reuse" }), "generate");
-    reuse = expectExecute(
-      await act(root, reuse, { "workflow.yaml": "id: weekly-report\n" }),
+    let kept = expectExecute(await start(root, "orchestrate"), "intake");
+    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "design");
+    kept = expectExecute(await act(root, kept, { "design.md": "keep" }), "generate");
+    kept = expectExecute(
+      await act(root, kept, { "workflow.yaml": "id: weekly-report\n" }),
       "validate",
     );
-    reuse = expectExecute(
+    kept = expectExecute(
       await act(
         root,
-        reuse,
+        kept,
         { "validation.md": "passed" },
         { status: "completed", branch: "passed" },
       ),
       "publish",
     );
-    const allReuse = await act(root, reuse, {
+    const noSkillChange = await act(root, kept, {
       "bundle/workflow.yaml": "id: weekly-report\n",
       "install-report.md": "installed",
     });
-    expect(allReuse).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
+    expect(noSkillChange).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
   });
 });

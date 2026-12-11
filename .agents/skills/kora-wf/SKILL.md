@@ -16,14 +16,14 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
 | --- | --- |
 | `/kora-wf` + `run_id: <run-id>` + `retry: <node-id>` | `retry <run-id> --node <node-id>` |
 | `/kora-wf` + `run_id: <run-id>` | `continue <run-id>` |
-| `/kora-wf` + `workflow: <workflow-name>` | `start <workflow-name>`，每条 `param:` 行追加一个 `--param` |
+| `/kora-wf` + `workflow: <workflow-name>` + `title: <run-title>` | `start <workflow-name> --title "<run-title>"`，每条 `param:` 行追加 `--param` |
 
-只有 `/kora-wf`、没有上述指令行时不调用引擎，告知用户在工作流面板新建 run 并复制启动指令后重新发送，
-结束本轮；禁止替用户选择或猜测工作流。
+不匹配上表时不调用引擎，告知用户在工作流面板新建 run 并复制启动指令后重新发送，结束本轮；
+禁止替用户选择或猜测工作流。
 
-`param: <key>=<value>` 只跟在 `workflow:` 后出现，可重复；每行原样取 `param:` 之后去掉首尾空白的整段文本，
-作为一个 `--param "<key>=<value>"` 传入，保证引号转义正确，不改写、不补全、不校验值（由引擎校验）。
-没有 `param:` 行时不传参数。
+启动指令中 `title:` 必填且只有一行，`param:` 可重复。每行原样取冒号后去掉首尾空白的整段文本，分别作为
+`--title "<run-title>"`、`--param "<key>=<value>"` 传入，保证引号转义正确，不改写、不补全、不校验值
+（由引擎校验）。没有 `param:` 行时不传参数。
 
 命令都以 `node "<skill-dir>/scripts/run.mjs"` 开头，`<skill-dir>` 为本 skill 目录的绝对路径。
 
@@ -58,9 +58,6 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
    - `outputs`：本节点要产出的产物
    - `interactions`：本节点此前提交 `waiting` 后得到的问答，已回答的问题不要再问
 2. 产物写入 `output_directory`，路径与类型以 `outputs` 为准，禁止改无关文件。
-   节点技能要求创建或更新 kora workflow 节点技能时，必须从当前 skill 目录下的
-   `templates/SKILL.md` 复制后替换 frontmatter 与正文。除 `kora-wf` 外，新技能名必须匹配
-   `^kw-[a-z][a-z0-9-]*$`，并遵守节点技能契约。
 3. 从 `next` 按结果选一条执行：
    - `completed`：必需产物已写入；有多条时每条对应一个分支，必须且只能选一条
    - `waiting`：需要用户回答，把 `"<问题>"` 换成一段用户可读的问题

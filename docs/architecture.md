@@ -132,7 +132,7 @@ kora-wf board
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
 
 ```bash
-node "<skill-dir>/scripts/run.mjs" start    <workflow> [--param key=value]...
+node "<skill-dir>/scripts/run.mjs" start    <workflow> --title <title> [--param key=value]...
 node "<skill-dir>/scripts/run.mjs" continue <run-id>
 node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status completed|waiting|failed \
                                             [--branch <key>] [--question <text>] [--error <text>]
@@ -156,6 +156,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 ```text
 /kora-wf
 workflow: <workflow-name>
+title: <run-title>
 param: <key>=<value>
 ```
 
@@ -170,14 +171,18 @@ run_id: <run-id>
 retry: <node-id>
 ```
 
-- `workflow:` 只指定工作流；参数只能由可重复、可省略的 `param:` 行显式给出，不从需求内容推断。
+- `workflow:` 只指定工作流；`title:` 是必填的运行标题，只用于展示与识别 run，不参与工作流参数。
+- 参数只能由可重复、可省略的 `param:` 行显式给出，不从需求内容推断。
 - `param:` 值取第一个 `=` 之后的整行，原样传给 `--param`；由 engine 做类型解析与校验。
+- `title:` 取冒号之后的整行，原样传给 `--title`；缺失 `title:` 的启动指令不执行。
 - engine 内部控制参数与命令保持内部实现，不让用户单独执行。
 
 ### 3.3 驱动技能（kora-wf/SKILL.md）
 
 - 收到 `execute_node` 必须本轮执行并提交结果；只有 `request_input`、`run_succeeded`、
   `run_failed` 或命令错误才能结束本轮。
+- 启动命令必须带 `--title`；`title:` 作为单行展示文本原样传入，缺失 `title:` 时不调用引擎，
+  提示用户从面板复制完整指令。
 - `advance` / `answer` 不自己拼，只使用最近一次返回的 `next`，替换 `"<问题>"`、`"<原因>"`、
   `"<用户原话>"` 占位符并保证引号转义。
 - 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
@@ -185,18 +190,21 @@ retry: <node-id>
 - 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
   `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
   目录并执行只读命令，再把 JSON 结果交给节点。
-- 节点技能要求创建或更新节点技能时，必须复制当前 kora-wf 技能目录下的
-  `templates/SKILL.md`，替换 frontmatter 与正文，不能另造章节结构。仓库内该文件的规范路径是
-  `.agents/skills/kora-wf/templates/SKILL.md`。
+- 驱动技能只负责定位与调度，不承载节点技能编写规范：节点技能模板随 `kw-orchestrate-generate`
+  技能分发，复制模板、命名与章节契约都由该节点自行执行。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
 - 节点由当前 agent 执行，禁止派生子 agent、跳过或合并节点。
 
 ### 3.4 节点技能契约
 
-节点技能从 `<kora-wf 技能目录>/templates/SKILL.md` 创建，目录名、frontmatter `name` 与
-workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，可与 `skill` 不同。除
-`kora-wf` 驱动技能外，技能名必须匹配 `^kw-[a-z][a-z0-9-]*$`。仓库中的规范路径是
-`.agents/skills/kora-wf/templates/SKILL.md`，构建时随整个技能目录一起复制。
+节点技能从 `kw-orchestrate-generate` 技能自带的 `templates/SKILL.md` 创建：生成节点复制该文件
+后替换 frontmatter 与正文。目录名、frontmatter `name` 与 workflow YAML 的 `skill` 必须一致；
+节点 `id` 是工作流内实例名，可与 `skill` 不同。除 `kora-wf` 驱动技能外，技能名必须是
+`kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的 `id` 完全一致，不截断、
+不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`，且以
+`kw-<workflow全称>-` 开头，归所属 workflow 所有，不跨 workflow 复用。
+仓库中的规范路径是 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md`，构建时随整个
+技能目录一起复制。
 
 - 技能只按**产物名**描述产物，不写路径和类型；路径与类型只在 workflow YAML 声明，经
   `context.yaml` 下发。
@@ -213,7 +221,7 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 | 概念 | 定义 |
 | --- | --- |
 | Workflow | 一份 YAML 定义的有向图：节点、出边、输入模板、产物声明 |
-| Run | 一次执行实例：工作流快照、参数、只追加时间线 |
+| Run | 一次执行实例：工作流快照、标题、参数、只追加时间线 |
 | Step | 节点的一次执行；循环与重试会产生多个 step，每个 step 独立目录 |
 | 时间线 | `run.json` 的 `steps` 数组，只追加 |
 | 有效时间线 | 去掉 `superseded_by` 已作废的 step 后剩下的部分 |
@@ -286,8 +294,8 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 | SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `validation/rules/loops.ts` |
 | SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `validation/rules/skills.ts` |
 | SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `validation/rules/workflow-id.ts` |
-| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` | `invalid_skill_name` | `validation/conventions/naming.ts` |
-| SEMANTICS | 不占用保留工作流 id，不复用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` 且以 `kw-<workflow id>-` 开头 | `invalid_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 不占用保留工作流 id，不使用保留技能名 | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
 | SEMANTICS | 技能文档满足 3.4 节点技能契约 | `skill_doc_*` | `validation/conventions/skill-doc.ts` |
 
 按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
@@ -313,36 +321,37 @@ workflow YAML 的 `skill` 必须一致；节点 `id` 是工作流内实例名，
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照，读快照时只做结构解析。
   修改 YAML 只影响新 run。
 
-当前内置工作流 `create-workflow`：
+当前内置工作流 `orchestrate`：
 `intake → design → generate → validate → publish`。intake 固化目标并直接采用当前 kora-wf
 驱动技能所在安装范围；design 产出经用户确认的机器契约，generate 生成定义与新建/修改技能，
 validate 通过 `passed` 进入 publish 或通过 `fix` 回到 generate。`generate` 声明
-`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；全部复用已有技能时 `skills` 为
+`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；没有技能变更时 `skills` 为
 可选产物且不产出。
-五个节点的技能名依次为 `kw-create-intake`、`kw-create-design`、`kw-create-generate`、
-`kw-create-validate`、`kw-create-publish`。
+五个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-design`、
+`kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-publish`。
 
-create-workflow 的关键约束：
+orchestrate 的关键约束：
 
 - 安装范围直接取当前 kora-wf 驱动技能所在级别，不暴露 `target_scope` 参数，也不在项目级与
   用户级之间回退。
 - design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
-  节点、参数、分支和 `reuse` / `create` / `update` 技能动作。
+  节点、参数、分支和 `create` / `update` / `keep` 技能动作。
 - generate 的可选 validation 输入在首轮为 `null`，自动返工时读取上一轮报告。
 - publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
   是否需要新开会话。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
-- `create-workflow` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
+- `orchestrate` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
   `mode` 参数。
 
 ### 4.3 run.json 与派生
 
-`run.json` 只追加，结构版本为 3：
+`run.json` 只追加，结构版本为 4：
 
 ```json
 {
-  "schema": 3,
+  "schema": 4,
   "run_id": "20261201-093000Z-weekly-report-3fa9c1",
+  "title": "生成周报工作流",
   "workflow_id": "weekly-report",
   "workspace_root": "/Users/me/project",
   "params": { "channel_id": "oc_example" },
@@ -362,8 +371,12 @@ create-workflow 的关键约束：
 ```
 
 Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`finished_at`、`interactions`、
-`outputs`（只在 completed 记录）、`branch`（分支节点 completed 时）、`error`（failed 时）、
+`outputs`（每次上报时记录磁盘上已存在的合格产物；只有 completed 的产物可被下游引用）、
+`branch`（分支节点 completed 时）、`error`（failed 时）、
 `superseded_by`（被重试作废时记录发起回退的 step seq）。
+
+`title` 是 run 的展示标题，`start` 时必填：去掉首尾空白后不能为空，也不能含换行。它是 run 的元数据，
+不是工作流参数，不参与 `inputs` 解析。
 
 全部派生量都是纯函数，不落盘：
 
@@ -471,7 +484,7 @@ interactions:
 
 | 命令 | 语义 |
 | --- | --- |
-| `start` | 加载工作流并按 `startChecks` 校验（含 `skillExists` 与 id 与文件名一致）、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
+| `start` | 加载工作流并按 `startChecks` 校验（含 `skillExists` 与 id 与文件名一致）、校验标题、解析参数、新建时间线并为入口做派发规划、写快照与 step 目录、提交 |
 | `continue` | 只读不加锁：终态返回终态；head running 原样返回 `execute_node`；head waiting 原样返回 `request_input` |
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
@@ -528,7 +541,7 @@ Board 是只读观察面板：看编排图、看节点实时状态、复制 `/ko
 做：
 
 - 首页展示工作区、工作流目录与本工作区全部 run，点击进入详情。
-- 新建：选择工作流、填写参数、复制启动指令。
+- 新建：填写运行标题、选择工作流、填写参数、复制启动指令。
 - 按 run 快照画图（含分支、循环、回边），叠加节点状态与执行次数。
 - 右侧面板展示节点定义、产物、执行历史。
 - 工作流预览：左栏卡片列出工作流目录中的工作流（参数数、运行次数与最近运行时间，与新建下拉同源），
@@ -692,12 +705,12 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 ### 5.6 页面
 
 - 路由：`/` 列表页，`/runs/:runId` 详情页，`/workflows` 工作流预览页，未知路径重定向到 `/`。
-- 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、`run_id`、`workflow_id`、
-  当前节点、创建时间；右上角「新建」，没有可用工作流时禁用。
-- 新建弹窗：工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
+- 列表页：顶部工作区与工作流目录（可复制）；下方 run 记录，显示状态、运行标题、`workflow_id`、
+  当前节点、创建时间，不展示 `run_id`；右上角「新建」，没有可用工作流时禁用。
+- 新建弹窗：运行标题（必填）+ 工作流下拉 + 参数表单（无参数不显示）+ 实时生成的启动指令。
 - 工作流预览：左栏固定卡片列表，点击切换右侧流程图；每次进入默认第一个，选中项不写入 URL。
   只画当前 YAML 的定义、不叠加状态；右上角「新建运行」复用新建弹窗并预选当前工作流。
-- 详情页：`run_id` 只展示不可切换；顶栏显示工作流、状态、继续按钮；流程图按快照绘制，
+- 详情页：顶栏显示运行标题、工作流、`run_id`、状态与继续按钮；`run_id` 只展示不可切换；流程图按快照绘制，
   节点颜色表示状态、角标表示执行次数，回边用虚线。
 - 节点面板：定义（名称、id、skill、next / 分支、max_visits）、产物（名称、类型、是否必需、
   实际路径或「未产出」）、执行历史（倒序，含问答、失败原因、分支、产物；作废 step 灰显）。
@@ -717,9 +730,12 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 | 按钮 | 显示条件 | 指令 |
 | --- | --- | --- |
-| 启动 | 列表页「新建」或预览页「新建运行」，且有可用工作流 | `/kora-wf` + `workflow: <id>` + 可选多行 `param:` |
+| 启动 | 列表页「新建」或预览页「新建运行」，且有可用工作流 | `/kora-wf` + `workflow: <id>` + `title: <title>` + 可选多行 `param:` |
 | 继续 | run 进行中 | `/kora-wf` + `run_id: <run_id>` |
 | 重跑 | 该节点在当前 run 有执行记录 | `/kora-wf` + `run_id: <run_id>` + `retry: <node_id>` |
+
+`title:` 必填且只允许单行：去掉首尾空白后为空时禁用复制；标题不会写进 `params`，只写入 `run.json`
+供列表与详情展示。
 
 `param:` 只为以下三类参数生成：
 
@@ -759,9 +775,9 @@ bundle/
 bundle 安装规则：
 
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
-  `create-workflow` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
-- 保留技能名只包含专属于驱动与 `create-workflow` 流程的技能（`kora-wf`、`kw-create-*`、`kw-node-skill`），
-  不等于全部内置技能；以后新增的通用内置节点技能供用户工作流复用，不加入保留名单。
+  `orchestrate` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
+- 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
+  不等于全部内置技能；其他内置技能名不加入保留名单。
 - bundle 的 `skills/` 目录名同样遵守 `kw-` 命名且不能是保留技能名；目标必须先安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
@@ -788,7 +804,7 @@ pnpm run pack                    # 构建并打包 cli/possicode-kora-wf-<versio
    并用 metafile 校验产物中的 external import 都在 `cli.dependencies` 里。
 4. `build:engine`：esbuild 打包 `engine/src/bin.ts` → `.agents/skills/kora-wf/scripts/run.mjs`。
 5. `build:skills`：`.agents/skills` 整目录复制到 `cli/skills`，其中包含
-   `kora-wf/templates/SKILL.md`。
+   `kw-orchestrate-generate/templates/SKILL.md`。
 
 发布清单：`dist/`、`skills/`、`web/`、`README.md`、`LICENSE`。
 
@@ -819,11 +835,11 @@ board 手工走查：
 4. 执行一次 engine 写命令后页面自动刷新；重启 board 后 SSE 重连并补拉。
 5. board 未启动时执行 engine 命令，不超过 300ms 返回且不阻塞。
 
-create-workflow 手工走查：
+orchestrate 手工走查：
 
 1. 从零新建一个使用新技能的周报工作流，确认目标、节点图和 dry-run 清单。
 2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
-3. 全部复用已有技能时没有 `skills` 产物，bundle 仍可安装并启动。
+3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
 4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
 5. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
 
@@ -837,7 +853,7 @@ create-workflow 手工走查：
 | 分层 | engine 与 board server 的依赖方向由测试锁死，不靠 review 记忆 |
 | 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
 | 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
-| 节点技能 | 从 `<kora-wf>/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
+| 节点技能 | 从 `kw-orchestrate-generate/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
 | 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
 
 ## 9. 已废弃，不要沿用

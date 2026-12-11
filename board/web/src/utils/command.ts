@@ -40,10 +40,11 @@ export function missingParams(
 /** 只为「必填」和「与默认值不同」的参数生成 `param:` 行，指令尽量短。 */
 export function startCommand(
   workflowId: string,
+  title: string,
   params: Record<string, ParamSpec>,
   values: Record<string, string>,
 ): string {
-  const lines = ["/kora-wf", `workflow: ${workflowId}`];
+  const lines = ["/kora-wf", `workflow: ${workflowId}`, `title: ${title.trim()}`];
   for (const [key, spec] of Object.entries(params)) {
     const value = values[key] ?? defaultText(spec);
     if (shouldEmit(spec, value)) lines.push(`param: ${key}=${value}`);

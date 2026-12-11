@@ -69,9 +69,10 @@ function buildProgram(
   command("start")
     .description("开一个新 run，返回入口节点")
     .argument("<workflow>", "工作流名称")
+    .requiredOption("--title <title>", "run 标题，用于在面板中识别这次运行")
     .option("--param <key=value>", "覆盖参数默认值，可重复", collect, [])
-    .action((workflow: string, options: { param: string[] }) =>
-      run(startRun(env, { workflow, params: parseParams(options.param) }), WRITE),
+    .action((workflow: string, options: { title: string; param: string[] }) =>
+      run(startRun(env, { workflow, title: options.title, params: parseParams(options.param) }), WRITE),
     );
 
   command("continue")

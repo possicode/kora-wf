@@ -155,6 +155,22 @@ describe("linear run", () => {
 });
 
 describe("start", () => {
+  it("records the trimmed run title in run.json", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const plan = expectExecute(await start(root, "linear", undefined, "  生成周报  "), "plan");
+    expect((await readState(root, plan.run_id)).title).toBe("生成周报");
+  });
+
+  it("rejects blank and multi-line titles", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    await expect(startRun(envFor(root), { workflow: "linear", title: "  " })).rejects.toMatchObject({
+      code: ErrorCode.INVALID_INPUT,
+    });
+    await expect(
+      startRun(envFor(root), { workflow: "linear", title: "第一行\n第二行" }),
+    ).rejects.toMatchObject({ code: ErrorCode.INVALID_INPUT });
+  });
+
   it("rejects unknown workflows, missing skills and missing params", async () => {
     const root = await createRoot({
       linear: LINEAR,
@@ -163,7 +179,10 @@ describe("start", () => {
     await expect(start(root, "ghost")).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
     await expect(start(root, "needs")).rejects.toMatchObject({ code: ErrorCode.INVALID_INPUT });
     await expect(
-      startRun({ ...envFor(root), skillExists: (skill) => skill !== "builder" }, { workflow: "linear" }),
+      startRun(
+        { ...envFor(root), skillExists: (skill) => skill !== "builder" },
+        { workflow: "linear", title: "测试 run" },
+      ),
     ).rejects.toThrow(/missing skill "builder"/);
     expect(existsSync(path.join(root, "home", "runs"))).toBe(false);
   });
@@ -288,6 +307,10 @@ describe("waiting and answers", () => {
       "plan",
     );
     expect(asked).toMatchObject({ question: "Which stack?", ticket: "1.0" });
+    const waiting = await readState(root, plan.run_id);
+    expect(waiting.steps[0]?.outputs).toEqual({
+      plan: { path: path.join(plan.output_directory, "plan.md"), type: "file" },
+    });
     expect(await proceed(root, plan.run_id)).toEqual(asked);
 
     await expect(
@@ -306,6 +329,17 @@ describe("waiting and answers", () => {
       code: ErrorCode.STALE_TICKET,
     });
     expectExecute(await act(root, resumed, PLAN_FILES), "build");
+  });
+
+  it("records artifacts reported together with a failure", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const plan = expectExecute(await start(root, "linear"), "plan");
+    await act(root, plan, { "plan.md": "draft" }, { status: "failed", error: "boom" });
+    const state = await readState(root, plan.run_id);
+    expect(state.steps[0]).toMatchObject({
+      status: "failed",
+      outputs: { plan: { path: path.join(plan.output_directory, "plan.md"), type: "file" } },
+    });
   });
 
   it("rejects answers while the node is running", async () => {
@@ -381,6 +415,32 @@ describe("retry", () => {
 });
 
 describe("run integrity", () => {
+  it("rejects old run schema versions", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const plan = expectExecute(await start(root, "linear"), "plan");
+    const file = path.join(runDir(root, plan.run_id), "run.json");
+    const state = JSON.parse(await readFile(file, "utf8"));
+    state.schema = 3;
+    await writeFile(file, JSON.stringify(state));
+    await expect(proceed(root, plan.run_id)).rejects.toMatchObject({
+      code: ErrorCode.RUN_CORRUPTED,
+      message: expect.stringMatching(/schema/),
+    });
+  });
+
+  it("rejects run.json without a title", async () => {
+    const root = await createRoot({ linear: LINEAR });
+    const plan = expectExecute(await start(root, "linear"), "plan");
+    const file = path.join(runDir(root, plan.run_id), "run.json");
+    const state = JSON.parse(await readFile(file, "utf8"));
+    delete state.title;
+    await writeFile(file, JSON.stringify(state));
+    await expect(proceed(root, plan.run_id)).rejects.toMatchObject({
+      code: ErrorCode.RUN_CORRUPTED,
+      message: expect.stringMatching(/title/),
+    });
+  });
+
   it("refuses to load tampered timelines", async () => {
     const root = await createRoot({ linear: LINEAR });
     const build = await reachBuild(root);

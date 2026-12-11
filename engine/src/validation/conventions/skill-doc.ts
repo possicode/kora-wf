@@ -11,7 +11,7 @@ import type { WorkflowNode } from "../../definition/schema.ts";
 import { reportStatuses } from "../../protocol/commands.ts";
 
 /**
- * 节点技能文档（SKILL.md）契约，与 `kora-wf/templates/SKILL.md` 保持一致：
+ * 节点技能文档（SKILL.md）契约，与 `kw-orchestrate-generate/templates/SKILL.md` 保持一致：
  * - frontmatter `name` 与 workflow 中的 skill 一致；
  * - `## 输入与输出` 只分 `### 输入` 与 `### 输出`，并以 `` `名称` `` 写出该节点全部 inputs / outputs 键；
  * - 不写产物路径（路径与类型只在 workflow YAML 声明）；
@@ -116,7 +116,7 @@ export function inspectSkillDoc(text: string, expected: SkillDocExpectation): Sk
 
 /**
  * 每个节点的技能文档满足契约。readSkill 返回 undefined 表示不检查该技能
- * （例如复用的已安装技能），由调用方决定检查范围。
+ * （例如未随草稿提供的已安装技能），由调用方决定检查范围。
  */
 export function skillDocs(readSkill: (skill: string) => string | undefined): WorkflowCheck {
   return {

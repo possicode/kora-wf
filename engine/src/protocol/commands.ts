@@ -35,6 +35,7 @@ export interface EngineEnv {
 
 export interface StartInput {
   workflow: string;
+  title: string;
   /** 覆盖参数默认值；字符串按参数声明的类型解析。 */
   params?: JsonObject;
 }

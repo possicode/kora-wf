@@ -83,7 +83,7 @@ export function FlowEdgeView({
 			{data?.label && (
 				<EdgeLabelRenderer>
 					<span
-						className="nodrag nopan pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none text-c08"
+						className="pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none text-c08"
 						style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
 					>
 						{data.label}

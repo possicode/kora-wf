@@ -23,6 +23,7 @@ export function summarize(state: RunState): RunSummary {
   const head = headStep(state);
   return {
     run_id: state.run_id,
+    title: state.title,
     workflow_id: state.workflow_id,
     status: runStatus(state),
     current_node: head.node,

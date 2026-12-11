@@ -31,19 +31,19 @@ afterEach(async () => {
 describe("loadBundle", () => {
   it("loads bundled skills before the workflow asset", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-weekly-writer"),
-      skills: { "kw-weekly-writer": { "SKILL.md": skillDoc("kw-weekly-writer"), "notes.md": "notes" } },
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
+      skills: { "kw-weekly-report-writer": { "SKILL.md": skillDoc("kw-weekly-report-writer"), "notes.md": "notes" } },
     });
     const target = await createTarget();
 
     const loaded = await loadBundle(bundle, target);
 
     expect(loaded.workflowId).toBe("weekly-report");
-    expect(loaded.skills).toEqual(["kw-weekly-writer"]);
+    expect(loaded.skills).toEqual(["kw-weekly-report-writer"]);
     expect(loaded.assets).toEqual([
       expect.objectContaining({
-        source: path.join("skills", "kw-weekly-writer"),
-        destination: path.join(".agents", "skills", "kw-weekly-writer"),
+        source: path.join("skills", "kw-weekly-report-writer"),
+        destination: path.join(".agents", "skills", "kw-weekly-report-writer"),
         mode: "replace-directory",
       }),
       expect.objectContaining({
@@ -60,11 +60,11 @@ describe("loadBundle", () => {
     ]);
   });
 
-  it("accepts an all-reuse workflow without a skills directory", async () => {
+  it("accepts a workflow without a skills directory", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-existing-writer"),
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
     });
-    const target = await createTarget({ "kw-existing-writer": "existing" });
+    const target = await createTarget({ "kw-weekly-report-writer": "existing" });
 
     const loaded = await loadBundle(bundle, target);
     expect(loaded.skills).toEqual([]);
@@ -90,9 +90,9 @@ describe("loadBundle", () => {
         name: "reserved workflow id",
         bundle: () =>
           createBundle({
-            workflow: workflow("create-workflow", "kw-existing-writer"),
+            workflow: workflow("orchestrate", "kw-orchestrate-writer"),
           }),
-        message: /Workflow id "create-workflow" is reserved/,
+        message: /Workflow id "orchestrate" is reserved/,
       },
       {
         name: "reserved skill",
@@ -103,11 +103,11 @@ describe("loadBundle", () => {
         message: /reserved skill "kora-wf"/,
       },
       {
-        name: "reserved create-workflow skill",
+        name: "reserved orchestrate skill",
         bundle: () =>
           createBundle({
-            workflow: workflow("custom", "kw-create-intake"),
-            skills: { "kw-create-intake": { "SKILL.md": "skill" } },
+            workflow: workflow("custom", "kw-orchestrate-intake"),
+            skills: { "kw-orchestrate-intake": { "SKILL.md": "skill" } },
           }),
         message: /保留名称，不能覆盖/,
       },
@@ -123,7 +123,7 @@ describe("loadBundle", () => {
         name: "missing kw prefix in bundle skill",
         bundle: () =>
           createBundle({
-            workflow: workflow("custom", "kw-writer"),
+            workflow: workflow("custom", "kw-custom-writer"),
             skills: { writer: { "SKILL.md": "skill" } },
           }),
         message: /必须匹配 \^kw-/,
@@ -132,24 +132,24 @@ describe("loadBundle", () => {
         name: "bundled skill breaks the doc contract",
         bundle: () =>
           createBundle({
-            workflow: workflow("custom", "kw-writer"),
-            skills: { "kw-writer": { "SKILL.md": "skill" } },
+            workflow: workflow("custom", "kw-custom-writer"),
+            skills: { "kw-custom-writer": { "SKILL.md": "skill" } },
           }),
-        message: /Skill "kw-writer" \(node "only"\): SKILL.md must start with YAML frontmatter/,
+        message: /Skill "kw-custom-writer" \(node "only"\): SKILL.md must start with YAML frontmatter/,
       },
       {
         name: "missing SKILL.md",
         bundle: () =>
           createBundle({
-            workflow: workflow("custom", "kw-writer"),
-            skills: { "kw-writer": { "notes.md": "notes" } },
+            workflow: workflow("custom", "kw-custom-writer"),
+            skills: { "kw-custom-writer": { "notes.md": "notes" } },
           }),
         message: /缺少 SKILL.md/,
       },
       {
         name: "empty skills",
         bundle: async () => {
-          const root = await createBundle({ workflow: workflow("custom", "kw-writer") });
+          const root = await createBundle({ workflow: workflow("custom", "kw-custom-writer") });
           await mkdir(path.join(root, "skills"));
           return root;
         },
@@ -165,22 +165,22 @@ describe("loadBundle", () => {
 
   it("requires kora-wf and every referenced skill in the target", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-existing-writer"),
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
     });
     const noKora = await createTemporaryRoot("target");
     await expect(loadBundle(bundle, noKora)).rejects.toThrow(/目标未安装 kora-wf/);
 
     const missingSkill = await createTarget();
     await expect(loadBundle(bundle, missingSkill)).rejects.toThrow(
-      /references missing skill "kw-existing-writer"/,
+      /references missing skill "kw-weekly-report-writer"/,
     );
   });
 
-  it("does not check docs of skills reused from the target", async () => {
+  it("does not check docs of skills installed in the target", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-existing-writer"),
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
     });
-    const target = await createTarget({ "kw-existing-writer": "not a contract-shaped doc" });
+    const target = await createTarget({ "kw-weekly-report-writer": "not a contract-shaped doc" });
     await expect(loadBundle(bundle, target)).resolves.toMatchObject({ workflowId: "weekly-report" });
   });
 });
@@ -188,16 +188,16 @@ describe("loadBundle", () => {
 describe("bundle installation", () => {
   it("dry-runs without writes and replaces a complete skill directory", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-writer"),
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
       skills: {
-        "kw-writer": {
+        "kw-weekly-report-writer": {
           "SKILL.md": NEW_SKILL,
           "new.md": "new file",
         },
       },
     });
-    const target = await createTarget({ "kw-writer": "old skill" });
-    await writeFile(path.join(target, ".agents", "skills", "kw-writer", "stale.md"), "stale");
+    const target = await createTarget({ "kw-weekly-report-writer": "old skill" });
+    await writeFile(path.join(target, ".agents", "skills", "kw-weekly-report-writer", "stale.md"), "stale");
     const loaded = await loadBundle(bundle, target);
 
     const dryRun = await installWorkflowAssets({
@@ -206,9 +206,9 @@ describe("bundle installation", () => {
       assets: loaded.assets,
       dryRun: true,
     });
-    expect(dryRun.replacedDirectories).toEqual([path.join(".agents", "skills", "kw-writer")]);
+    expect(dryRun.replacedDirectories).toEqual([path.join(".agents", "skills", "kw-weekly-report-writer")]);
     expect(
-      await readFile(path.join(target, ".agents", "skills", "kw-writer", "SKILL.md"), "utf8"),
+      await readFile(path.join(target, ".agents", "skills", "kw-weekly-report-writer", "SKILL.md"), "utf8"),
     ).toBe("old skill");
     expect(
       existsSync(path.join(target, ".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml")),
@@ -221,20 +221,20 @@ describe("bundle installation", () => {
     });
     expect(installed.createdFiles).toEqual(
       expect.arrayContaining([
-        path.join(".agents", "skills", "kw-writer", "new.md"),
+        path.join(".agents", "skills", "kw-weekly-report-writer", "new.md"),
         path.join(".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml"),
       ]),
     );
     expect(
-      await readFile(path.join(target, ".agents", "skills", "kw-writer", "SKILL.md"), "utf8"),
+      await readFile(path.join(target, ".agents", "skills", "kw-weekly-report-writer", "SKILL.md"), "utf8"),
     ).toBe(NEW_SKILL);
-    expect(existsSync(path.join(target, ".agents", "skills", "kw-writer", "stale.md"))).toBe(false);
+    expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer", "stale.md"))).toBe(false);
   });
 
   it("writes nothing when any planned destination conflicts", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
+      skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     const workflowsPath = path.join(
@@ -254,14 +254,14 @@ describe("bundle installation", () => {
     });
 
     expect(result.conflicts).not.toHaveLength(0);
-    expect(existsSync(path.join(target, ".agents", "skills", "kw-writer"))).toBe(false);
+    expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer"))).toBe(false);
     expect(await readFile(workflowsPath, "utf8")).toBe("not a directory");
   });
 
   it("exposes bundle metadata through install --from --json", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
+      skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     process.chdir(target);
@@ -291,15 +291,15 @@ describe("bundle installation", () => {
       scope: "project",
       source: "bundle",
       workflow_id: "weekly-report",
-      skills: ["kw-writer"],
+      skills: ["kw-weekly-report-writer"],
       replacedSkills: [],
     });
   });
 
   it("returns exit code 2 without writes when install --from conflicts", async () => {
     const bundle = await createBundle({
-      workflow: workflow("weekly-report", "kw-writer"),
-      skills: { "kw-writer": { "SKILL.md": NEW_SKILL } },
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
+      skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
     });
     const target = await createTarget();
     const workflowsPath = path.join(
@@ -338,7 +338,7 @@ describe("bundle installation", () => {
         expect.objectContaining({ path: expect.stringMatching(/workflows$/) }),
       ],
     });
-    expect(existsSync(path.join(target, ".agents", "skills", "kw-writer"))).toBe(false);
+    expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer"))).toBe(false);
   });
 });
 
@@ -401,7 +401,7 @@ function skillDoc(name: string): string {
   ].join("\n");
 }
 
-const NEW_SKILL = skillDoc("kw-writer");
+const NEW_SKILL = skillDoc("kw-weekly-report-writer");
 
 async function createTemporaryRoot(prefix: string): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), `workflow-${prefix}-`));
