@@ -617,14 +617,11 @@ board 不重复实现 engine 的读取与派生：
 
 | 能力 | 来源 |
 | --- | --- |
-| 磁盘布局 | `runsDir` / `runPaths` / `stepPaths` / `isRunId`（`engine/src/run/layout.ts`，经 `engine/src/index.ts`） |
+| 磁盘布局 | `runsDir` / `runPaths` / `isRunId`（`engine/src/run/layout.ts`，经 `engine/src/index.ts`） |
 | run 结构版本 | `RUN_SCHEMA_VERSION` |
 | 工作流清单 | `listWorkflows`（解析失败、id 与文件名不符的跳过） |
 | 单份工作流定义 | `inspectWorkflowText`（规则组合为空，只做结构解析）与 `formatDiagnostic` |
 | 派生规则 | `headStep` / `runStatus` / `latestStep` / `latestCompleted` / `visitCount` / `pendingQuestion` |
-
-head 尚未 completed 时，`run.json` 没有它的 `outputs`；节点面板的产物按 `stepPaths` 定位当前 step 输出目录、
-探测声明产物是否已落盘，不补写任何文件。
 
 board 只做形状投影，**不字段级校验 engine 写出的文件**。只挡四类情况：
 
@@ -716,8 +713,6 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
   节点颜色表示状态、角标表示执行次数，回边用虚线。
 - 节点面板：定义（名称、id、skill、next / 分支、max_visits）、产物（名称、类型、是否必需、
   实际路径或「未产出」）、执行历史（倒序，含问答、失败原因、分支、产物；作废 step 灰显）。
-  产物取最近一次 completed step 的记录；head 为 running / waiting / failed 时，按当前 step 输出目录
-  探测已落盘的声明产物，避免产物已写出但面板仍显示「未产出」。
 - 重跑按钮只在该节点有执行记录时可用；弹窗提示会作废该节点最近一次执行及之后所有步骤。
 
 节点状态：

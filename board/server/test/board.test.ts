@@ -376,33 +376,6 @@ describe("board runs api", () => {
     });
   });
 
-  it("head 未完成时按磁盘补齐当前产物，未落盘的声明产物仍为空", async () => {
-    const { root, post } = await createFixture();
-    await writeRun(root, "live", {
-      createdAt: "2026-12-02T09:00:00.000+08:00",
-      steps: [
-        { seq: 1, node: "build", status: "waiting", interactions: [{ question: "继续？" }] },
-      ],
-    });
-    const outputDir = path.join(
-      root,
-      ".workflow",
-      "runs",
-      "live",
-      "steps",
-      "001-build",
-      "output",
-    );
-    await mkdir(outputDir, { recursive: true });
-    await writeFile(path.join(outputDir, "report.md"), "已生成", "utf8");
-
-    const run = await data<RunDetail>(post("/api/run", { run_id: "live" }));
-    expect(run.nodes.build?.outputs).toEqual({
-      report: { path: path.join(outputDir, "report.md"), type: "file" },
-    });
-    expect(run.nodes.verify?.outputs).toEqual({});
-  });
-
   it("run 状态由 head 决定，未执行节点为 idle", async () => {
     const { root, post } = await createFixture();
     await writeRun(root, "done", {
