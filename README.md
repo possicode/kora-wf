@@ -22,13 +22,14 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 npm install --global @possicode/kora-wf
 cd /path/to/project
 kora-wf install      # 默认安装到当前项目的 .agents/skills/
+kora-wf lint <workflow.yaml>   # 只读校验工作流定义
 kora-wf board        # 启动面板 http://127.0.0.1:4173
 ```
 
 安装完成后，在面板「新建」中填写运行标题、选择工作流、填写参数并复制启动指令，粘贴到支持 `.agents/skills/`
 约定的 agent 会话即可开始。面板首页的「工作流」入口列出全部可用工作流，可查看流程图与各节点定义。
 
-`install` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
+`install`、`lint` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
 [cli/README.md](cli/README.md)。
 
 ## 仓库结构
@@ -43,7 +44,7 @@ engine/               @possicode/kora-wf-engine：工作流引擎（不发布）
     orchestration/    调度、输入解析、派发、命令
     cli/              命令注册、argv 解析、board 通知
 cli/                  @possicode/kora-wf：唯一发布物（npm 包）
-  src/                install / board 两个子命令
+  src/                install / lint / board 三个子命令
   scripts/            技能与前端资源的组装脚本
 board/                board 功能（整体不发布）
   contract/           协议内核：DTO、响应码、常量

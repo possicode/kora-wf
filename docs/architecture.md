@@ -56,8 +56,9 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
 
 cli/                       @possicode/kora-wf（唯一发布物）
   src/
-    cli.ts                 注册 install / board
-    commands/              install.ts、board.ts
+    cli.ts                 注册 install / lint / board
+    commands/              install.ts、lint.ts、board.ts
+    lint.ts                只读校验工作流定义
     installer.ts           随包合并、bundle 预检与安装
     bundle-source.ts       bundle 来源解析：目录、本地 zip、http(s) zip
     zip.ts                 基于 node:zlib 的 zip 解析与解压
@@ -120,16 +121,20 @@ engine    ←  cli（devDependency，打包时内联）
 
 ### 3.1 CLI
 
-发布物 `kora-wf` 只有两个命令：
+发布物 `kora-wf` 只有三个命令：
 
 ```bash
 kora-wf install [--from <bundle>] [--scope project|user] [--dry-run] [--json]
+kora-wf lint    <workflow.yaml> [--skills <dir>] [--target <dir>] [--json]
 kora-wf board
 ```
 
 - `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 bundle，
   替换其中的技能目录并安装 workflow。`--from` 来源可以是 bundle 目录、本地 `.zip` 或 http(s) zip 链接；
   zip 解压到临时目录并在安装结束后清理。
+- `lint`：只读校验工作流定义，不创建 run、不写文件。`--skills` 草稿技能目录同时检查存在性与文档契约；
+  `--target` 是技能安装根目录，只用于判断已安装技能是否存在，默认当前目录。规则组合为引擎的
+  `bundleChecks`，与安装时同一套。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
@@ -141,7 +146,6 @@ node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status compl
                                             [--branch <key>] [--question <text>] [--error <text>]
 node "<skill-dir>/scripts/run.mjs" answer   <run-id> --ticket <t> --text <answer>
 node "<skill-dir>/scripts/run.mjs" retry    <run-id> --node <node-id>
-node "<skill-dir>/scripts/run.mjs" lint     <workflow.yaml> [--skills <dir>]
 ```
 
 `run.mjs` 是 `engine/src/bin.ts` 的 esbuild 产物，位于
@@ -190,9 +194,7 @@ retry: <node-id>
   `"<用户原话>"` 占位符并保证引号转义。
 - 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
-- 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
-  `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
-  目录并执行只读命令，再把 JSON 结果交给节点。
+- `lint` 由节点技能自己执行 `kora-wf lint`，不向驱动技能提交内部请求，也不重新执行 `/kora-wf`。
 - 驱动技能只负责定位与调度，不承载节点技能编写规范：节点技能模板随 `kw-orchestrate-generate`
   技能分发，复制模板、命名与章节契约都由该节点自行执行。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
@@ -308,11 +310,11 @@ retry: <node-id>
 | --- | --- | --- | --- |
 | `start` | `orchestration/commands/start.ts` | `startChecks({ name, skillExists })`：图、引用、循环、技能存在、id 与文件名一致 | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
 | 读 run 快照（`continue` / `advance` / `answer` / `retry`） | `orchestration/run.ts` | `snapshotChecks`：无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
-| `lint` | `orchestration/commands/lint.ts` | `lintChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
+| `lint` | `cli/src/lint.ts` | `bundleChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
 | bundle 安装 | `cli/src/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
 | 仓库契约测试 | `engine/tests/skill-contract.test.ts` | `startChecks` + `skillNamePattern` + `skillDocs` | 测试专用，不属于运行时场景；内置工作流使用保留名称，因此不含 `reservedNames` |
 
-`start` 失败统一为 `workflow_invalid`。`lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
+`start` 失败统一为 `workflow_invalid`。CLI 的 `lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
 `inspectWorkflowText`、`formatDiagnostic`、诊断类型与外部场景 `bundleChecks`；单条规则、`runChecks`
 与其余场景都留在 engine 内部。
 
@@ -437,9 +439,9 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 | `run_succeeded` | run 成功结束 | `run_id`、`outputs` |
 | `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
 
-`lint` 是唯一不返回 `action` 的命令，输出
-`{ ok, workflow_id, problems }`，不创建 run、不写文件。`ok` 只表示没有 error；诊断中的 warning
-仍保留在 `problems` 供编排节点展示。
+CLI 的 `lint` 不走这套协议：不返回 `action`，输出
+`{ status, workflow, workflow_id, skills, target, problems }`，不创建 run、不写文件。`status` 只表示
+没有 error；诊断中的 warning 仍保留在 `problems` 供编排节点展示。
 
 `next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
 确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
@@ -498,7 +500,6 @@ interactions:
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
-| `lint` | 只读加载指定 YAML，按 `lintChecks` 校验：`start` 的运行规则加命名约定，`--skills` 草稿技能再检查文档契约；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
 
@@ -702,7 +703,7 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 
 1. board 固定监听 `127.0.0.1:4173`，端口被占用时启动失败。
 2. engine 的 CLI 层在写命令（`start` / `advance` / `answer` / `retry`）成功后调用
-   `notifyBoard(workspaceRoot, runId)`；`continue` 与 `lint` 不触发。
+   `notifyBoard(workspaceRoot, runId)`；`continue` 不触发。
 3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
 4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
    然后经 SSE 广播 `run-changed`。
@@ -836,9 +837,9 @@ node cli/dist/cli.js board                           # 当前目录启动 board
 
 | 范围 | 方式 |
 | --- | --- |
-| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、lint、技能契约） |
+| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、校验规则、技能契约） |
 | board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
-| cli | `pnpm --filter @possicode/kora-wf test`（vitest，随包安装、bundle 校验、预检与替换） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，lint、随包安装、bundle 校验、预检与替换） |
 | 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
 | 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
 

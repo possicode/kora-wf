@@ -177,7 +177,7 @@ describe("bundled workflows and node skills", () => {
       "utf8",
     );
     expect(validator).toContain("kora-wf lint");
-    expect(validator).toContain("不要再次执行 `/kora-wf`");
+    expect(validator).not.toContain("再次执行 `/kora-wf`");
     expect(validator).not.toContain("转交驱动技能执行");
     expect(validator).toContain("`--target`");
   });

@@ -17,8 +17,10 @@ import {
  * | ----------- | -------------- | ----------------------------------------------------------- |
  * | start       | startChecks    | orchestration/commands/start.ts                             |
  * | 读快照      | snapshotChecks | orchestration/run.ts（continue / advance / answer / retry） |
- * | lint        | lintChecks     | orchestration/commands/lint.ts                              |
+ * | lint        | bundleChecks   | cli/src/lint.ts                                             |
  * | bundle 安装 | bundleChecks   | cli/src/installer.ts                                        |
+ *
+ * lint 与 bundle 安装共用 `bundleChecks`（规则本体是 `lintChecks`），区别只在宿主能力的来源。
  *
  * | 规则                       | start | snapshot | lint | bundle |
  * | -------------------------- | ----- | -------- | ---- | ------ |
@@ -72,7 +74,7 @@ export interface LintCheckOptions {
 }
 
 /**
- * lint：start 的运行规则加命名约定与技能文档契约。
+ * lint 与 bundle 安装共用的规则：start 的运行规则加命名约定与技能文档契约，由 `bundleChecks` 复用。
  * 不检查 id 与文件名：草稿文件名不一定对应 id。
  */
 export function lintChecks({ skillExists, readSkill }: LintCheckOptions): WorkflowCheck[] {
