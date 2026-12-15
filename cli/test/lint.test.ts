@@ -5,7 +5,7 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerLintCommand } from "../src/commands/lint.ts";
-import { lintDefinition } from "../src/lint.ts";
+import { lintDefinition } from "../src/lint/definition.ts";
 
 const temporaryRoots: string[] = [];
 const originalCwd = process.cwd();

@@ -3,7 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   copyFile,
   cp,
-  lstat,
   mkdir,
   readFile,
   readdir,
@@ -12,16 +11,11 @@ import {
   unlink,
 } from "node:fs/promises";
 import path from "node:path";
-import {
-  type Diagnostic,
-  RESERVED_SKILL_NAMES,
-  SKILL_NAME,
-  bundleChecks,
-  formatDiagnostic,
-  inspectWorkflowText,
-} from "@possicode/kora-wf-engine";
+import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
-import { isPlainName } from "./skill-name.ts";
+import { bundleWorkflowError, readBundleSkills } from "../bundle/read.ts";
+import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
+import { isPlainName } from "../shared/skill-name.ts";
 
 export type AssetMode = "merge" | "replace-directory";
 
@@ -95,7 +89,7 @@ export async function installWorkflowAssets({
   const plannedDirectories = new Set<string>();
   const planning = { sourceRoot: source, targetRoot: target, result, plan, plannedDirectories };
 
-  const targetStats = await statOrUndefined(target);
+  const targetStats = await lstatOrUndefined(target);
   if (targetStats && !targetStats.isDirectory()) {
     result.conflicts.push({ path: target, reason: "安装目标已存在且不是目录" });
     return result;
@@ -106,7 +100,7 @@ export async function installWorkflowAssets({
     const destination = path.resolve(target, asset.destination);
     assertInside(target, destination);
 
-    const stats = await statOrUndefined(assetSource);
+    const stats = await lstatOrUndefined(assetSource);
     if (!stats) throw new Error(`安装源不存在：${assetSource}`);
 
     const mode = asset.mode ?? "merge";
@@ -150,16 +144,15 @@ export async function loadBundle(
 ): Promise<BundleLoadResult> {
   const root = path.resolve(bundleRoot);
   const target = path.resolve(targetRoot);
-  const rootStats = await statOrUndefined(root);
+  const rootStats = await lstatOrUndefined(root);
   if (!rootStats?.isDirectory()) throw new Error(`bundle 不存在：${root}`);
 
   const workflowPath = path.join(root, "workflow.yaml");
-  const workflowStats = await statOrUndefined(workflowPath);
+  const workflowStats = await lstatOrUndefined(workflowPath);
   if (!workflowStats?.isFile()) throw new Error(`workflow.yaml 缺失或不是文件：${workflowPath}`);
   const workflowText = await readFile(workflowPath, "utf8");
 
-  const skillDirectories = await readBundleSkillDirectories(root);
-  for (const skill of skillDirectories) assertSafeSkillName(skill);
+  const skillDirectories = await readBundleSkills(root);
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
@@ -239,7 +232,7 @@ async function planMergeFile(
   destinationPath: string,
 ): Promise<void> {
   if (!(await ensureDirectory(planning, path.dirname(destinationPath)))) return;
-  const destinationStats = await statOrUndefined(destinationPath);
+  const destinationStats = await lstatOrUndefined(destinationPath);
   if (destinationStats && !destinationStats.isFile()) {
     planning.result.conflicts.push({
       path: destinationPath,
@@ -260,7 +253,7 @@ async function planReplaceDirectory(
   destinationDirectory: string,
 ): Promise<void> {
   if (!(await ensureDirectory(planning, path.dirname(destinationDirectory)))) return;
-  const destinationStats = await statOrUndefined(destinationDirectory);
+  const destinationStats = await lstatOrUndefined(destinationDirectory);
   if (destinationStats && !destinationStats.isDirectory()) {
     planning.result.conflicts.push({
       path: destinationDirectory,
@@ -309,7 +302,7 @@ async function collectReplacementFiles(
       );
     } else if (entry.isFile()) {
       const existingFile = replacedRootExists
-        ? await statOrUndefined(destinationPath)
+        ? await lstatOrUndefined(destinationPath)
         : undefined;
       const relative = relativePath(planning.targetRoot, destinationPath);
       if (existingFile?.isFile()) planning.result.updatedFiles.push(relative);
@@ -331,7 +324,7 @@ async function ensureDirectory(
   const chain: string[] = [];
   let current = destinationDirectory;
   while (current !== planning.targetRoot) {
-    const stats = await statOrUndefined(current);
+    const stats = await lstatOrUndefined(current);
     if (stats) {
       if (!stats.isDirectory()) {
         planning.result.conflicts.push({
@@ -383,14 +376,14 @@ async function replaceDirectory(source: string, destination: string): Promise<vo
   let backedUp = false;
   try {
     await cp(source, temporary, { recursive: true, errorOnExist: true, force: false });
-    if (await statOrUndefined(destination)) {
+    if (await lstatOrUndefined(destination)) {
       await rename(destination, backup);
       backedUp = true;
     }
     await rename(temporary, destination);
     if (backedUp) await rm(backup, { recursive: true, force: true });
   } catch (error) {
-    if (backedUp && !(await statOrUndefined(destination)) && (await statOrUndefined(backup))) {
+    if (backedUp && !(await lstatOrUndefined(destination)) && (await lstatOrUndefined(backup))) {
       await rename(backup, destination);
     }
     throw error;
@@ -417,67 +410,6 @@ async function replaceFileAtomically(
   }
 }
 
-async function readBundleSkillDirectories(bundleRoot: string): Promise<string[]> {
-  const skillsRoot = path.join(bundleRoot, "skills");
-  const stats = await statOrUndefined(skillsRoot);
-  if (!stats) return [];
-  if (!stats.isDirectory()) throw new Error(`skills 不是目录：${skillsRoot}`);
-
-  const entries = await readdir(skillsRoot, { withFileTypes: true });
-  if (entries.length === 0) throw new Error(`skills 目录为空：${skillsRoot}`);
-  const skills: string[] = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!entry.isDirectory()) {
-      throw new Error(`skills 中只能包含技能目录：${entry.name}`);
-    }
-    const skillRoot = path.join(skillsRoot, entry.name);
-    await validateSkillTree(skillRoot, entry.name);
-    skills.push(entry.name);
-  }
-  return skills;
-}
-
-async function validateSkillTree(skillRoot: string, skill: string): Promise<void> {
-  const hasSkillFile = new Set<string>();
-  await walkSkillTree(skillRoot, skillRoot, hasSkillFile);
-  if (!hasSkillFile.has("SKILL.md")) {
-    throw new Error(`技能目录不完整：${skill} 缺少 SKILL.md`);
-  }
-}
-
-async function walkSkillTree(
-  root: string,
-  current: string,
-  files: Set<string>,
-): Promise<void> {
-  for (const entry of await readdir(current, { withFileTypes: true })) {
-    const entryPath = path.join(current, entry.name);
-    if (entry.isDirectory()) {
-      await walkSkillTree(root, entryPath, files);
-    } else if (entry.isFile()) {
-      files.add(relativePath(root, entryPath));
-    } else {
-      throw new Error(`技能目录包含不支持的链接或特殊文件：${entryPath}`);
-    }
-  }
-}
-
-/** bundle 的 skills/ 目录名会成为安装目录名，沿用 engine 的命名约定。 */
-function assertSafeSkillName(skill: string): void {
-  if (RESERVED_SKILL_NAMES.has(skill)) {
-    throw new Error(`bundle 中技能名为保留名称，不能覆盖：${skill}`);
-  }
-  if (!SKILL_NAME.test(skill)) {
-    throw new Error(`bundle 中技能名必须匹配 ${SKILL_NAME.source}：${skill}`);
-  }
-}
-
-function bundleWorkflowError(origin: string, diagnostics: readonly Diagnostic[]): Error {
-  const errors = diagnostics.filter((diagnostic) => diagnostic.severity === "error");
-  const messages = errors.map((diagnostic) => formatDiagnostic(diagnostic));
-  return new Error(`workflow.yaml 无效：${origin}\n${messages.map((line) => `- ${line}`).join("\n")}`);
-}
-
 function assertInside(root: string, candidate: string): void {
   const relative = path.relative(root, candidate);
   if (relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== "..")) return;
@@ -486,21 +418,4 @@ function assertInside(root: string, candidate: string): void {
 
 function relativePath(root: string, file: string): string {
   return path.relative(root, file);
-}
-
-async function statOrUndefined(filePath: string) {
-  try {
-    return await lstat(filePath);
-  } catch (error) {
-    if (isNotFound(error)) return undefined;
-    throw error;
-  }
-}
-
-function isNotFound(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as NodeJS.ErrnoException).code === "ENOENT"
-  );
 }

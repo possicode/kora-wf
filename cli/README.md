@@ -2,10 +2,11 @@
 
 开源项目，源码见 [github.com/possicode/kora-wf](https://github.com/possicode/kora-wf)。
 
-kora-wf 命令行工具，提供三个子命令：
+kora-wf 命令行工具，提供四个子命令：
 
 - `install`：安装随包技能，并把经过校验的 bundle 安装到项目或用户根目录。
 - `lint`：只读校验一个工作流定义，不创建 run、不写入文件。
+- `pack`：把 bundle 目录打包成 zip，便于分享或离线分发。
 - `board`：在某个工作目录启动工作流面板，查看该目录下的工作流运行情况。
 
 要求 Node.js >= 22。
@@ -51,10 +52,12 @@ kora-wf skill 的同级目录。
 
 ## 从 bundle 安装
 
-`orchestrate` 或手工创建的 bundle 可以直接安装；来源可以是目录、本地 `.zip` 文件或 http(s) 链接的 zip：
+`orchestrate` 或手工创建的 bundle 先打包成 zip，再安装；来源只接受本地 `.zip` 文件或 http(s) 链接的 zip，
+目录一律拒绝：
 
 ```bash
-kora-wf install --from ./bundle --scope project --dry-run --json
+kora-wf pack ./bundle --output ./bundle.zip
+kora-wf install --from ./bundle.zip --scope project --dry-run --json
 kora-wf install --from ./bundle.zip --scope project
 kora-wf install --from https://example.com/bundle.zip --scope project
 ```
@@ -68,7 +71,8 @@ bundle/
     <skill-name>/SKILL.md
 ```
 
-zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。
+zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。直接把目录传给
+`--from` 会报错，并提示先用 `kora-wf pack` 打包。
 
 行为：
 
@@ -105,6 +109,24 @@ kora-wf lint ./workflow.yaml --target /path/to/project --json
 
 `problems` 的每项含 `code`、`severity`、`message`，可以带 `node_id` 或 `path`。按 `code` 判断问题类型，
 不要依赖 `message` 文本。存在 error 时退出码为 1。
+
+## `kora-wf pack`
+
+把 bundle 目录打包成 zip，便于分享或离线分发；不读取也不写入安装目录：
+
+```bash
+kora-wf pack ./my-workflow
+kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
+```
+
+- `<bundle>`：bundle 目录，包含 `workflow.yaml` 与可选的 `skills/`。
+- `--output <zip>`：输出路径，必须以 `.zip` 结尾；省略时写当前目录的 `<workflow id>.zip`。
+- `--force`：覆盖已存在的输出文件；不加时报错并以退出码 1 结束。
+- `--json` 输出 `status`、`bundle`、`output`、`workflow_id`、`skills`、`files`、`bytes`。
+
+打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、技能存在性与技能文档契约，
+技能只认 bundle 内的，不回退到已安装技能。zip 只包含 `workflow.yaml` 与 `skills/**`，同样的 bundle
+产出同样的字节。
 
 ## `kora-wf board`
 

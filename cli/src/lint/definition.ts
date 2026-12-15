@@ -7,7 +7,7 @@ import {
   bundleChecks,
   inspectWorkflowText,
 } from "@possicode/kora-wf-engine";
-import { isPlainName } from "./skill-name.ts";
+import { isPlainName } from "../shared/skill-name.ts";
 
 /**
  * 只读校验工作流定义：不创建 run，不写任何文件。

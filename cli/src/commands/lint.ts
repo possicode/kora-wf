@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { formatDiagnostic } from "@possicode/kora-wf-engine";
-import { type LintResult, lintDefinition } from "../lint.ts";
+import { type LintResult, lintDefinition } from "../lint/definition.ts";
 
 interface LintCommandOptions {
   skills?: string;

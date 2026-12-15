@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { extractZip } from "./zip.ts";
+import { extractZip } from "../shared/zip.ts";
 
 const REMOTE_SOURCE_PATTERN = /^https?:\/\//i;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
@@ -14,7 +14,7 @@ export interface BundleSource {
   cleanup(): Promise<void>;
 }
 
-/** 解析 `install --from` 的来源：bundle 目录、本地 .zip 或 http(s) zip 链接。 */
+/** 解析 `install --from` 的来源：本地 .zip 或 http(s) zip 链接。 */
 export async function prepareBundleSource(from: string): Promise<BundleSource> {
   if (REMOTE_SOURCE_PATTERN.test(from)) {
     const archive = await downloadZip(from);
@@ -28,13 +28,13 @@ export async function prepareBundleSource(from: string): Promise<BundleSource> {
     return { root: resolved, label: resolved, cleanup: noop };
   }
   if (stats.isDirectory()) {
-    return { root: resolved, label: resolved, cleanup: noop };
+    throw new Error(`不支持的 bundle 来源：${resolved}；先执行 kora-wf pack 打包成 zip`);
   }
   if (!stats.isFile()) {
-    throw new Error(`bundle 来源不是目录或文件：${resolved}`);
+    throw new Error(`bundle 来源不是普通文件：${resolved}`);
   }
   if (path.extname(resolved).toLowerCase() !== ".zip") {
-    throw new Error(`bundle 来源必须是目录、.zip 文件或 http(s) 链接：${resolved}`);
+    throw new Error(`bundle 来源必须是 .zip 文件或 http(s) zip 链接：${resolved}`);
   }
   return prepareArchive(await readFile(resolved), resolved);
 }
@@ -134,6 +134,7 @@ async function isFile(filePath: string): Promise<boolean> {
   return stats?.isFile() === true;
 }
 
+/** 用户给出的路径跟随符号链接，与校验 bundle 内部时的 `lstat` 不同。 */
 async function statOrUndefined(filePath: string): Promise<
   Awaited<ReturnType<typeof stat>> | undefined
 > {

@@ -17,8 +17,8 @@ import {
  * | ----------- | -------------- | ----------------------------------------------------------- |
  * | start       | startChecks    | orchestration/commands/start.ts                             |
  * | 读快照      | snapshotChecks | orchestration/run.ts（continue / advance / answer / retry） |
- * | lint        | bundleChecks   | cli/src/lint.ts                                             |
- * | bundle 安装 | bundleChecks   | cli/src/installer.ts                                        |
+ * | lint        | bundleChecks   | cli/src/lint/definition.ts                                  |
+ * | bundle 安装 | bundleChecks   | cli/src/install/installer.ts                                |
  *
  * lint 与 bundle 安装共用 `bundleChecks`（规则本体是 `lintChecks`），区别只在宿主能力的来源。
  *

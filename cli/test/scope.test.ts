@@ -1,6 +1,6 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseInstallScope, resolveTargetRoot } from "../src/scope.ts";
+import { parseInstallScope, resolveTargetRoot } from "../src/install/scope.ts";
 
 describe("install scope", () => {
   it("接受 project 和 user 安装级别", () => {

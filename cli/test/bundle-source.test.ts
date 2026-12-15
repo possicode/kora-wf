@@ -7,9 +7,9 @@ import path from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prepareBundleSource } from "../src/bundle-source.ts";
+import { prepareBundleSource } from "../src/install/bundle-source.ts";
 import { registerInstallCommand } from "../src/commands/install.ts";
-import { loadBundle } from "../src/installer.ts";
+import { loadBundle } from "../src/install/installer.ts";
 
 const temporaryRoots: string[] = [];
 const originalCwd = process.cwd();
@@ -105,7 +105,10 @@ describe("prepareBundleSource", () => {
 
     await expect(prepareBundleSource(garbageZip)).rejects.toThrow(/不是有效的 zip 文件/);
     await expect(prepareBundleSource(textFile)).rejects.toThrow(
-      /必须是目录、\.zip 文件或 http\(s\) 链接/,
+      /必须是 \.zip 文件或 http\(s\) zip 链接/,
+    );
+    await expect(prepareBundleSource(root)).rejects.toThrow(
+      /不支持的 bundle 来源：.*先执行 kora-wf pack/,
     );
     await expect(prepareBundleSource(noWorkflowZip)).rejects.toThrow(
       /zip 中未找到 workflow\.yaml/,

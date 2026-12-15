@@ -5,13 +5,13 @@ import {
   type InstallResult,
   installWorkflowAssets,
   loadBundle,
-} from "../installer.ts";
-import { type BundleSource, prepareBundleSource } from "../bundle-source.ts";
+} from "../install/installer.ts";
+import { type BundleSource, prepareBundleSource } from "../install/bundle-source.ts";
 import {
   type InstallScope,
   parseInstallScope,
   resolveTargetRoot,
-} from "../scope.ts";
+} from "../install/scope.ts";
 
 interface InstallCommandOptions {
   scope?: string;
@@ -32,7 +32,7 @@ export function registerInstallCommand(
     .command("install")
     .description("安装或更新 workflow skills")
     .option("--scope <scope>", "安装级别：project 或 user")
-    .option("--from <bundle>", "从 bundle 目录、本地 zip 或 http(s) zip 链接安装工作流")
+    .option("--from <zip>", "从本地 zip 或 http(s) zip 链接安装工作流；目录请先用 kora-wf pack 打包")
     .option("--dry-run", "只输出计划，不写入文件")
     .option("--json", "输出 JSON")
     .action(async (options: InstallCommandOptions) => {

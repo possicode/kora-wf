@@ -88,7 +88,6 @@ nodes:
       validation: ${nodes.validate.outputs.validation}
     outputs:
       bundle:
-        path: bundle
-        type: directory
+        path: bundle.zip
       install_report:
         path: install-report.md

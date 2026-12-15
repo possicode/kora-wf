@@ -56,13 +56,17 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
 
 cli/                       @possicode/kora-wf（唯一发布物）
   src/
-    cli.ts                 注册 install / lint / board
-    commands/              install.ts、lint.ts、board.ts
-    lint.ts                只读校验工作流定义
-    installer.ts           随包合并、bundle 预检与安装
-    bundle-source.ts       bundle 来源解析：目录、本地 zip、http(s) zip
-    zip.ts                 基于 node:zlib 的 zip 解析与解压
-    scope.ts               project / user 安装级别
+    cli.ts                 入口：注册 install / lint / pack / board
+    commands/              各子命令的参数解析与输出：install.ts、lint.ts、pack.ts、board.ts
+    bundle/                bundle 目录的读取与打包
+      read.ts              读取 skills/，校验目录结构与技能名
+      pack.ts              把 bundle 打成 zip
+    install/               安装与 bundle 来源
+      installer.ts         随包合并、bundle 预检与安装
+      bundle-source.ts     bundle 来源解析：本地 zip、http(s) zip
+      scope.ts             project / user 安装级别
+    lint/                  definition.ts：只读校验工作流定义
+    shared/                fs.ts（路径探测）、zip.ts（zip 读写）、skill-name.ts（技能名安全校验）
   scripts/
     prepare-skills.mjs     .agents/skills + template → cli/skills
     assemble-web.mjs       board/web/dist → cli/web
@@ -121,20 +125,23 @@ engine    ←  cli（devDependency，打包时内联）
 
 ### 3.1 CLI
 
-发布物 `kora-wf` 只有三个命令：
+发布物 `kora-wf` 只有四个命令：
 
 ```bash
-kora-wf install [--from <bundle>] [--scope project|user] [--dry-run] [--json]
+kora-wf install [--from <zip>] [--scope project|user] [--dry-run] [--json]
 kora-wf lint    <workflow.yaml> [--skills <dir>] [--target <dir>] [--json]
+kora-wf pack    <bundle> [--output <zip>] [--force] [--json]
 kora-wf board
 ```
 
-- `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 bundle，
-  替换其中的技能目录并安装 workflow。`--from` 来源可以是 bundle 目录、本地 `.zip` 或 http(s) zip 链接；
-  zip 解压到临时目录并在安装结束后清理。
+- `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 zip 形式的 bundle，
+  替换其中的技能目录并安装 workflow。`--from` 只接受本地 `.zip` 或 http(s) zip 链接，目录需先用
+  `kora-wf pack` 打包；zip 解压到临时目录并在安装结束后清理。
 - `lint`：只读校验工作流定义，不创建 run、不写文件。`--skills` 草稿技能目录同时检查存在性与文档契约；
   `--target` 是技能安装根目录，只用于判断已安装技能是否存在，默认当前目录。规则组合为引擎的
   `bundleChecks`，与安装时同一套。
+- `pack`：把 bundle 目录打包成 zip，先按同一套 `bundleChecks` 校验 bundle 自洽；输出必须以 `.zip`
+  结尾，省略 `--output` 时写当前目录的 `<workflow id>.zip`，已存在时要求 `--force`。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
@@ -310,8 +317,8 @@ retry: <node-id>
 | --- | --- | --- | --- |
 | `start` | `orchestration/commands/start.ts` | `startChecks({ name, skillExists })`：图、引用、循环、技能存在、id 与文件名一致 | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
 | 读 run 快照（`continue` / `advance` / `answer` / `retry`） | `orchestration/run.ts` | `snapshotChecks`：无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
-| `lint` | `cli/src/lint.ts` | `bundleChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
-| bundle 安装 | `cli/src/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
+| `lint` | `cli/src/lint/definition.ts` | `bundleChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
+| bundle 安装 | `cli/src/install/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
 | 仓库契约测试 | `engine/tests/skill-contract.test.ts` | `startChecks` + `skillNamePattern` + `skillDocs` | 测试专用，不属于运行时场景；内置工作流使用保留名称，因此不含 `reservedNames` |
 
 `start` 失败统一为 `workflow_invalid`。CLI 的 `lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
@@ -348,8 +355,8 @@ orchestrate 的关键约束：
   `previous_workflow` / `previous_skills`；首轮为 `null`。
 - intake 的可选 `goal_review` 与 generate 的可选 `validation` 首轮为 `null`，自动返工时读取上一轮
   报告。design 读取必需的 `goal_review`，处理其中的建议级问题。
-- publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
-  是否需要新开会话。
+- publish 只使用 design 记录的当前驱动范围：先组装 bundle 目录并 `kora-wf pack` 成 zip，再 dry-run。
+  冲突时等待用户处理；成功后提示宿主是否需要新开会话。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
 - `orchestrate` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
   `mode` 参数。
@@ -773,8 +780,8 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 - 安装器先预检；任一目标路径类型冲突时零写入，返回 conflict 与退出码 2。
 - `--dry-run` 只输出计划；`--json` 输出机器可读结果。
 
-`kora-wf install --from <bundle>` 只安装 bundle，不同时装随包技能。来源支持 bundle 目录、本地 `.zip`
-文件或 http(s) 链接的 zip；zip 解压到系统临时目录，安装结束后清理。格式：
+`kora-wf install --from <zip>` 只安装 bundle，不同时装随包技能。来源只接受本地 `.zip` 文件或
+http(s) 链接的 zip，目录需先 `kora-wf pack`；zip 解压到系统临时目录，安装结束后清理。格式：
 
 ```text
 bundle/
@@ -789,7 +796,8 @@ zip 内 `workflow.yaml` 位于根目录，或位于唯一的顶层目录内；�
 
 bundle 安装规则：
 
-- zip 来源与目录来源走同一套校验与安装流程，不引入第三方解压依赖（只用 `node:zlib`）。
+- bundle 只能以 zip 形式安装：`prepareBundleSource` 拒绝目录并提示先 `kora-wf pack`；解压只用
+  `node:zlib`，不引入第三方解压依赖。
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `orchestrate` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
@@ -798,6 +806,12 @@ bundle 安装规则：
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`replacedSkills`。
+
+`kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
+打包前按同一套 `bundleChecks` 校验 bundle 自洽，技能只认 bundle 内的，不回退到已安装技能；
+归档只写 `workflow.yaml` 与 `skills/**`，bundle 根目录的其他文件不进入 zip。输出路径必须以 `.zip`
+结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib` 的 deflate，条目名 UTF-8、
+时间戳固定，同样的 bundle 得到同样的字节。
 
 工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
 run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
@@ -839,7 +853,7 @@ node cli/dist/cli.js board                           # 当前目录启动 board
 | --- | --- |
 | engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、校验规则、技能契约） |
 | board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
-| cli | `pnpm --filter @possicode/kora-wf test`（vitest，lint、随包安装、bundle 校验、预检与替换） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，lint、打包、随包安装、bundle 校验、预检与替换） |
 | 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
 | 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
 

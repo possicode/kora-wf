@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { crc32, inflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
@@ -10,6 +10,13 @@ const ZIP64_MARKER_32 = 0xffffffff;
 const MAX_ENTRY_COUNT = 10_000;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
 const SYMLINK_MODE = 0o120000;
+const DEFLATE_METHOD = 8;
+const ZIP_VERSION = 20;
+/** 名称按 UTF-8 编码，与解压侧的 `utf8` 解码对应。 */
+const UTF8_FLAG = 0x0800;
+/** 固定为 1980-01-01：同样的输入产出同样的字节，便于比对。 */
+const DOS_DATE = 0x0021;
+const DOS_TIME = 0;
 
 interface ZipEntry {
   rawName: string;
@@ -55,6 +62,91 @@ export async function extractZip(archive: Buffer, destination: string): Promise<
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, readEntryData(archive, entry));
   }
+}
+
+export interface ZipFile {
+  /** 归档内路径，用 `/` 分隔，不能以 `/` 开头。 */
+  name: string;
+  data: Buffer;
+}
+
+/**
+ * 把文件列表打成 zip。只写所给的文件，不写目录条目（解压侧按需建目录）；
+ * 统一 deflate、UTF-8 名称与固定时间戳，相同输入得到相同字节。
+ */
+export function createZip(files: readonly ZipFile[]): Buffer {
+  if (files.length > MAX_ENTRY_COUNT) {
+    throw new Error(`zip 条目过多（上限 ${MAX_ENTRY_COUNT}）`);
+  }
+
+  const chunks: Buffer[] = [];
+  const centralRecords: Buffer[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const name = Buffer.from(archivePath(file.name), "utf8");
+    if (name.length > 0xffff) throw new Error(`zip 条目名称过长：${file.name}`);
+    assertFits32(file.data.length, "zip 条目大小");
+
+    const compressed = deflateRawSync(file.data);
+    const checksum = crc32(file.data) >>> 0;
+
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(LOCAL_FILE_HEADER_SIGNATURE, 0);
+    local.writeUInt16LE(ZIP_VERSION, 4);
+    local.writeUInt16LE(UTF8_FLAG, 6);
+    local.writeUInt16LE(DEFLATE_METHOD, 8);
+    local.writeUInt16LE(DOS_TIME, 10);
+    local.writeUInt16LE(DOS_DATE, 12);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(file.data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+
+    const record = Buffer.alloc(46);
+    record.writeUInt32LE(CENTRAL_DIRECTORY_SIGNATURE, 0);
+    record.writeUInt16LE(ZIP_VERSION, 4);
+    record.writeUInt16LE(ZIP_VERSION, 6);
+    record.writeUInt16LE(UTF8_FLAG, 8);
+    record.writeUInt16LE(DEFLATE_METHOD, 10);
+    record.writeUInt16LE(DOS_TIME, 12);
+    record.writeUInt16LE(DOS_DATE, 14);
+    record.writeUInt32LE(checksum, 16);
+    record.writeUInt32LE(compressed.length, 20);
+    record.writeUInt32LE(file.data.length, 24);
+    record.writeUInt16LE(name.length, 28);
+    record.writeUInt32LE(offset, 42);
+
+    chunks.push(local, name, compressed);
+    centralRecords.push(record, name);
+    offset += local.length + name.length + compressed.length;
+    assertFits32(offset, "zip 体积");
+  }
+
+  const centralDirectory = Buffer.concat(centralRecords);
+  assertFits32(centralDirectory.length, "zip 中央目录大小");
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(EOCD_SIGNATURE, 0);
+  end.writeUInt16LE(files.length, 8);
+  end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralDirectory.length, 12);
+  end.writeUInt32LE(offset, 16);
+
+  return Buffer.concat([...chunks, centralDirectory, end]);
+}
+
+function archivePath(name: string): string {
+  const invalid =
+    name === "" ||
+    name.startsWith("/") ||
+    name.includes("\\") ||
+    name.split("/").some((segment) => segment === "" || segment === "." || segment === "..");
+  if (invalid) throw new Error(`zip 条目名称非法：${name}`);
+  return name;
+}
+
+function assertFits32(value: number, label: string): void {
+  if (value > ZIP64_MARKER_32) throw new Error(`${label}超过 zip 上限（4 GB）`);
 }
 
 function readCentralDirectory(archive: Buffer): ZipEntry[] {

@@ -232,8 +232,7 @@ describe("bundled workflows and node skills", () => {
       "publish",
     );
     const completed = await act(root, result, {
-      "bundle/workflow.yaml": "id: weekly-report\n",
-      "bundle/skills/kw-weekly-writer/SKILL.md": "skill",
+      "bundle.zip": "bundle",
       "install-report.md": "installed",
     });
 
@@ -265,7 +264,7 @@ describe("bundled workflows and node skills", () => {
       "publish",
     );
     const noSkillChange = await act(root, kept, {
-      "bundle/workflow.yaml": "id: weekly-report\n",
+      "bundle.zip": "bundle",
       "install-report.md": "installed",
     });
     expect(noSkillChange).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
