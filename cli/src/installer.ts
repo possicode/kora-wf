@@ -21,6 +21,8 @@ import {
   inspectWorkflowText,
 } from "@possicode/kora-wf-engine";
 
+import { isPlainName } from "./skill-name.ts";
+
 export type AssetMode = "merge" | "replace-directory";
 
 export interface Asset {
@@ -468,11 +470,6 @@ function assertSafeSkillName(skill: string): void {
   if (!SKILL_NAME.test(skill)) {
     throw new Error(`bundle 中技能名必须匹配 ${SKILL_NAME.source}：${skill}`);
   }
-}
-
-/** skill 来自待安装的 YAML，不可信：只接受单段目录名，避免探测安装目录之外的路径。 */
-function isPlainName(skill: string): boolean {
-  return skill === path.basename(skill) && skill !== "." && skill !== "..";
 }
 
 function bundleWorkflowError(origin: string, diagnostics: readonly Diagnostic[]): Error {

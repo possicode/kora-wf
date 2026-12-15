@@ -2,9 +2,10 @@
 
 开源项目，源码见 [github.com/possicode/kora-wf](https://github.com/possicode/kora-wf)。
 
-kora-wf 命令行工具，提供两个子命令：
+kora-wf 命令行工具，提供三个子命令：
 
 - `install`：安装随包技能，并把经过校验的 bundle 安装到项目或用户根目录。
+- `lint`：只读校验一个工作流定义，不创建 run、不写入文件。
 - `board`：在某个工作目录启动工作流面板，查看该目录下的工作流运行情况。
 
 要求 Node.js >= 22。
@@ -85,6 +86,25 @@ zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位
 - `--json` 额外返回 `source`、`workflow_id`、`skills`、`replacedSkills`。
 
 `kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
+
+## `kora-wf lint`
+
+只读校验一个工作流定义，不创建 run、不写入任何文件：
+
+```bash
+kora-wf lint ./workflow.yaml
+kora-wf lint ./workflow.yaml --skills ./draft-skills --target /path/to/project
+kora-wf lint ./workflow.yaml --target /path/to/project --json
+```
+
+- `<workflow>`：工作流 YAML 路径。
+- `--skills <dir>`：草稿技能目录。技能是否存在、技能文档是否符合节点技能契约，都查这个目录。
+- `--target <dir>`：技能安装根目录，技能按 `<dir>/.agents/skills/<skill>/SKILL.md` 判断；默认当前目录。
+  这里只判断存在性，不检查文档契约。
+- `--json` 输出 `status`、`workflow`、`workflow_id`、`skills`、`target`、`problems`。
+
+`problems` 的每项含 `code`、`severity`、`message`，可以带 `node_id` 或 `path`。按 `code` 判断问题类型，
+不要依赖 `message` 文本。存在 error 时退出码为 1。
 
 ## `kora-wf board`
 

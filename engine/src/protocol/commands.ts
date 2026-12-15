@@ -1,5 +1,4 @@
 import type { ArtifactRecord } from "./context.ts";
-import type { Diagnostic } from "./diagnostics.ts";
 import type { JsonObject, JsonValue } from "./json.ts";
 
 /**
@@ -12,7 +11,6 @@ import type { JsonObject, JsonValue } from "./json.ts";
  * | advance  | AdvanceInput  | RunProgress    |
  * | answer   | AnswerInput   | RunProgress    |
  * | retry    | RetryInput    | RunProgress    |
- * | lint     | LintInput     | WorkflowLintResult |
  *
  * 命令错误的输出见 errors.ts。
  */
@@ -27,7 +25,7 @@ export interface EngineEnv {
   dataDir: string;
   /** 工作流目录，存放 <id>.yaml。 */
   workflowDir: string;
-  /** 可选：检查节点执行者是否存在，供 start 与 lint 共用。 */
+  /** 可选：检查节点执行者是否存在，供 start 使用。 */
   skillExists?: (skill: string) => boolean;
 }
 
@@ -63,10 +61,6 @@ export interface RetryInput {
   node: string;
 }
 
-export interface LintInput {
-  workflowPath: string;
-  skillsDir?: string;
-}
 
 // ─── 节点上报 ────────────────────────────────────────────────────────────────
 
@@ -169,12 +163,3 @@ export interface RunFailed {
 }
 
 export type RunProgress = ExecuteNode | RequestInput | RunSucceeded | RunFailed;
-
-export interface WorkflowLintResult {
-  ok: boolean;
-  workflow_id: string | null;
-  /** 与校验规则的产出同一形状，见 diagnostics.ts。 */
-  problems: Diagnostic[];
-}
-
-export type EngineResult = RunProgress | WorkflowLintResult;

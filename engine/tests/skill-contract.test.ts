@@ -163,32 +163,23 @@ describe("bundled workflows and node skills", () => {
     expect(driver).not.toContain("templates/SKILL.md");
   });
 
-  it("separates user directives from kw-node-skill internal commands", async () => {
+  it("keeps lint out of the driver skill and assigns it to node skills", async () => {
     const driver = await readFile(path.join(skillsRoot, "kora-wf", "SKILL.md"), "utf8");
-    const nodeHeading = "### 节点技能内部命令";
-    const nodeStart = driver.indexOf(nodeHeading);
-    expect(nodeStart).toBeGreaterThanOrEqual(0);
-
-    const userSection = driver.slice(0, nodeStart);
-    expect(userSection).toContain("### 用户指令");
-    expect(userSection.match(/^\| `\/kora-wf`/gm)).toHaveLength(3);
-    expect(userSection).not.toContain("run.mjs\" lint");
-
-    const nodeSection = driver.slice(nodeStart);
-    expect(nodeSection).toContain("| 节点技能请求 | 驱动技能执行 |");
-    expect(nodeSection).toContain("`kora-wf`\n驱动技能");
-    expect(nodeSection).toContain("不重新执行 `/kora-wf`");
-    expect(nodeSection).toContain("`lint <workflow 路径> [--skills <技能目录>]`");
-    expect(nodeSection).not.toContain("| 校验待安装或待发布的工作流 |");
-    expect(nodeSection).toContain("run.mjs\" lint");
-    expect(nodeSection).toContain("`lint` 只读，不创建 run");
+    expect(driver).toContain("### 用户指令");
+    expect(driver.match(/^\| `\/kora-wf`/gm)).toHaveLength(3);
+    expect(driver).not.toContain("### 节点技能内部命令");
+    expect(driver).not.toContain("| 节点技能请求 | 驱动技能执行 |");
+    expect(driver).not.toContain("run.mjs\" lint");
+    expect(driver).not.toContain("kora-wf lint");
 
     const validator = await readFile(
       path.join(skillsRoot, "kw-orchestrate-validate", "SKILL.md"),
       "utf8",
     );
-    expect(validator).toContain("当前已加载的 `kora-wf` 驱动技能");
+    expect(validator).toContain("kora-wf lint");
     expect(validator).toContain("不要再次执行 `/kora-wf`");
+    expect(validator).not.toContain("转交驱动技能执行");
+    expect(validator).toContain("`--target`");
   });
 
   it("runs orchestrate through all six nodes, including a goal review loop", async () => {
