@@ -63,6 +63,7 @@ describe("bundled workflows and node skills", () => {
       expect.arrayContaining([
         "kora-wf",
         "kw-orchestrate-intake",
+        "kw-orchestrate-review",
         "kw-orchestrate-design",
         "kw-orchestrate-generate",
         "kw-orchestrate-validate",
@@ -75,23 +76,42 @@ describe("bundled workflows and node skills", () => {
     }
   });
 
-  it("routes orchestrate through design, generation and validation", async () => {
+  it("routes orchestrate through goal review, design, generation and validation", async () => {
     const create = (await bundledWorkflows()).find(
       (workflow) => workflow.id === "orchestrate",
     );
     const nodes = new Map(create?.nodes.map((node) => [node.id, node]));
-    expect([...nodes.keys()]).toEqual(["intake", "design", "generate", "validate", "publish"]);
+    expect([...nodes.keys()]).toEqual([
+      "intake",
+      "review",
+      "design",
+      "generate",
+      "validate",
+      "publish",
+    ]);
     expect(Object.keys(create?.params ?? {})).toEqual(["workflow_id"]);
-    expect(Object.keys(nodes.get("intake")?.inputs ?? {})).toEqual(["workflow_id"]);
+    expect(Object.keys(nodes.get("intake")?.inputs ?? {})).toEqual([
+      "workflow_id",
+      "previous_goal",
+      "goal_review",
+    ]);
+    expect(nodes.get("intake")?.next).toBe("review");
+    expect(nodes.get("intake")?.max_visits).toBe(3);
+    expect(nodes.get("review")?.branch).toEqual({
+      passed: "design",
+      gaps: "intake",
+    });
     expect(Object.keys(nodes.get("design")?.inputs ?? {})).toEqual([
       "goal",
+      "goal_review",
       "workflow_id",
     ]);
-    expect(nodes.get("intake")?.next).toBe("design");
     expect(nodes.get("design")?.next).toBe("generate");
     expect(nodes.get("generate")?.next).toBe("validate");
     expect(nodes.get("generate")?.max_visits).toBe(3);
     expect(nodes.get("generate")?.inputs).toHaveProperty("validation");
+    expect(nodes.get("generate")?.inputs).toHaveProperty("previous_workflow");
+    expect(nodes.get("generate")?.inputs).toHaveProperty("previous_skills");
     expect(nodes.get("generate")?.outputs.skills).toMatchObject({
       type: "directory",
       required: false,
@@ -171,14 +191,38 @@ describe("bundled workflows and node skills", () => {
     expect(validator).toContain("不要再次执行 `/kora-wf`");
   });
 
-  it("runs orchestrate through all five nodes", async () => {
+  it("runs orchestrate through all six nodes, including a goal review loop", async () => {
     const source = path.join(workflowsRoot, "orchestrate.yaml");
     const root = await createRoot({
       orchestrate: await readFile(source, "utf8"),
     });
 
     let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "design");
+    result = expectExecute(await act(root, result, { "goal.md": "draft" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "gaps" },
+        { status: "completed", branch: "gaps" },
+      ),
+      "intake",
+    );
+    const reentry = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
+    expect(reentry.inputs.goal_review).toEqual(expect.stringMatching(/goal-review\.md$/));
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "design",
+    );
     result = expectExecute(await act(root, result, { "design.md": "design" }), "generate");
     result = expectExecute(
       await act(root, result, {
@@ -205,7 +249,16 @@ describe("bundled workflows and node skills", () => {
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
     let kept = expectExecute(await start(root, "orchestrate"), "intake");
-    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "design");
+    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "review");
+    kept = expectExecute(
+      await act(
+        root,
+        kept,
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "design",
+    );
     kept = expectExecute(await act(root, kept, { "design.md": "keep" }), "generate");
     kept = expectExecute(
       await act(root, kept, { "workflow.yaml": "id: weekly-report\n" }),

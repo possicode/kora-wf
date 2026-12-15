@@ -29,6 +29,7 @@ export const RESERVED_WORKFLOW_IDS: ReadonlySet<string> = new Set(["orchestrate"
 export const RESERVED_SKILL_NAMES: ReadonlySet<string> = new Set([
   DRIVER_SKILL,
   "kw-orchestrate-intake",
+  "kw-orchestrate-review",
   "kw-orchestrate-design",
   "kw-orchestrate-generate",
   "kw-orchestrate-validate",

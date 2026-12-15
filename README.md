@@ -59,8 +59,9 @@ docs/architecture.md  唯一设计文档
 
 工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
 节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
-`intake → design → generate → validate → publish` 把自然语言目标编排成新工作流；
-校验失败最多自动回到 generate 两次；编辑工作流时若没有技能变更，也可以不产出技能目录。
+`intake → review → design → generate → validate → publish` 把自然语言目标编排成新工作流；
+目标审查不通过最多自动回到 intake 两次，校验失败最多自动回到 generate 两次；编辑工作流时若没有
+技能变更，也可以不产出技能目录。
 
 - 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
 - 节点技能必须从

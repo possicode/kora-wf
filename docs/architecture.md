@@ -322,12 +322,14 @@ retry: <node-id>
   修改 YAML 只影响新 run。
 
 当前内置工作流 `orchestrate`：
-`intake → design → generate → validate → publish`。intake 固化目标并直接采用当前 kora-wf
-驱动技能所在安装范围；design 产出经用户确认的机器契约，generate 生成定义与新建/修改技能，
-validate 通过 `passed` 进入 publish 或通过 `fix` 回到 generate。`generate` 声明
-`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；没有技能变更时 `skills` 为
-可选产物且不产出。
-五个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-design`、
+`intake → review → design → generate → validate → publish`。intake 分三个阶段，即流程草图、逐阶段
+深挖和定稿确认，固化目标，并直接采用当前 kora-wf 驱动技能所在的安装范围。review 只读审查
+`goal`：没有阻塞问题时经 `passed` 进入 design，有阻塞问题时经 `gaps` 回到 intake。design 先做
+设计自审，再分骨架与节点执行规格两轮取得用户确认，产出机器契约。generate 生成定义与新建/修改
+技能。validate 在 lint 与契约比对之外，还把执行规格逐条追溯到技能正文，通过 `passed` 进入
+publish，或通过 `fix` 回到 generate。`intake` 与 `generate` 都声明 `max_visits: 3`，表示最多执行
+三次（首轮加两次自动返工）；没有技能变更时，`skills` 为可选产物且不产出。
+六个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-review`、`kw-orchestrate-design`、
 `kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-publish`。
 
 orchestrate 的关键约束：
@@ -335,8 +337,12 @@ orchestrate 的关键约束：
 - 安装范围直接取当前 kora-wf 驱动技能所在级别，不暴露 `target_scope` 参数，也不在项目级与
   用户级之间回退。
 - design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
-  节点、参数、分支和 `create` / `update` / `keep` 技能动作。
-- generate 的可选 validation 输入在首轮为 `null`，自动返工时读取上一轮报告。
+  节点、参数、分支和 `create` / `update` / `keep` 技能动作。人读部分的节点执行规格是 generate
+  落地技能、validate 追溯核对的依据，不进入机器契约。
+- 返工节点通过可选自引用读取自己上一轮的产物：intake 读 `previous_goal`，generate 读
+  `previous_workflow` / `previous_skills`；首轮为 `null`。
+- intake 的可选 `goal_review` 与 generate 的可选 `validation` 首轮为 `null`，自动返工时读取上一轮
+  报告。design 读取必需的 `goal_review`，处理其中的建议级问题。
 - publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
   是否需要新开会话。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
@@ -837,7 +843,8 @@ board 手工走查：
 
 orchestrate 手工走查：
 
-1. 从零新建一个使用新技能的周报工作流，确认目标、节点图和 dry-run 清单。
+1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标、骨架、执行规格和 dry-run 清单；
+   目标缺少质量关卡或定稿确认时，review 经 `gaps` 退回 intake。
 2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
 3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
 4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
