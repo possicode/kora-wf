@@ -9,6 +9,9 @@ description: 把已校验的 workflow 与节点技能组装成 bundle 并打包�
 `kora-wf install --from <zip>` 落位。安装只接受 zip，不认目录；本节点不直接写技能目录，也不重新
 选择安装级别。
 
+CLI 先探测 `kora-wf` 命令：不在 PATH 中时，下文所有命令改用
+`npx --package @possicode/kora-wf kora-wf <子命令>`，子命令和参数不变。
+
 ## 输入与输出
 
 ### 输入
@@ -34,7 +37,8 @@ description: 把已校验的 workflow 与节点技能组装成 bundle 并打包�
 4. 先执行 `kora-wf install --from <bundle> --scope <project|user> --dry-run`，`--scope` 与解析到
    的范围一致；展示目标、新增、覆盖、替换和冲突。有冲突时不正式安装，暂停等用户处理。
 5. 用户确认且 dry-run 无冲突后，去掉 `--dry-run` 执行正式安装；失败时保留 zip，原样记录错误。
-6. 命令不可用时给出 zip 位置与完整手动安装命令，用户明确选择手动安装后才算完成。
+6. 全局命令与 npx 都不可用时，给出 zip 位置和包含两种调用方式的完整手动安装命令，用户明确选择
+   手动安装后才算完成。
 7. 成功后给出启动指令：`/kora-wf`、`workflow: <id>` 和每个需要填写的 `param:` 行。宿主未热加载
    新技能时，提示用户新开一轮会话再执行。
 

@@ -134,6 +134,9 @@ kora-wf pack    <bundle> [--output <zip>] [--force] [--json]
 kora-wf board
 ```
 
+- CLI 有两种等价调用方式：全局安装后的 `kora-wf <子命令>`，以及不安装时的
+  `npx --package @possicode/kora-wf kora-wf <子命令>`，子命令与参数完全相同。节点技能和文档声明
+  CLI 命令时，必须同时给出 npx 形式或明确的替换规则，不能默认用户已全局安装。
 - `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 zip 形式的 bundle，
   替换其中的技能目录并安装 workflow。`--from` 只接受本地 `.zip` 或 http(s) zip 链接，目录需先用
   `kora-wf pack` 打包；zip 解压到临时目录并在安装结束后清理。
@@ -201,7 +204,9 @@ retry: <node-id>
   `"<用户原话>"` 占位符并保证引号转义。
 - 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
-- `lint` 由节点技能自己执行 `kora-wf lint`，不向驱动技能提交内部请求，也不重新执行 `/kora-wf`。
+- `lint` 由节点技能自己执行：先探测 `kora-wf`，不可用时改用
+  `npx --package @possicode/kora-wf kora-wf lint`，两种写法参数一致；不向驱动技能提交内部请求，
+  也不重新执行 `/kora-wf`。
 - 驱动技能只负责定位与调度，不承载节点技能编写规范：节点技能模板随 `kw-orchestrate-generate`
   技能分发，复制模板、命名与章节契约都由该节点自行执行。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。

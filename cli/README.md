@@ -11,7 +11,7 @@ kora-wf 命令行工具，提供四个子命令：
 
 要求 Node.js >= 22。
 
-## 全局安装
+## 安装与调用方式
 
 推荐全局安装，之后在任意目录都能直接使用 `kora-wf`：
 
@@ -21,11 +21,18 @@ cd /path/to/project
 kora-wf install
 ```
 
-也可以不全局安装，用 npx 临时执行（每次都要带 `--package`）：
+不全局安装时，用 npx 临时执行同一个 CLI。下文示例都写 `kora-wf`；没有全局安装时，把开头的
+`kora-wf` 换成 `npx --package @possicode/kora-wf kora-wf`，子命令和参数不变：
 
 ```bash
 npx --package @possicode/kora-wf kora-wf install
+npx --package @possicode/kora-wf kora-wf lint ./workflow.yaml
+npx --package @possicode/kora-wf kora-wf pack ./bundle
+npx --package @possicode/kora-wf kora-wf install --from ./bundle.zip --scope project
+npx --package @possicode/kora-wf kora-wf board
 ```
+
+包名是带 scope 的 `@possicode/kora-wf`，不能写成 `npx kora-wf`。
 
 ## `kora-wf install`
 

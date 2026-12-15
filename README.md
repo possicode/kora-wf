@@ -18,6 +18,8 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 
 要求 Node.js >= 22。
 
+全局安装：
+
 ```bash
 npm install --global @possicode/kora-wf
 cd /path/to/project
@@ -25,6 +27,16 @@ kora-wf install      # 默认安装到当前项目的 .agents/skills/
 kora-wf lint <workflow.yaml>   # 只读校验工作流定义
 kora-wf pack <bundle>          # 把 bundle 目录打包成 zip
 kora-wf board        # 启动面板 http://127.0.0.1:4173
+```
+
+不全局安装时全部改用 npx，子命令和参数不变：
+
+```bash
+cd /path/to/project
+npx --package @possicode/kora-wf kora-wf install
+npx --package @possicode/kora-wf kora-wf lint <workflow.yaml>
+npx --package @possicode/kora-wf kora-wf pack <bundle>
+npx --package @possicode/kora-wf kora-wf board
 ```
 
 安装完成后，在面板「新建」中填写运行标题、选择工作流、填写参数并复制启动指令，粘贴到支持 `.agents/skills/`

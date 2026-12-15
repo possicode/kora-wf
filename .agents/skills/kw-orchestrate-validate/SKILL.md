@@ -25,11 +25,13 @@ lint 和契约比对只能证明结构正确。技能写得空泛，节点运行
 
 ## 执行要求
 
-1. 自己执行 `kora-wf lint <workflow 路径> [--skills <技能目录>] [--target <目录>]`。有草稿技能目录时带
-   `--skills`；`--target` 传目标安装根目录，与安装范围一致，省略时以当前目录为准。
+1. 自己执行 lint。先探测 `kora-wf` 命令：在 PATH 中时执行
+   `kora-wf lint <workflow 路径> [--skills <技能目录>] [--target <目录>]`；不在时改用
+   `npx --package @possicode/kora-wf kora-wf lint <同样的参数>`，两种写法参数完全一致。有草稿
+   技能目录时带 `--skills`；`--target` 传目标安装根目录，与安装范围一致，省略时以当前目录为准。
 2. lint 已覆盖图与引用、技能存在性、`kw-` 命名与 workflow 归属、保留名、草稿技能的文档契约。
-   把每条 error 与 warning 原样纳入报告，不再人工重复这些项。`kora-wf` 不可用时按引擎加载期规则
-   手工核对，并在报告中注明未执行 lint。
+   把每条 error 与 warning 原样纳入报告，不再人工重复这些项。全局命令与 npx 都不可用（例如离线
+   且未安装）时按引擎加载期规则手工核对，并在报告中注明未执行 lint。
 3. 契约比对：解析设计中唯一的 `yaml workflow-design` 机器契约，逐项比较 workflow id、description、
    参数、节点顺序与集合、技能动作、输入输出、分支、出边和 `max_visits`。
 4. 技能动作：
