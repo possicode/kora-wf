@@ -68,7 +68,7 @@ docs/architecture.md  唯一设计文档
   [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
-- `orchestrate` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。
+- `orchestrate` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装（来源支持目录、本地 zip 或 http(s) zip 链接）。
 - 用户指令只有三种：新起（指定工作流、必填运行标题与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 
 完整协议与设计细节见 [docs/architecture.md](docs/architecture.md)。

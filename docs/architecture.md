@@ -59,6 +59,8 @@ cli/                       @possicode/kora-wf（唯一发布物）
     cli.ts                 注册 install / board
     commands/              install.ts、board.ts
     installer.ts           随包合并、bundle 预检与安装
+    bundle-source.ts       bundle 来源解析：目录、本地 zip、http(s) zip
+    zip.ts                 基于 node:zlib 的 zip 解析与解压
     scope.ts               project / user 安装级别
   scripts/
     prepare-skills.mjs     .agents/skills + template → cli/skills
@@ -126,7 +128,8 @@ kora-wf board
 ```
 
 - `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 bundle，
-  替换其中的技能目录并安装 workflow。
+  替换其中的技能目录并安装 workflow。`--from` 来源可以是 bundle 目录、本地 `.zip` 或 http(s) zip 链接；
+  zip 解压到临时目录并在安装结束后清理。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
@@ -769,7 +772,8 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 - 安装器先预检；任一目标路径类型冲突时零写入，返回 conflict 与退出码 2。
 - `--dry-run` 只输出计划；`--json` 输出机器可读结果。
 
-`kora-wf install --from <bundle>` 只安装 bundle，不同时装随包技能。格式：
+`kora-wf install --from <bundle>` 只安装 bundle，不同时装随包技能。来源支持 bundle 目录、本地 `.zip`
+文件或 http(s) 链接的 zip；zip 解压到系统临时目录，安装结束后清理。格式：
 
 ```text
 bundle/
@@ -778,8 +782,13 @@ bundle/
     <skill-name>/SKILL.md
 ```
 
+zip 内 `workflow.yaml` 位于根目录，或位于唯一的顶层目录内；打包元数据（`__MACOSX/`、`.DS_Store`、
+`._*`、`Thumbs.db`）忽略，路径穿越、符号链接、加密、分卷与 ZIP64 格式拒绝。网络下载跟随重定向，
+超时 60 秒、大小上限 100 MB。
+
 bundle 安装规则：
 
+- zip 来源与目录来源走同一套校验与安装流程，不引入第三方解压依赖（只用 `node:zlib`）。
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `orchestrate` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），

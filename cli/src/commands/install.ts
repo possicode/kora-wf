@@ -6,6 +6,7 @@ import {
   installWorkflowAssets,
   loadBundle,
 } from "../installer.ts";
+import { type BundleSource, prepareBundleSource } from "../bundle-source.ts";
 import {
   type InstallScope,
   parseInstallScope,
@@ -31,14 +32,16 @@ export function registerInstallCommand(
     .command("install")
     .description("安装或更新 workflow skills")
     .option("--scope <scope>", "安装级别：project 或 user")
-    .option("--from <bundle>", "从 bundle 目录安装工作流")
+    .option("--from <bundle>", "从 bundle 目录、本地 zip 或 http(s) zip 链接安装工作流")
     .option("--dry-run", "只输出计划，不写入文件")
     .option("--json", "输出 JSON")
     .action(async (options: InstallCommandOptions) => {
+      let prepared: BundleSource | undefined;
       try {
         const scope = await resolveInstallScope(options);
         const targetRoot = resolveTargetRoot({ scope });
-        const bundleRoot = options.from ? path.resolve(options.from) : undefined;
+        prepared = options.from ? await prepareBundleSource(options.from) : undefined;
+        const bundleRoot = prepared?.root;
         const bundle = bundleRoot
           ? await loadBundle(bundleRoot, targetRoot)
           : undefined;
@@ -52,6 +55,7 @@ export function registerInstallCommand(
           json: options.json === true,
           scope,
           source: bundle ? "bundle" : "bundled",
+          ...(prepared ? { sourceLabel: prepared.label } : {}),
           ...(bundle
             ? { workflowId: bundle.workflowId, skills: bundle.skills }
             : {}),
@@ -67,6 +71,8 @@ export function registerInstallCommand(
           process.stderr.write(`安装失败：${message}\n`);
         }
         process.exitCode = 1;
+      } finally {
+        await prepared?.cleanup().catch(() => undefined);
       }
     });
 }
@@ -136,12 +142,14 @@ function printResult(
     json,
     scope,
     source,
+    sourceLabel,
     workflowId,
     skills,
   }: {
     json: boolean;
     scope: InstallScope;
     source: "bundled" | "bundle";
+    sourceLabel?: string;
     workflowId?: string;
     skills?: string[];
   },
@@ -170,11 +178,12 @@ function printResult(
     return;
   }
 
+  const sourceText = sourceLabel ?? result.sourceRoot;
   process.stdout.write(
     [
       result.dryRun ? "dry-run，未写入文件" : "安装完成",
       `  级别：${scope}`,
-      `  源：${result.sourceRoot}`,
+      `  源：${sourceText}`,
       `  目标：${result.targetRoot}`,
       `  新增：${result.createdDirectories.length} 个目录，${result.createdFiles.length} 个文件`,
       `  覆盖：${result.updatedFiles.length} 个文件`,
@@ -182,7 +191,7 @@ function printResult(
       `  冲突：${result.conflicts.length}`,
       ...(source === "bundle"
         ? [
-            `  来源：bundle ${result.sourceRoot}（workflow ${workflowId ?? "unknown"}，` +
+            `  来源：bundle ${sourceText}（workflow ${workflowId ?? "unknown"}，` +
               `技能 ${skills?.length ?? 0} 个）`,
           ]
         : []),

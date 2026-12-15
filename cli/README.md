@@ -50,11 +50,12 @@ kora-wf skill 的同级目录。
 
 ## 从 bundle 安装
 
-`orchestrate` 或手工创建的 bundle 可以直接安装：
+`orchestrate` 或手工创建的 bundle 可以直接安装；来源可以是目录、本地 `.zip` 文件或 http(s) 链接的 zip：
 
 ```bash
 kora-wf install --from ./bundle --scope project --dry-run --json
-kora-wf install --from ./bundle --scope project
+kora-wf install --from ./bundle.zip --scope project
+kora-wf install --from https://example.com/bundle.zip --scope project
 ```
 
 bundle 结构：
@@ -66,6 +67,8 @@ bundle/
     <skill-name>/SKILL.md
 ```
 
+zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。
+
 行为：
 
 - workflow 会用 engine 的编排规则完整校验；保留 id `orchestrate` 不能由 bundle 覆盖，也不能使用保留技能名
@@ -73,6 +76,9 @@ bundle/
 - 除驱动技能 `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配 `^kw-[a-z][a-z0-9-]*$`。
 - workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
 - bundle 内的技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定）。
+- zip 会解压到系统临时目录，安装（含失败和 `--dry-run`）结束后删除；`__MACOSX/`、`.DS_Store`、`._*`
+  等打包元数据会被忽略。路径穿越、符号链接、加密、分卷与 ZIP64 格式会被拒绝。
+- 网络来源支持 http/https，跟随重定向；下载超时 60 秒、大小上限 100 MB，非 2xx 响应直接失败。
 - `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
 - bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
 - workflow 文件在全部技能落位后最后原子替换。
