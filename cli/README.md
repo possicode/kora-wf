@@ -2,14 +2,16 @@
 
 开源项目，源码见 [github.com/possicode/kora-wf](https://github.com/possicode/kora-wf)。
 
-kora-wf 命令行工具，提供两个子命令：
+kora-wf 命令行工具，提供四个子命令：
 
 - `install`：安装随包技能，并把经过校验的 bundle 安装到项目或用户根目录。
+- `lint`：只读校验一个工作流定义，不创建 run、不写入文件。
+- `pack`：把 bundle 目录打包成 zip，便于分享或离线分发。
 - `board`：在某个工作目录启动工作流面板，查看该目录下的工作流运行情况。
 
 要求 Node.js >= 22。
 
-## 全局安装
+## 安装与调用方式
 
 推荐全局安装，之后在任意目录都能直接使用 `kora-wf`：
 
@@ -19,11 +21,18 @@ cd /path/to/project
 kora-wf install
 ```
 
-也可以不全局安装，用 npx 临时执行（每次都要带 `--package`）：
+不全局安装时，用 npx 临时执行同一个 CLI。下文示例都写 `kora-wf`；没有全局安装时，把开头的
+`kora-wf` 换成 `npx --package @possicode/kora-wf kora-wf`，子命令和参数不变：
 
 ```bash
 npx --package @possicode/kora-wf kora-wf install
+npx --package @possicode/kora-wf kora-wf lint ./workflow.yaml
+npx --package @possicode/kora-wf kora-wf pack ./bundle
+npx --package @possicode/kora-wf kora-wf install --from ./bundle.zip --scope project
+npx --package @possicode/kora-wf kora-wf board
 ```
+
+包名是带 scope 的 `@possicode/kora-wf`，不能写成 `npx kora-wf`。
 
 ## `kora-wf install`
 
@@ -50,11 +59,14 @@ kora-wf skill 的同级目录。
 
 ## 从 bundle 安装
 
-`orchestrate` 或手工创建的 bundle 可以直接安装：
+`orchestrate` 或手工创建的 bundle 先打包成 zip，再安装；来源只接受本地 `.zip` 文件或 http(s) 链接的 zip，
+目录一律拒绝：
 
 ```bash
-kora-wf install --from ./bundle --scope project --dry-run --json
-kora-wf install --from ./bundle --scope project
+kora-wf pack ./bundle --output ./bundle.zip
+kora-wf install --from ./bundle.zip --scope project --dry-run --json
+kora-wf install --from ./bundle.zip --scope project
+kora-wf install --from https://example.com/bundle.zip --scope project
 ```
 
 bundle 结构：
@@ -66,6 +78,9 @@ bundle/
     <skill-name>/SKILL.md
 ```
 
+zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。直接把目录传给
+`--from` 会报错，并提示先用 `kora-wf pack` 打包。
+
 行为：
 
 - workflow 会用 engine 的编排规则完整校验；保留 id `orchestrate` 不能由 bundle 覆盖，也不能使用保留技能名
@@ -73,12 +88,52 @@ bundle/
 - 除驱动技能 `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配 `^kw-[a-z][a-z0-9-]*$`。
 - workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
 - bundle 内的技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定）。
+- zip 会解压到系统临时目录，安装（含失败和 `--dry-run`）结束后删除；`__MACOSX/`、`.DS_Store`、`._*`
+  等打包元数据会被忽略。路径穿越、符号链接、加密、分卷与 ZIP64 格式会被拒绝。
+- 网络来源支持 http/https，跟随重定向；下载超时 60 秒、大小上限 100 MB，非 2xx 响应直接失败。
 - `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
 - bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
 - workflow 文件在全部技能落位后最后原子替换。
 - `--json` 额外返回 `source`、`workflow_id`、`skills`、`replacedSkills`。
 
 `kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
+
+## `kora-wf lint`
+
+只读校验一个工作流定义，不创建 run、不写入任何文件：
+
+```bash
+kora-wf lint ./workflow.yaml
+kora-wf lint ./workflow.yaml --skills ./draft-skills --target /path/to/project
+kora-wf lint ./workflow.yaml --target /path/to/project --json
+```
+
+- `<workflow>`：工作流 YAML 路径。
+- `--skills <dir>`：草稿技能目录。技能是否存在、技能文档是否符合节点技能契约，都查这个目录。
+- `--target <dir>`：技能安装根目录，技能按 `<dir>/.agents/skills/<skill>/SKILL.md` 判断；默认当前目录。
+  这里只判断存在性，不检查文档契约。
+- `--json` 输出 `status`、`workflow`、`workflow_id`、`skills`、`target`、`problems`。
+
+`problems` 的每项含 `code`、`severity`、`message`，可以带 `node_id` 或 `path`。按 `code` 判断问题类型，
+不要依赖 `message` 文本。存在 error 时退出码为 1。
+
+## `kora-wf pack`
+
+把 bundle 目录打包成 zip，便于分享或离线分发；不读取也不写入安装目录：
+
+```bash
+kora-wf pack ./my-workflow
+kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
+```
+
+- `<bundle>`：bundle 目录，包含 `workflow.yaml` 与可选的 `skills/`。
+- `--output <zip>`：输出路径，必须以 `.zip` 结尾；省略时写当前目录的 `<workflow id>.zip`。
+- `--force`：覆盖已存在的输出文件；不加时报错并以退出码 1 结束。
+- `--json` 输出 `status`、`bundle`、`output`、`workflow_id`、`skills`、`files`、`bytes`。
+
+打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、技能存在性与技能文档契约，
+技能只认 bundle 内的，不回退到已安装技能。zip 只包含 `workflow.yaml` 与 `skills/**`，同样的 bundle
+产出同样的字节。
 
 ## `kora-wf board`
 

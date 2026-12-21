@@ -18,17 +18,31 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 
 要求 Node.js >= 22。
 
+全局安装：
+
 ```bash
 npm install --global @possicode/kora-wf
 cd /path/to/project
 kora-wf install      # 默认安装到当前项目的 .agents/skills/
+kora-wf lint <workflow.yaml>   # 只读校验工作流定义
+kora-wf pack <bundle>          # 把 bundle 目录打包成 zip
 kora-wf board        # 启动面板 http://127.0.0.1:4173
+```
+
+不全局安装时全部改用 npx，子命令和参数不变：
+
+```bash
+cd /path/to/project
+npx --package @possicode/kora-wf kora-wf install
+npx --package @possicode/kora-wf kora-wf lint <workflow.yaml>
+npx --package @possicode/kora-wf kora-wf pack <bundle>
+npx --package @possicode/kora-wf kora-wf board
 ```
 
 安装完成后，在面板「新建」中填写运行标题、选择工作流、填写参数并复制启动指令，粘贴到支持 `.agents/skills/`
 约定的 agent 会话即可开始。面板首页的「工作流」入口列出全部可用工作流，可查看流程图与各节点定义。
 
-`install` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
+`install`、`lint`、`pack` 与 `board` 的完整参数、安装级别（项目级 / 用户级）、bundle 安装行为见
 [cli/README.md](cli/README.md)。
 
 ## 仓库结构
@@ -43,7 +57,7 @@ engine/               @possicode/kora-wf-engine：工作流引擎（不发布）
     orchestration/    调度、输入解析、派发、命令
     cli/              命令注册、argv 解析、board 通知
 cli/                  @possicode/kora-wf：唯一发布物（npm 包）
-  src/                install / board 两个子命令
+  src/                入口 + commands、bundle、install、lint、shared 分目录
   scripts/            技能与前端资源的组装脚本
 board/                board 功能（整体不发布）
   contract/           协议内核：DTO、响应码、常量
@@ -59,15 +73,16 @@ docs/architecture.md  唯一设计文档
 
 工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
 节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
-`intake → design → generate → validate → publish` 把自然语言目标编排成新工作流；
-校验失败最多自动回到 generate 两次；编辑工作流时若没有技能变更，也可以不产出技能目录。
+`intake → review → design → generate → validate → publish` 把自然语言目标编排成新工作流；
+目标审查不通过最多自动回到 intake 两次，校验失败最多自动回到 generate 两次；编辑工作流时若没有
+技能变更，也可以不产出技能目录。
 
 - 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
 - 节点技能必须从
   [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
-- `orchestrate` 产出的 bundle 可通过 `kora-wf install --from <bundle>` 校验并安装。
+- `orchestrate` 产出的 bundle 通过 `kora-wf pack` 打包成 zip，再用 `kora-wf install --from <zip>` 校验并安装（只接受本地 zip 或 http(s) zip 链接）。
 - 用户指令只有三种：新起（指定工作流、必填运行标题与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 
 完整协议与设计细节见 [docs/architecture.md](docs/architecture.md)。

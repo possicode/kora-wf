@@ -63,6 +63,7 @@ describe("bundled workflows and node skills", () => {
       expect.arrayContaining([
         "kora-wf",
         "kw-orchestrate-intake",
+        "kw-orchestrate-review",
         "kw-orchestrate-design",
         "kw-orchestrate-generate",
         "kw-orchestrate-validate",
@@ -75,23 +76,42 @@ describe("bundled workflows and node skills", () => {
     }
   });
 
-  it("routes orchestrate through design, generation and validation", async () => {
+  it("routes orchestrate through goal review, design, generation and validation", async () => {
     const create = (await bundledWorkflows()).find(
       (workflow) => workflow.id === "orchestrate",
     );
     const nodes = new Map(create?.nodes.map((node) => [node.id, node]));
-    expect([...nodes.keys()]).toEqual(["intake", "design", "generate", "validate", "publish"]);
+    expect([...nodes.keys()]).toEqual([
+      "intake",
+      "review",
+      "design",
+      "generate",
+      "validate",
+      "publish",
+    ]);
     expect(Object.keys(create?.params ?? {})).toEqual(["workflow_id"]);
-    expect(Object.keys(nodes.get("intake")?.inputs ?? {})).toEqual(["workflow_id"]);
+    expect(Object.keys(nodes.get("intake")?.inputs ?? {})).toEqual([
+      "workflow_id",
+      "previous_goal",
+      "goal_review",
+    ]);
+    expect(nodes.get("intake")?.next).toBe("review");
+    expect(nodes.get("intake")?.max_visits).toBe(3);
+    expect(nodes.get("review")?.branch).toEqual({
+      passed: "design",
+      gaps: "intake",
+    });
     expect(Object.keys(nodes.get("design")?.inputs ?? {})).toEqual([
       "goal",
+      "goal_review",
       "workflow_id",
     ]);
-    expect(nodes.get("intake")?.next).toBe("design");
     expect(nodes.get("design")?.next).toBe("generate");
     expect(nodes.get("generate")?.next).toBe("validate");
     expect(nodes.get("generate")?.max_visits).toBe(3);
     expect(nodes.get("generate")?.inputs).toHaveProperty("validation");
+    expect(nodes.get("generate")?.inputs).toHaveProperty("previous_workflow");
+    expect(nodes.get("generate")?.inputs).toHaveProperty("previous_skills");
     expect(nodes.get("generate")?.outputs.skills).toMatchObject({
       type: "directory",
       required: false,
@@ -143,42 +163,57 @@ describe("bundled workflows and node skills", () => {
     expect(driver).not.toContain("templates/SKILL.md");
   });
 
-  it("separates user directives from kw-node-skill internal commands", async () => {
+  it("keeps lint out of the driver skill and assigns it to node skills", async () => {
     const driver = await readFile(path.join(skillsRoot, "kora-wf", "SKILL.md"), "utf8");
-    const nodeHeading = "### 节点技能内部命令";
-    const nodeStart = driver.indexOf(nodeHeading);
-    expect(nodeStart).toBeGreaterThanOrEqual(0);
-
-    const userSection = driver.slice(0, nodeStart);
-    expect(userSection).toContain("### 用户指令");
-    expect(userSection.match(/^\| `\/kora-wf`/gm)).toHaveLength(3);
-    expect(userSection).not.toContain("run.mjs\" lint");
-
-    const nodeSection = driver.slice(nodeStart);
-    expect(nodeSection).toContain("| 节点技能请求 | 驱动技能执行 |");
-    expect(nodeSection).toContain("`kora-wf`\n驱动技能");
-    expect(nodeSection).toContain("不重新执行 `/kora-wf`");
-    expect(nodeSection).toContain("`lint <workflow 路径> [--skills <技能目录>]`");
-    expect(nodeSection).not.toContain("| 校验待安装或待发布的工作流 |");
-    expect(nodeSection).toContain("run.mjs\" lint");
-    expect(nodeSection).toContain("`lint` 只读，不创建 run");
+    expect(driver).toContain("### 用户指令");
+    expect(driver.match(/^\| `\/kora-wf`/gm)).toHaveLength(3);
+    expect(driver).not.toContain("### 节点技能内部命令");
+    expect(driver).not.toContain("| 节点技能请求 | 驱动技能执行 |");
+    expect(driver).not.toContain("run.mjs\" lint");
+    expect(driver).not.toContain("kora-wf lint");
 
     const validator = await readFile(
       path.join(skillsRoot, "kw-orchestrate-validate", "SKILL.md"),
       "utf8",
     );
-    expect(validator).toContain("当前已加载的 `kora-wf` 驱动技能");
-    expect(validator).toContain("不要再次执行 `/kora-wf`");
+    expect(validator).toContain("kora-wf lint");
+    expect(validator).not.toContain("再次执行 `/kora-wf`");
+    expect(validator).not.toContain("转交驱动技能执行");
+    expect(validator).toContain("`--target`");
   });
 
-  it("runs orchestrate through all five nodes", async () => {
+  it("runs orchestrate through all six nodes, including a goal review loop", async () => {
     const source = path.join(workflowsRoot, "orchestrate.yaml");
     const root = await createRoot({
       orchestrate: await readFile(source, "utf8"),
     });
 
     let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "design");
+    result = expectExecute(await act(root, result, { "goal.md": "draft" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "gaps" },
+        { status: "completed", branch: "gaps" },
+      ),
+      "intake",
+    );
+    const reentry = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
+    expect(reentry.inputs.goal_review).toEqual(expect.stringMatching(/goal-review\.md$/));
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "design",
+    );
     result = expectExecute(await act(root, result, { "design.md": "design" }), "generate");
     result = expectExecute(
       await act(root, result, {
@@ -197,15 +232,23 @@ describe("bundled workflows and node skills", () => {
       "publish",
     );
     const completed = await act(root, result, {
-      "bundle/workflow.yaml": "id: weekly-report\n",
-      "bundle/skills/kw-weekly-writer/SKILL.md": "skill",
+      "bundle.zip": "bundle",
       "install-report.md": "installed",
     });
 
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
     let kept = expectExecute(await start(root, "orchestrate"), "intake");
-    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "design");
+    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "review");
+    kept = expectExecute(
+      await act(
+        root,
+        kept,
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "design",
+    );
     kept = expectExecute(await act(root, kept, { "design.md": "keep" }), "generate");
     kept = expectExecute(
       await act(root, kept, { "workflow.yaml": "id: weekly-report\n" }),
@@ -221,7 +264,7 @@ describe("bundled workflows and node skills", () => {
       "publish",
     );
     const noSkillChange = await act(root, kept, {
-      "bundle/workflow.yaml": "id: weekly-report\n",
+      "bundle.zip": "bundle",
       "install-report.md": "installed",
     });
     expect(noSkillChange).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });

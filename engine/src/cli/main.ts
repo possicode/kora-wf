@@ -2,10 +2,9 @@ import { Command, CommanderError } from "commander";
 import { advanceRun } from "../orchestration/commands/advance.ts";
 import { answerRun } from "../orchestration/commands/answer.ts";
 import { continueRun } from "../orchestration/commands/continue.ts";
-import { lintWorkflow } from "../orchestration/commands/lint.ts";
 import { retryRun } from "../orchestration/commands/retry.ts";
 import { startRun } from "../orchestration/commands/start.ts";
-import { type EngineEnv, type EngineResult, reportStatuses } from "../protocol/commands.ts";
+import { type EngineEnv, type RunProgress, reportStatuses } from "../protocol/commands.ts";
 import { EngineError, ErrorCode, toErrorResult } from "../protocol/errors.ts";
 import { notifyBoard } from "./notify.ts";
 import { optionalText, parseAnswer, parseNodeReport, parseParams } from "./parse.ts";
@@ -19,7 +18,7 @@ export async function main(args: readonly string[], env: EngineEnv): Promise<num
   const program = buildProgram(env, async (command, { changesRun }) => {
     const result = await command;
     printJson(result);
-    if (changesRun && "run_id" in result) await notifyBoard(env.workspaceRoot, result.run_id);
+    if (changesRun) await notifyBoard(env.workspaceRoot, result.run_id);
   });
 
   try {
@@ -54,7 +53,7 @@ const WRITE: RunOptions = { changesRun: true };
 
 function buildProgram(
   env: EngineEnv,
-  run: (command: Promise<EngineResult>, options: RunOptions) => Promise<void>,
+  run: (command: Promise<RunProgress>, options: RunOptions) => Promise<void>,
 ): Command {
   const program = new Command()
     .name("kora-wf")
@@ -121,20 +120,6 @@ function buildProgram(
     .requiredOption("--node <id>", "要重试的节点 id")
     .action((runId: string, options: { node: string }) =>
       run(retryRun(env, { runId, node: options.node }), WRITE),
-    );
-
-  command("lint")
-    .description("只读校验工作流定义，返回 lint 结果")
-    .argument("<workflow>", "工作流 YAML 路径")
-    .option("--skills <dir>", "额外检查草稿技能目录")
-    .action((workflowPath: string, options: { skills?: string }) =>
-      run(
-        lintWorkflow(env, {
-          workflowPath,
-          ...(options.skills === undefined ? {} : { skillsDir: options.skills }),
-        }),
-        READ,
-      ),
     );
 
   return program;

@@ -11,3 +11,4 @@ cli/*.tgz
 .agents/skills/kora-wf/scripts/run.mjs
 .DS_Store
 /.codegraph/
+.codebuddy/

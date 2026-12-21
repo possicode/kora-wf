@@ -1,5 +1,5 @@
 id: orchestrate
-description: 通过对话编排一个工作流：确认目标与节点图，生成定义和节点技能，校验后安装到当前 kora-wf 驱动范围
+description: 通过对话编排一个工作流：澄清并审查目标、确认节点图与执行规格，生成定义和节点技能，校验后安装到当前 kora-wf 驱动范围
 
 params:
   workflow_id:
@@ -9,12 +9,28 @@ nodes:
   - id: intake
     name: 澄清目标
     skill: kw-orchestrate-intake
-    next: design
+    next: review
+    max_visits: 3
     inputs:
       workflow_id: ${params.workflow_id?}
+      previous_goal: ${nodes.intake.outputs.goal?}
+      goal_review: ${nodes.review.outputs.goal_review?}
     outputs:
       goal:
         path: goal.md
+
+  - id: review
+    name: 审查目标
+    skill: kw-orchestrate-review
+    branch:
+      passed: design
+      gaps: intake
+    inputs:
+      goal: ${nodes.intake.outputs.goal}
+      workflow_id: ${params.workflow_id?}
+    outputs:
+      goal_review:
+        path: goal-review.md
 
   - id: design
     name: 设计编排图
@@ -22,6 +38,7 @@ nodes:
     next: generate
     inputs:
       goal: ${nodes.intake.outputs.goal}
+      goal_review: ${nodes.review.outputs.goal_review}
       workflow_id: ${params.workflow_id?}
     outputs:
       design:
@@ -37,6 +54,8 @@ nodes:
       design: ${nodes.design.outputs.design}
       workflow_id: ${params.workflow_id?}
       validation: ${nodes.validate.outputs.validation?}
+      previous_workflow: ${nodes.generate.outputs.workflow?}
+      previous_skills: ${nodes.generate.outputs.skills?}
     outputs:
       workflow:
         path: workflow.yaml
@@ -69,7 +88,6 @@ nodes:
       validation: ${nodes.validate.outputs.validation}
     outputs:
       bundle:
-        path: bundle
-        type: directory
+        path: bundle.zip
       install_report:
         path: install-report.md

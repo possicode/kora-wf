@@ -56,10 +56,17 @@ engine/                    @possicode/kora-wf-engine（私有，不发布）
 
 cli/                       @possicode/kora-wf（唯一发布物）
   src/
-    cli.ts                 注册 install / board
-    commands/              install.ts、board.ts
-    installer.ts           随包合并、bundle 预检与安装
-    scope.ts               project / user 安装级别
+    cli.ts                 入口：注册 install / lint / pack / board
+    commands/              各子命令的参数解析与输出：install.ts、lint.ts、pack.ts、board.ts
+    bundle/                bundle 目录的读取与打包
+      read.ts              读取 skills/，校验目录结构与技能名
+      pack.ts              把 bundle 打成 zip
+    install/               安装与 bundle 来源
+      installer.ts         随包合并、bundle 预检与安装
+      bundle-source.ts     bundle 来源解析：本地 zip、http(s) zip
+      scope.ts             project / user 安装级别
+    lint/                  definition.ts：只读校验工作流定义
+    shared/                fs.ts（路径探测）、zip.ts（zip 读写）、skill-name.ts（技能名安全校验）
   scripts/
     prepare-skills.mjs     .agents/skills + template → cli/skills
     assemble-web.mjs       board/web/dist → cli/web
@@ -118,15 +125,26 @@ engine    ←  cli（devDependency，打包时内联）
 
 ### 3.1 CLI
 
-发布物 `kora-wf` 只有两个命令：
+发布物 `kora-wf` 只有四个命令：
 
 ```bash
-kora-wf install [--from <bundle>] [--scope project|user] [--dry-run] [--json]
+kora-wf install [--from <zip>] [--scope project|user] [--dry-run] [--json]
+kora-wf lint    <workflow.yaml> [--skills <dir>] [--target <dir>] [--json]
+kora-wf pack    <bundle> [--output <zip>] [--force] [--json]
 kora-wf board
 ```
 
-- `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 bundle，
-  替换其中的技能目录并安装 workflow。
+- CLI 有两种等价调用方式：全局安装后的 `kora-wf <子命令>`，以及不安装时的
+  `npx --package @possicode/kora-wf kora-wf <子命令>`，子命令与参数完全相同。节点技能和文档声明
+  CLI 命令时，必须同时给出 npx 形式或明确的替换规则，不能默认用户已全局安装。
+- `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 zip 形式的 bundle，
+  替换其中的技能目录并安装 workflow。`--from` 只接受本地 `.zip` 或 http(s) zip 链接，目录需先用
+  `kora-wf pack` 打包；zip 解压到临时目录并在安装结束后清理。
+- `lint`：只读校验工作流定义，不创建 run、不写文件。`--skills` 草稿技能目录同时检查存在性与文档契约；
+  `--target` 是技能安装根目录，只用于判断已安装技能是否存在，默认当前目录。规则组合为引擎的
+  `bundleChecks`，与安装时同一套。
+- `pack`：把 bundle 目录打包成 zip，先按同一套 `bundleChecks` 校验 bundle 自洽；输出必须以 `.zip`
+  结尾，省略 `--output` 时写当前目录的 `<workflow id>.zip`，已存在时要求 `--force`。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
 engine 命令不对用户暴露，由 kora-wf 技能内部调用：
@@ -138,7 +156,6 @@ node "<skill-dir>/scripts/run.mjs" advance  <run-id> --ticket <t> --status compl
                                             [--branch <key>] [--question <text>] [--error <text>]
 node "<skill-dir>/scripts/run.mjs" answer   <run-id> --ticket <t> --text <answer>
 node "<skill-dir>/scripts/run.mjs" retry    <run-id> --node <node-id>
-node "<skill-dir>/scripts/run.mjs" lint     <workflow.yaml> [--skills <dir>]
 ```
 
 `run.mjs` 是 `engine/src/bin.ts` 的 esbuild 产物，位于
@@ -187,9 +204,9 @@ retry: <node-id>
   `"<用户原话>"` 占位符并保证引号转义。
 - 只有 `/kora-wf` 而没有指令行时不调用引擎，提示用户在面板新建 run 并复制启动指令；不替用户选择工作流。
 - `request_input` 后展示问题并结束本轮，用户回答后调用 `answer`，再按返回继续。
-- 节点技能要求 `lint` 时，向当前已加载的 `kora-wf` 驱动技能原样提交内部请求
-  `lint <workflow 路径> [--skills <技能目录>]`，不重新执行 `/kora-wf`。驱动技能解析当前 skill
-  目录并执行只读命令，再把 JSON 结果交给节点。
+- `lint` 由节点技能自己执行：先探测 `kora-wf`，不可用时改用
+  `npx --package @possicode/kora-wf kora-wf lint`，两种写法参数一致；不向驱动技能提交内部请求，
+  也不重新执行 `/kora-wf`。
 - 驱动技能只负责定位与调度，不承载节点技能编写规范：节点技能模板随 `kw-orchestrate-generate`
   技能分发，复制模板、命名与章节契约都由该节点自行执行。
 - 命令错误原样展示 `error.code` / `error.message`，不自动重试、不调 `continue`。
@@ -305,11 +322,11 @@ retry: <node-id>
 | --- | --- | --- | --- |
 | `start` | `orchestration/commands/start.ts` | `startChecks({ name, skillExists })`：图、引用、循环、技能存在、id 与文件名一致 | 能运行的最低要求；不检查命名约定，手写的非 `kw-` 工作流仍可运行 |
 | 读 run 快照（`continue` / `advance` / `answer` / `retry`） | `orchestration/run.ts` | `snapshotChecks`：无规则，只做结构解析 | 快照是 `start` 校验后写出的；规则随引擎升级变化或技能被卸载，都不该让进行中的 run 变成 `run_corrupted`。时间线与快照的一致性仍由 `loadRun` 检查 |
-| `lint` | `orchestration/commands/lint.ts` | `lintChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
-| bundle 安装 | `cli/src/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
+| `lint` | `cli/src/lint/definition.ts` | `bundleChecks({ skillExists, readSkill })`：`start` 的运行规则（不含 id 与文件名）加命名约定与技能文档 | 草稿文件名不一定对应 id；只对 `--skills` 草稿目录中的技能检查文档契约 |
+| bundle 安装 | `cli/src/install/installer.ts` | `bundleChecks({ skillExists, readSkill })`：规则与 `lint` 相同 | bundle 文件名固定为 `workflow.yaml`，不检查 id 与文件名；技能存在于 bundle 或目标范围；只对 bundle 内技能检查文档契约 |
 | 仓库契约测试 | `engine/tests/skill-contract.test.ts` | `startChecks` + `skillNamePattern` + `skillDocs` | 测试专用，不属于运行时场景；内置工作流使用保留名称，因此不含 `reservedNames` |
 
-`start` 失败统一为 `workflow_invalid`。`lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
+`start` 失败统一为 `workflow_invalid`。CLI 的 `lint` 返回全部诊断（含 warning）。`engine/src/index.ts` 只导出
 `inspectWorkflowText`、`formatDiagnostic`、诊断类型与外部场景 `bundleChecks`；单条规则、`runChecks`
 与其余场景都留在 engine 内部。
 
@@ -322,12 +339,14 @@ retry: <node-id>
   修改 YAML 只影响新 run。
 
 当前内置工作流 `orchestrate`：
-`intake → design → generate → validate → publish`。intake 固化目标并直接采用当前 kora-wf
-驱动技能所在安装范围；design 产出经用户确认的机器契约，generate 生成定义与新建/修改技能，
-validate 通过 `passed` 进入 publish 或通过 `fix` 回到 generate。`generate` 声明
-`max_visits: 3`，表示最多执行三次（首轮加两次自动返工）；没有技能变更时 `skills` 为
-可选产物且不产出。
-五个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-design`、
+`intake → review → design → generate → validate → publish`。intake 分三个阶段，即流程草图、逐阶段
+深挖和定稿确认，固化目标，并直接采用当前 kora-wf 驱动技能所在的安装范围。review 只读审查
+`goal`：没有阻塞问题时经 `passed` 进入 design，有阻塞问题时经 `gaps` 回到 intake。design 先做
+设计自审，再分骨架与节点执行规格两轮取得用户确认，产出机器契约。generate 生成定义与新建/修改
+技能。validate 在 lint 与契约比对之外，还把执行规格逐条追溯到技能正文，通过 `passed` 进入
+publish，或通过 `fix` 回到 generate。`intake` 与 `generate` 都声明 `max_visits: 3`，表示最多执行
+三次（首轮加两次自动返工）；没有技能变更时，`skills` 为可选产物且不产出。
+六个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-review`、`kw-orchestrate-design`、
 `kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-publish`。
 
 orchestrate 的关键约束：
@@ -335,10 +354,14 @@ orchestrate 的关键约束：
 - 安装范围直接取当前 kora-wf 驱动技能所在级别，不暴露 `target_scope` 参数，也不在项目级与
   用户级之间回退。
 - design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
-  节点、参数、分支和 `create` / `update` / `keep` 技能动作。
-- generate 的可选 validation 输入在首轮为 `null`，自动返工时读取上一轮报告。
-- publish 只使用 design 记录的当前驱动范围，先 dry-run。冲突时等待用户处理；成功后提示宿主
-  是否需要新开会话。
+  节点、参数、分支和 `create` / `update` / `keep` 技能动作。人读部分的节点执行规格是 generate
+  落地技能、validate 追溯核对的依据，不进入机器契约。
+- 返工节点通过可选自引用读取自己上一轮的产物：intake 读 `previous_goal`，generate 读
+  `previous_workflow` / `previous_skills`；首轮为 `null`。
+- intake 的可选 `goal_review` 与 generate 的可选 `validation` 首轮为 `null`，自动返工时读取上一轮
+  报告。design 读取必需的 `goal_review`，处理其中的建议级问题。
+- publish 只使用 design 记录的当前驱动范围：先组装 bundle 目录并 `kora-wf pack` 成 zip，再 dry-run。
+  冲突时等待用户处理；成功后提示宿主是否需要新开会话。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
 - `orchestrate` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
   `mode` 参数。
@@ -428,9 +451,9 @@ Step 字段：`seq`（从 1 连续）、`node`、`status`、`started_at`、`fini
 | `run_succeeded` | run 成功结束 | `run_id`、`outputs` |
 | `run_failed` | run 失败结束 | `run_id`、`node_id`、`error`、`outputs` |
 
-`lint` 是唯一不返回 `action` 的命令，输出
-`{ ok, workflow_id, problems }`，不创建 run、不写文件。`ok` 只表示没有 error；诊断中的 warning
-仍保留在 `problems` 供编排节点展示。
+CLI 的 `lint` 不走这套协议：不返回 `action`，输出
+`{ status, workflow, workflow_id, skills, target, problems }`，不创建 run、不写文件。`status` 只表示
+没有 error；诊断中的 warning 仍保留在 `problems` 供编排节点展示。
 
 `next` 是下一步子命令模板：不含脚本路径，由驱动技能拼 `node "<skill-dir>/scripts/run.mjs"`；
 确定部分（`run_id`、`ticket`、合法分支键）已填入，选择 status / 分支与占位符文本由 agent 负责。
@@ -489,7 +512,6 @@ interactions:
 | `advance` | 校验 ticket 与 head 状态、校验上报、扫描产物、计算事件、一次提交；终态 run 直接返回终态结果 |
 | `answer` | head 必须是 waiting 且 ticket 匹配；写入回答、head 变回 running、重写 context、返回 `execute_node` |
 | `retry` | 节点必须在有效时间线上执行过；该节点最后一个 step 及其后的有效 step 标记 `superseded_by`，再派发一次 |
-| `lint` | 只读加载指定 YAML，按 `lintChecks` 校验：`start` 的运行规则加命名约定，`--skills` 草稿技能再检查文档契约；不写 `.workflow/` |
 
 派发规划（`start` / `advance` / `retry` 共用）：
 
@@ -693,7 +715,7 @@ HTTP 状态恒为 200，结果只看 `code`；未命中 `/api/*` 一律 `code: 4
 
 1. board 固定监听 `127.0.0.1:4173`，端口被占用时启动失败。
 2. engine 的 CLI 层在写命令（`start` / `advance` / `answer` / `retry`）成功后调用
-   `notifyBoard(workspaceRoot, runId)`；`continue` 与 `lint` 不触发。
+   `notifyBoard(workspaceRoot, runId)`；`continue` 不触发。
 3. `notifyBoard` 向 `POST /api/notify` 发请求，超时 300ms；任何失败静默忽略，不影响命令输出与退出码。
 4. board 校验 `run_id` 格式，且 `workspace_root` 与自身工作目录一致（不一致直接成功返回，不广播），
    然后经 SSE 广播 `run-changed`。
@@ -763,7 +785,8 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 - 安装器先预检；任一目标路径类型冲突时零写入，返回 conflict 与退出码 2。
 - `--dry-run` 只输出计划；`--json` 输出机器可读结果。
 
-`kora-wf install --from <bundle>` 只安装 bundle，不同时装随包技能。格式：
+`kora-wf install --from <zip>` 只安装 bundle，不同时装随包技能。来源只接受本地 `.zip` 文件或
+http(s) 链接的 zip，目录需先 `kora-wf pack`；zip 解压到系统临时目录，安装结束后清理。格式：
 
 ```text
 bundle/
@@ -772,8 +795,14 @@ bundle/
     <skill-name>/SKILL.md
 ```
 
+zip 内 `workflow.yaml` 位于根目录，或位于唯一的顶层目录内；打包元数据（`__MACOSX/`、`.DS_Store`、
+`._*`、`Thumbs.db`）忽略，路径穿越、符号链接、加密、分卷与 ZIP64 格式拒绝。网络下载跟随重定向，
+超时 60 秒、大小上限 100 MB。
+
 bundle 安装规则：
 
+- bundle 只能以 zip 形式安装：`prepareBundleSource` 拒绝目录并提示先 `kora-wf pack`；解压只用
+  `node:zlib`，不引入第三方解压依赖。
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `orchestrate` 与保留技能名、技能存在于 bundle 或目标范围、bundle 内技能的文档契约。
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
@@ -782,6 +811,12 @@ bundle 安装规则：
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`replacedSkills`。
+
+`kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
+打包前按同一套 `bundleChecks` 校验 bundle 自洽，技能只认 bundle 内的，不回退到已安装技能；
+归档只写 `workflow.yaml` 与 `skills/**`，bundle 根目录的其他文件不进入 zip。输出路径必须以 `.zip`
+结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib` 的 deflate，条目名 UTF-8、
+时间戳固定，同样的 bundle 得到同样的字节。
 
 工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
 run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
@@ -821,9 +856,9 @@ node cli/dist/cli.js board                           # 当前目录启动 board
 
 | 范围 | 方式 |
 | --- | --- |
-| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、lint、技能契约） |
+| engine | `pnpm --filter @possicode/kora-wf-engine test`（vitest，调度、校验规则、技能契约） |
 | board server | `pnpm --filter @possicode/kora-wf-board-server test`（vitest，接口、派生、通知、静态回退、分层） |
-| cli | `pnpm --filter @possicode/kora-wf test`（vitest，随包安装、bundle 校验、预检与替换） |
+| cli | `pnpm --filter @possicode/kora-wf test`（vitest，lint、打包、随包安装、bundle 校验、预检与替换） |
 | 包边界 | 根 `pnpm test` 最后的 `scripts/check-package-graph.mjs` |
 | 全量 | `pnpm run typecheck && pnpm test && pnpm run build` |
 
@@ -837,7 +872,8 @@ board 手工走查：
 
 orchestrate 手工走查：
 
-1. 从零新建一个使用新技能的周报工作流，确认目标、节点图和 dry-run 清单。
+1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标、骨架、执行规格和 dry-run 清单；
+   目标缺少质量关卡或定稿确认时，review 经 `gaps` 退回 intake。
 2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
 3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
 4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。

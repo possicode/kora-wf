@@ -11,10 +11,11 @@ import path from "node:path";
 import { Command } from "commander";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerInstallCommand } from "../src/commands/install.ts";
+import { packBundle } from "../src/bundle/pack.ts";
 import {
   installWorkflowAssets,
   loadBundle,
-} from "../src/installer.ts";
+} from "../src/install/installer.ts";
 
 const temporaryRoots: string[] = [];
 const originalCwd = process.cwd();
@@ -263,6 +264,7 @@ describe("bundle installation", () => {
       workflow: workflow("weekly-report", "kw-weekly-report-writer"),
       skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
     });
+    const archive = await packToZip(bundle);
     const target = await createTarget();
     process.chdir(target);
     let stdout = "";
@@ -279,7 +281,7 @@ describe("bundle installation", () => {
       "kora-wf",
       "install",
       "--from",
-      bundle,
+      archive,
       "--scope",
       "project",
       "--json",
@@ -301,6 +303,7 @@ describe("bundle installation", () => {
       workflow: workflow("weekly-report", "kw-weekly-report-writer"),
       skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
     });
+    const archive = await packToZip(bundle);
     const target = await createTarget();
     const workflowsPath = path.join(
       target,
@@ -325,7 +328,7 @@ describe("bundle installation", () => {
       "kora-wf",
       "install",
       "--from",
-      bundle,
+      archive,
       "--scope",
       "project",
       "--json",
@@ -361,6 +364,13 @@ async function createBundle({
     }
   }
   return root;
+}
+
+/** `install --from` 只接受 zip，先把测试用的 bundle 目录打包。 */
+async function packToZip(bundle: string): Promise<string> {
+  const archive = path.join(await createTemporaryRoot("archive"), "bundle.zip");
+  await packBundle({ bundleRoot: bundle, output: archive });
+  return archive;
 }
 
 async function createTarget(skills: Record<string, string> = {}): Promise<string> {
