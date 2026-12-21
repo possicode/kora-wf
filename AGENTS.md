@@ -57,6 +57,9 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 - 内置编排工作流 `orchestrate` 的 id 与 `kw-orchestrate-*` 技能名保留：用户工作流不能占用该
   id，也不能使用这些技能名。按 `kw-<workflow全称>-<节点简写>` 新建的节点技能归所属 workflow
   所有，不跨 workflow 复用。
+- 外部技能不是节点技能：节点通过 `uses` 声明依赖的传统技能（保留原名与原文），不要求 `kw-` 命名，
+  不适用节点文档契约，不放入 `skills/`；节点仍由本 workflow 的 `kw-` 适配技能承担输入输出与结果
+  判定，适配技能正文必须用反引号写出每个外部技能名。bundle 的外部技能快照放在 `external/`。
 - `context.yaml`、`output_directory`、`run.json`、ticket 汇报协议和通用 `status` 协议
   只能由 `kora-wf` 声明，节点技能禁止重复。
 - workflow YAML 是运行时输入输出绑定的唯一来源；节点技能中的输入输出名称必须与其完全一致。

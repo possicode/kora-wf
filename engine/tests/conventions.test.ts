@@ -44,12 +44,26 @@ describe("naming conventions", () => {
     expect(codes(matched, [skillNamePattern])).toEqual([]);
   });
 
-  it("rejects reserved workflow ids and reserved skills", () => {
+  it("rejects reserved skills and reserved external skill uses", () => {
     const yaml = `id: orchestrate\nnodes:\n  - id: a\n    skill: kw-orchestrate-intake\n`;
     expect(runChecks(parse(yaml), [reservedNames])).toEqual([
       expect.objectContaining({ code: "reserved_workflow_id", path: "id" }),
       expect.objectContaining({ code: "reserved_skill_name", node_id: "a", path: "nodes[0].skill" }),
     ]);
+    const external = `id: w\nnodes:\n  - id: a\n    skill: kw-w-writer\n    uses: [kora-wf]\n`;
+    expect(runChecks(parse(external), [reservedNames])).toEqual([
+      expect.objectContaining({
+        code: "reserved_skill_name",
+        node_id: "a",
+        path: "nodes[0].uses[0]",
+      }),
+    ]);
+  });
+
+  it("keeps external skill uses outside node skill naming rules", () => {
+    const yaml = `id: w\nnodes:\n  - id: a\n    skill: kw-w-writer\n    uses: [antv-g2-chart]\n`;
+    expect(codes(yaml, [skillNamePattern])).toEqual([]);
+    expect(codes(yaml, [reservedNames])).toEqual([]);
   });
 });
 
@@ -87,5 +101,16 @@ describe("skill doc contract", () => {
     expect(codes(NODE, [skillDocs(() => undefined)])).toEqual([]);
     expect(codes(NODE, [skillDocs(() => "broken")])).toContain("skill_doc_missing_section");
     expect(runChecks(parse(NODE), [skillDocs(() => valid)])).toEqual([]);
+  });
+
+  it("requires the adapter skill to reference declared external skills", () => {
+    const withExternal = {
+      ...expectation,
+      externals: ["antv-g2-chart"],
+    };
+    expect(inspectSkillDoc(valid, withExternal)).toEqual([
+      expect.objectContaining({ code: "skill_doc_missing_external" }),
+    ]);
+    expect(inspectSkillDoc(`${valid}\n调用 \`antv-g2-chart\`。\n`, withExternal)).toEqual([]);
   });
 });

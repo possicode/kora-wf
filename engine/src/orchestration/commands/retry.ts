@@ -35,6 +35,7 @@ export async function retryRun(env: EngineEnv, input: RetryInput): Promise<RunPr
     const rewound: RunEvent = { type: RunEventType.REWOUND, fromSeq: previous.seq };
     const plan = await planDispatch({ ...run, state: applyEvent(run.state, rewound) }, node, at, {
       ignoreVisitLimit: true,
+      resolveExternalSkill: env.resolveExternalSkill,
     });
 
     await persist(run, [rewound, ...plan.events], plan.step);

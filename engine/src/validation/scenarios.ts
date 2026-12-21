@@ -2,6 +2,7 @@ import type { WorkflowCheck } from "../definition/check.ts";
 import { reservedNames, skillDocs, skillNamePattern } from "./conventions/index.ts";
 import {
   boundedLoops,
+  externalSkillsExist,
   graphChecks,
   skillsExist,
   validReferences,
@@ -26,6 +27,7 @@ import {
  * | -------------------------- | ----- | -------- | ---- | ------ |
  * | 图 / 引用 / 循环           | ✓     |          | ✓    | ✓      |
  * | 技能存在（需 skillExists） | ✓     |          | ✓    | ✓      |
+ * | 外部技能存在（需 resolveExternalSkill） | ✓ |  | ✓ | ✓ |
  * | id = 文件名                | ✓     |          |      |        |
  * | 命名约定                   |       |          | ✓    | ✓      |
  * | 技能文档（需 readSkill）   |       |          | ✓    | ✓      |
@@ -36,6 +38,9 @@ import {
 /** 节点执行者是否存在；由宿主判断，engine 只把 skill 当作不透明名称。 */
 type SkillExists = (skill: string) => boolean;
 
+/** 把节点 uses 的外部技能解析为技能目录路径；不存在返回 undefined。 */
+type ResolveExternalSkill = (skill: string) => string | undefined;
+
 /** 读取需要检查文档契约的技能；返回 undefined 表示跳过该技能。 */
 type ReadSkill = (skill: string) => string | undefined;
 
@@ -43,18 +48,24 @@ export interface StartCheckOptions {
   /** 按名称加载的工作流名，即文件名；要求与工作流 id 一致。 */
   name: string;
   skillExists?: SkillExists | undefined;
+  resolveExternalSkill?: ResolveExternalSkill | undefined;
 }
 
 /**
  * start：能运行的最低要求。不检查命名约定，手写的非 `kw-` 工作流仍可运行。
  * 图有缺口时 runChecks 在前一阶段停止，后续规则不会报出连带噪音。
  */
-export function startChecks({ name, skillExists }: StartCheckOptions): WorkflowCheck[] {
+export function startChecks({
+  name,
+  skillExists,
+  resolveExternalSkill,
+}: StartCheckOptions): WorkflowCheck[] {
   return [
     ...graphChecks,
     validReferences,
     boundedLoops,
     ...(skillExists ? [skillsExist(skillExists)] : []),
+    ...(resolveExternalSkill ? [externalSkillsExist(resolveExternalSkill)] : []),
     workflowIdMatches(name),
   ];
 }
@@ -69,6 +80,7 @@ export const snapshotChecks: readonly WorkflowCheck[] = [];
 export interface LintCheckOptions {
   /** 草稿目录优先，再回退到宿主安装。 */
   skillExists?: SkillExists | undefined;
+  resolveExternalSkill?: ResolveExternalSkill | undefined;
   /** 只读草稿目录中的技能；未随草稿提供的已安装技能不在本次检查范围内。 */
   readSkill?: ReadSkill | undefined;
 }
@@ -77,12 +89,17 @@ export interface LintCheckOptions {
  * lint 与 bundle 安装共用的规则：start 的运行规则加命名约定与技能文档契约，由 `bundleChecks` 复用。
  * 不检查 id 与文件名：草稿文件名不一定对应 id。
  */
-export function lintChecks({ skillExists, readSkill }: LintCheckOptions): WorkflowCheck[] {
+export function lintChecks({
+  skillExists,
+  resolveExternalSkill,
+  readSkill,
+}: LintCheckOptions): WorkflowCheck[] {
   return [
     ...graphChecks,
     validReferences,
     boundedLoops,
     ...(skillExists ? [skillsExist(skillExists)] : []),
+    ...(resolveExternalSkill ? [externalSkillsExist(resolveExternalSkill)] : []),
     skillNamePattern,
     reservedNames,
     ...(readSkill ? [skillDocs(readSkill)] : []),
@@ -92,6 +109,8 @@ export function lintChecks({ skillExists, readSkill }: LintCheckOptions): Workfl
 export interface BundleCheckOptions {
   /** bundle 内技能，或目标范围内已安装的技能。 */
   skillExists?: SkillExists | undefined;
+  /** 解析节点 uses 的外部技能；pack 与 bundle 安装只认 bundle 的 external/。 */
+  resolveExternalSkill?: ResolveExternalSkill | undefined;
   /** 只读 bundle 内技能；目标范围内已安装的技能不检查文档。 */
   readSkill?: ReadSkill | undefined;
 }

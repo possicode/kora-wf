@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
@@ -151,6 +151,68 @@ describe("linear run", () => {
       "build",
     );
     expect((await readContext(build)).workspace_root).toBe(root);
+  });
+});
+
+describe("external skill context", () => {
+  const CHART = `id: chart
+nodes:
+  - id: render
+    skill: kw-chart-render
+    uses: [antv-g2-chart]
+    outputs:
+      chart: { path: chart.md }
+`;
+
+  it("rejects missing external skills and exposes resolved paths in context", async () => {
+    const root = await createRoot({ chart: CHART });
+    await expect(start(root, "chart")).rejects.toThrow(/missing external skill "antv-g2-chart"/);
+
+    const externalDir = path.join(root, ".agents", "skills", "antv-g2-chart");
+    await mkdir(externalDir, { recursive: true });
+    await writeFile(path.join(externalDir, "SKILL.md"), "# external\n");
+    const render = expectExecute(await start(root, "chart"), "render");
+    expect((await readContext(render)).external_skills).toEqual([
+      { name: "antv-g2-chart", path: externalDir },
+    ]);
+
+    const asked = expectRequest(
+      await act(root, render, {}, { status: "waiting", question: "which data?" }),
+      "render",
+    );
+    const resumed = expectExecute(await answer(root, asked, "sales"), "render");
+    expect((await readContext(resumed)).external_skills).toEqual([
+      { name: "antv-g2-chart", path: externalDir },
+    ]);
+    expect(await act(root, resumed, { "chart.md": "chart" })).toMatchObject({
+      action: EngineAction.RUN_SUCCEEDED,
+    });
+  });
+
+  it("fails dispatch when an external skill becomes unavailable", async () => {
+    const root = await createRoot({
+      two: `id: two
+nodes:
+  - id: first
+    skill: kw-two-first
+    next: second
+  - id: second
+    skill: kw-two-second
+    uses: [antv-g2-chart]
+`,
+    });
+    const externalDir = path.join(root, ".agents", "skills", "antv-g2-chart");
+    await mkdir(externalDir, { recursive: true });
+    await writeFile(path.join(externalDir, "SKILL.md"), "# external\n");
+    const first = expectExecute(await start(root, "two"), "first");
+    await rm(externalDir, { recursive: true, force: true });
+
+    const failed = await act(root, first);
+    expect(failed).toMatchObject({
+      action: EngineAction.RUN_FAILED,
+      node_id: "second",
+      error: expect.stringMatching(/unavailable external skill.*antv-g2-chart/),
+    });
   });
 });
 

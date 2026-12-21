@@ -35,7 +35,7 @@ export {
 // ─── 工作流定义 ─────────────────────────────────────────────────────────────
 
 export type { ParamSpec, Workflow, WorkflowNode } from "./definition/schema.ts";
-export { WORKFLOW_NAME } from "./definition/schema.ts";
+export { EXTERNAL_SKILL_NAME, WORKFLOW_NAME } from "./definition/schema.ts";
 export { listWorkflows } from "./definition/source.ts";
 
 // ─── 工作流校验 ─────────────────────────────────────────────────────────────
@@ -50,6 +50,12 @@ export type { BundleCheckOptions } from "./validation/scenarios.ts";
 
 // ─── 领域类型 ───────────────────────────────────────────────────────────────
 
-export type { ArtifactRecord, ArtifactType, Interaction, OutputSpec } from "./protocol/context.ts";
+export type {
+  ArtifactRecord,
+  ArtifactType,
+  ExternalSkillRef,
+  Interaction,
+  OutputSpec,
+} from "./protocol/context.ts";
 export type { JsonValue } from "./protocol/json.ts";
 export type { WorkflowSummary } from "./protocol/commands.ts";

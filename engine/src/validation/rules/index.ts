@@ -15,5 +15,5 @@ export {
 } from "./graph.ts";
 export { boundedLoops } from "./loops.ts";
 export { validReferences } from "./references.ts";
-export { skillsExist } from "./skills.ts";
+export { externalSkillsExist, skillsExist } from "./skills.ts";
 export { workflowIdMatches } from "./workflow-id.ts";

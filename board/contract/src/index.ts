@@ -49,6 +49,7 @@ export interface BoardOverview {
   runs: RunSummary[];
 }
 
+/** 列表与详情共用的 run 摘要；`title` 是用户可见的运行标题。 */
 export interface RunSummary {
   run_id: string;
   title: string;

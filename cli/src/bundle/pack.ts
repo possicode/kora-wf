@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import {
   mkdir,
   readFile,
-  readdir,
   rename,
   rm,
   writeFile,
@@ -11,8 +10,15 @@ import {
 import path from "node:path";
 import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 import { lstatOrUndefined } from "../shared/fs.ts";
+import { digestSkillDirectory, listSkillFiles } from "../shared/skill-digest.ts";
 import { type ZipFile, createZip } from "../shared/zip.ts";
-import { bundleWorkflowError, readBundleSkills } from "./read.ts";
+import {
+  EXTERNAL_LOCK_FILE,
+  type ExternalLock,
+  bundleWorkflowError,
+  readBundleExternalSkills,
+  readBundleSkills,
+} from "./read.ts";
 
 export interface PackOptions {
   bundleRoot: string;
@@ -27,13 +33,15 @@ export interface PackResult {
   output: string;
   workflowId: string;
   skills: string[];
+  externalSkills: string[];
   files: string[];
   bytes: number;
 }
 
 /**
  * 把 bundle 打包成 zip。打包前按安装时的同一套规则校验 bundle 自洽
- * （图与引用、命名约定、技能文档契约），技能只认 bundle 内的，不参考已安装技能。
+ * （图与引用、命名约定、技能文档契约、外部技能快照），技能只认 bundle 内的，不参考已安装技能。
+ * 外部技能快照必须位于 `external/`，其摘要清单在打包时生成并写入 zip。
  */
 export async function packBundle({
   bundleRoot,
@@ -51,12 +59,19 @@ export async function packBundle({
   }
   const workflowText = await readFile(workflowPath, "utf8");
   const skills = await readBundleSkills(root);
+  const externalSkills = await readBundleExternalSkills(root);
+  const overlap = skills.filter((skill) => externalSkills.includes(skill));
+  if (overlap.length > 0) {
+    throw new Error(`external 中的技能不能与 skills 重名：${overlap.join("、")}`);
+  }
 
   const bundled = new Set(skills);
+  const externalSet = new Set(externalSkills);
   const inspection = inspectWorkflowText(
     workflowText,
     bundleChecks({
       skillExists: (skill) => bundled.has(skill),
+      resolveExternalSkill: (skill) => (externalSet.has(skill) ? skill : undefined),
       readSkill: (skill) =>
         bundled.has(skill)
           ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
@@ -64,17 +79,46 @@ export async function packBundle({
     }),
   );
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
-  const workflowId = inspection.workflow.id;
+  const { workflow } = inspection;
+  const workflowId = workflow.id;
+
+  const usedExternal = new Set(workflow.nodes.flatMap((node) => node.uses));
+  const unusedExternal = externalSkills.filter((skill) => !usedExternal.has(skill));
+  if (unusedExternal.length > 0) {
+    throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
+  }
+
+  const lock: ExternalLock = { schema_version: 1, skills: {} };
+  for (const skill of externalSkills) {
+    lock.skills[skill] = {
+      digest: await digestSkillDirectory(path.join(root, "external", skill)),
+    };
+  }
 
   const files: ZipFile[] = [{ name: "workflow.yaml", data: Buffer.from(workflowText) }];
   for (const skill of skills) {
     const skillRoot = path.join(root, "skills", skill);
-    for (const relative of await listFiles(skillRoot)) {
+    for (const relative of await listSkillFiles(skillRoot)) {
       files.push({
         name: `skills/${skill}/${relative}`,
         data: await readFile(path.join(skillRoot, ...relative.split("/"))),
       });
     }
+  }
+  for (const skill of externalSkills) {
+    const skillRoot = path.join(root, "external", skill);
+    for (const relative of await listSkillFiles(skillRoot)) {
+      files.push({
+        name: `external/${skill}/${relative}`,
+        data: await readFile(path.join(skillRoot, ...relative.split("/"))),
+      });
+    }
+  }
+  if (externalSkills.length > 0) {
+    files.push({
+      name: EXTERNAL_LOCK_FILE,
+      data: Buffer.from(`${JSON.stringify(lock, null, 2)}\n`),
+    });
   }
 
   const outputPath = path.resolve(output ?? `${workflowId}.zip`);
@@ -94,26 +138,10 @@ export async function packBundle({
     output: outputPath,
     workflowId,
     skills,
+    externalSkills,
     files: files.map((file) => file.name),
     bytes: archive.length,
   };
-}
-
-/** 归档内路径按 `/` 排序，保证同样的 bundle 得到同样的 zip。 */
-async function listFiles(directory: string, prefix = ""): Promise<string[]> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const files: string[] = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-    if (entry.isDirectory()) {
-      files.push(...(await listFiles(path.join(directory, entry.name), relative)));
-    } else if (entry.isFile()) {
-      files.push(relative);
-    } else {
-      throw new Error(`bundle 包含不支持的链接或特殊文件：${path.join(directory, entry.name)}`);
-    }
-  }
-  return files;
 }
 
 async function writeAtomically(filePath: string, data: Buffer): Promise<void> {

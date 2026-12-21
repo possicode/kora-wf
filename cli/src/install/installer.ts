@@ -13,11 +13,18 @@ import {
 import path from "node:path";
 import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
-import { bundleWorkflowError, readBundleSkills } from "../bundle/read.ts";
+import {
+  EXTERNAL_LOCK_FILE,
+  bundleWorkflowError,
+  readBundleExternalSkills,
+  readBundleSkills,
+  readExternalLock,
+} from "../bundle/read.ts";
 import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
+import { digestSkillDirectory } from "../shared/skill-digest.ts";
 import { isPlainName } from "../shared/skill-name.ts";
 
-export type AssetMode = "merge" | "replace-directory";
+export type AssetMode = "merge" | "replace-directory" | "install-external";
 
 export interface Asset {
   source: string;
@@ -38,6 +45,7 @@ export interface InstallResult {
   createdFiles: string[];
   updatedFiles: string[];
   replacedDirectories: string[];
+  reusedDirectories: string[];
   conflicts: InstallConflict[];
 }
 
@@ -47,12 +55,15 @@ export interface InstallOptions {
   dryRun?: boolean;
   /** 省略时安装随包 skills 目录。 */
   assets?: readonly Asset[];
+  /** 外部技能已存在且摘要不同时是否允许覆盖；默认按冲突处理。 */
+  updateExternal?: boolean;
 }
 
 export interface BundleLoadResult {
   assets: Asset[];
   workflowId: string;
   skills: string[];
+  externalSkills: string[];
 }
 
 const DEFAULT_ASSETS: readonly Asset[] = [
@@ -72,6 +83,7 @@ export async function installWorkflowAssets({
   targetRoot,
   dryRun = false,
   assets = DEFAULT_ASSETS,
+  updateExternal = false,
 }: InstallOptions): Promise<InstallResult> {
   const source = path.resolve(sourceRoot);
   const target = path.resolve(targetRoot);
@@ -83,11 +95,19 @@ export async function installWorkflowAssets({
     createdFiles: [],
     updatedFiles: [],
     replacedDirectories: [],
+    reusedDirectories: [],
     conflicts: [],
   };
   const plan: PlanOperation[] = [];
   const plannedDirectories = new Set<string>();
-  const planning = { sourceRoot: source, targetRoot: target, result, plan, plannedDirectories };
+  const planning = {
+    sourceRoot: source,
+    targetRoot: target,
+    result,
+    plan,
+    plannedDirectories,
+    updateExternal,
+  };
 
   const targetStats = await lstatOrUndefined(target);
   if (targetStats && !targetStats.isDirectory()) {
@@ -110,6 +130,14 @@ export async function installWorkflowAssets({
         continue;
       }
       await planReplaceDirectory(planning, assetSource, destination);
+      continue;
+    }
+    if (mode === "install-external") {
+      if (!stats.isDirectory()) {
+        result.conflicts.push({ path: assetSource, reason: "外部技能源必须是目录" });
+        continue;
+      }
+      await planExternalDirectory(planning, assetSource, destination);
       continue;
     }
 
@@ -153,18 +181,26 @@ export async function loadBundle(
   const workflowText = await readFile(workflowPath, "utf8");
 
   const skillDirectories = await readBundleSkills(root);
+  const externalSkillDirectories = await readBundleExternalSkills(root);
+  const overlap = skillDirectories.filter((skill) => externalSkillDirectories.includes(skill));
+  if (overlap.length > 0) {
+    throw new Error(`external 中的技能不能与 skills 重名：${overlap.join("、")}`);
+  }
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
   }
 
   const bundledSkills = new Set(skillDirectories);
+  const bundledExternal = new Set(externalSkillDirectories);
   const inspection = inspectWorkflowText(
     workflowText,
     bundleChecks({
       skillExists: (skill) =>
         bundledSkills.has(skill) ||
         (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),
+      resolveExternalSkill: (skill) =>
+        bundledExternal.has(skill) ? path.join(root, "external", skill) : undefined,
       readSkill: (skill) =>
         bundledSkills.has(skill)
           ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
@@ -174,18 +210,59 @@ export async function loadBundle(
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
   const workflowId = inspection.workflow.id;
 
+  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.uses));
+  const unusedExternal = externalSkillDirectories.filter((skill) => !usedExternal.has(skill));
+  if (unusedExternal.length > 0) {
+    throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
+  }
+
+  await verifyExternalLock(root, externalSkillDirectories);
+
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
     destination: path.join(".agents", "skills", skill),
     mode: "replace-directory",
   }));
+  for (const skill of externalSkillDirectories) {
+    assets.push({
+      source: path.join("external", skill),
+      destination: path.join(".agents", "skills", skill),
+      mode: "install-external",
+    });
+  }
   assets.push({
     source: "workflow.yaml",
     destination: path.join(".agents", "skills", "kora-wf", "workflows", `${workflowId}.yaml`),
     mode: "merge",
   });
 
-  return { assets, workflowId, skills: skillDirectories };
+  return {
+    assets,
+    workflowId,
+    skills: skillDirectories,
+    externalSkills: externalSkillDirectories,
+  };
+}
+
+/** 校验 zip 中的 external.lock.json 与 external/ 快照一致；没有清单或没有外部技能时跳过。 */
+async function verifyExternalLock(root: string, externalSkills: readonly string[]): Promise<void> {
+  const lock = await readExternalLock(root);
+  if (lock === undefined) return;
+  const locked = Object.keys(lock.skills).sort();
+  const actual = [...externalSkills].sort();
+  if (locked.join("\n") !== actual.join("\n")) {
+    throw new Error(
+      `${EXTERNAL_LOCK_FILE} 的外部技能与 external/ 不一致：清单 [${locked.join(", ")}]，快照 [${actual.join(", ")}]`,
+    );
+  }
+  for (const skill of externalSkills) {
+    const digest = await digestSkillDirectory(path.join(root, "external", skill));
+    if (digest !== lock.skills[skill]?.digest) {
+      throw new Error(
+        `${EXTERNAL_LOCK_FILE} 中技能 "${skill}" 的摘要与 external/ 快照不一致`,
+      );
+    }
+  }
 }
 
 interface PlanningContext {
@@ -194,6 +271,7 @@ interface PlanningContext {
   result: InstallResult;
   plan: PlanOperation[];
   plannedDirectories: Set<string>;
+  updateExternal: boolean;
 }
 
 type PlanOperation =
@@ -245,6 +323,53 @@ async function planMergeFile(
   if (destinationStats) planning.result.updatedFiles.push(relative);
   else planning.result.createdFiles.push(relative);
   planning.plan.push({ kind: "merge-file", source: sourcePath, destination: destinationPath });
+}
+
+async function planExternalDirectory(
+  planning: PlanningContext,
+  sourceDirectory: string,
+  destinationDirectory: string,
+): Promise<void> {
+  if (!(await ensureDirectory(planning, path.dirname(destinationDirectory)))) return;
+
+  const destinationStats = await lstatOrUndefined(destinationDirectory);
+  if (destinationStats) {
+    if (!destinationStats.isDirectory()) {
+      planning.result.conflicts.push({
+        path: destinationDirectory,
+        reason: "外部技能目标已存在且不是目录",
+      });
+      return;
+    }
+    let same = false;
+    try {
+      const [sourceDigest, destinationDigest] = await Promise.all([
+        digestSkillDirectory(sourceDirectory),
+        digestSkillDirectory(destinationDirectory),
+      ]);
+      same = sourceDigest === destinationDigest;
+    } catch (error) {
+      planning.result.conflicts.push({
+        path: destinationDirectory,
+        reason: `无法比较外部技能摘要：${error instanceof Error ? error.message : String(error)}`,
+      });
+      return;
+    }
+    if (same) {
+      planning.result.reusedDirectories.push(
+        relativePath(planning.targetRoot, destinationDirectory),
+      );
+      return;
+    }
+    if (!planning.updateExternal) {
+      planning.result.conflicts.push({
+        path: destinationDirectory,
+        reason: "外部技能已存在且内容不同；加 --update-external 覆盖",
+      });
+      return;
+    }
+  }
+  await planReplaceDirectory(planning, sourceDirectory, destinationDirectory);
 }
 
 async function planReplaceDirectory(
