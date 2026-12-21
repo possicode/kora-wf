@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { KoraCloseIcon } from "@src/icons";
 import { IconButton } from "./icon-button";
 
@@ -11,6 +12,8 @@ interface Props {
 /**
  * 弹窗外壳：遮罩点击与 Esc 关闭（行为与旧版一致）。
  * 遮罩与面板为兄弟节点，点击面板不冒泡；浮层表面 c13 + popover 阴影与遮罩拉开层次，不叠描边。
+ * 通过 portal 挂到 body，脱离页面里的滚动容器：否则固定定位的弹窗仍在滚动容器内，
+ * 滚轮落在遮罩上时会沿祖先链把背后的列表滚走。
  */
 export function Modal({ title, onClose, children }: Props): ReactElement {
 	const panelRef = useRef<HTMLDivElement>(null);
@@ -25,7 +28,7 @@ export function Modal({ title, onClose, children }: Props): ReactElement {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [onClose]);
 
-	return (
+	return createPortal(
 		<div className="fixed inset-0 z-50 flex items-center justify-center p-6">
 			<div className="animate-dialog-mask-enter absolute inset-0 bg-black/40" onClick={onClose} />
 			<div
@@ -44,6 +47,7 @@ export function Modal({ title, onClose, children }: Props): ReactElement {
 				</header>
 				<div className="overflow-y-auto px-6 pt-4 pb-6 text-sm text-c07">{children}</div>
 			</div>
-		</div>
+		</div>,
+		document.body,
 	);
 }
