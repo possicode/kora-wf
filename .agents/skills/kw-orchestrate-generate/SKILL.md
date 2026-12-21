@@ -25,7 +25,7 @@ description: 按已确认设计中的机器契约和节点执行规格，生成 
 
 ### 输出
 
-- `workflow`：完整定义。节点、参数、引用、分支、`uses`、`max_visits` 和产物与机器契约一一对应。
+- `workflow`：完整定义。节点、参数、引用、分支、`skill_dependencies`、`max_visits` 和产物与机器契约一一对应。
 - `skills`：所有 `create` / `update` 节点的完整技能目录；没有这类节点时为 `null`。
 
 ## 执行要求
@@ -36,7 +36,7 @@ description: 按已确认设计中的机器契约和节点执行规格，生成 
 2. 每个新建或修改的技能都从本技能目录的 `templates/SKILL.md` 复制，然后替换 frontmatter 和正文。
    模板缺失时失败，不凭记忆手写。目录名、frontmatter `name` 与定义中的 skill 三者完全一致。
    `keep` 节点不产出技能，也不改动其技能内容。外部技能不是节点技能：不新建、不修改、不复制
-   外部技能目录，只在 workflow 定义的 `uses` 中原样声明。节点声明 `uses` 时，适配技能正文必须用
+   外部技能目录，只在 workflow 定义的 `skill_dependencies` 中原样声明。节点声明 `skill_dependencies` 时，适配技能正文必须用
    反引号写出每个外部技能名，并写清调用方式、输入传递与输出转换。
 3. 执行规格逐条落地：
    - 职责与边界写进首段；

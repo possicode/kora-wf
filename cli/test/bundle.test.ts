@@ -651,13 +651,15 @@ async function createTarget(skills: Record<string, string> = {}): Promise<string
   return root;
 }
 
-function workflow(id: string, skill: string, uses: readonly string[] = []): string {
+function workflow(id: string, skill: string, externalSkillNames: readonly string[] = []): string {
   return [
     `id: ${id}`,
     "nodes:",
     "  - id: only",
     `    skill: ${skill}`,
-    ...(uses.length > 0 ? [`    uses: [${uses.join(", ")}]`] : []),
+    ...(externalSkillNames.length > 0
+      ? [`    skill_dependencies: [${externalSkillNames.join(", ")}]`]
+      : []),
     "",
   ].join("\n");
 }

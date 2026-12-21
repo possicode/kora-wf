@@ -26,7 +26,7 @@ export interface SkillDocExpectation {
   /** 节点产物的声明路径；含 `.` 或 `/` 的路径不能出现在文档中。 */
   outputPaths: readonly string[];
   branches: readonly string[];
-  /** 节点 uses 声明的外部技能；适配技能正文必须逐一点名。 */
+  /** 节点 skill_dependencies 声明的外部技能；适配技能正文必须逐一点名。 */
   externals?: readonly string[];
 }
 
@@ -158,7 +158,7 @@ function expectationOf(node: WorkflowNode): SkillDocExpectation {
     outputs: Object.keys(node.outputs),
     outputPaths: Object.values(node.outputs).map((output) => output.path),
     branches: Object.keys(node.branch ?? {}),
-    externals: node.uses,
+    externals: node.skill_dependencies,
   };
 }
 

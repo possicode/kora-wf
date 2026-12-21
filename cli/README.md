@@ -76,7 +76,7 @@ bundle/
   workflow.yaml
   skills/                  可选；workflow 自有适配技能，没有技能变更时省略（存在时不能为空）
     <skill-name>/SKILL.md
-  external/                可选；节点 uses 声明的外部技能快照，保留原名（存在时不能为空）
+  external/                可选；节点 skill_dependencies 声明的外部技能快照，保留原名（存在时不能为空）
     <external-skill>/SKILL.md
 ```
 
@@ -89,10 +89,10 @@ zip 内目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于
   （驱动技能、`orchestrate` 的编排节点技能与节点技能模板）。
 - 除驱动技能 `kora-wf` 外，节点技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配 `^kw-[a-z][a-z0-9-]*$`；
   `external/` 中的外部技能保留原名，匹配 `^[a-z][a-z0-9_-]*$` 且不能是保留技能名或与 `skills/` 重名。
-- workflow 引用的每个节点技能必须位于 bundle 或目标 `.agents/skills/`，`uses` 引用的外部技能必须位于
-  bundle 的 `external/`，且 `external/` 不能有未被 `uses` 引用的技能；目标也必须先安装 kora-wf。
+- workflow 引用的每个节点技能必须位于 bundle 或目标 `.agents/skills/`，`skill_dependencies` 引用的外部技能必须位于
+  bundle 的 `external/`，且 `external/` 不能有未被 `skill_dependencies` 引用的技能；目标也必须先安装 kora-wf。
 - bundle 内的节点技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定，
-  以及提及 `uses` 中的外部技能）；外部技能不检查文档契约。
+  以及提及 `skill_dependencies` 中的外部技能）；外部技能不检查文档契约。
 - bundle 中的外部技能与节点技能一样按完整目录替换安装：目标不存在或空目录时创建，已存在时整目录替换并删除旧文件；
   bundle 未包含的其它技能与 workflow 保留。
 - zip 会解压到系统临时目录，安装（含失败和 `--dry-run`）结束后删除；`__MACOSX/`、`.DS_Store`、`._*`
@@ -118,7 +118,7 @@ kora-wf lint ./workflow.yaml --target /path/to/project --json
 - `--skills <dir>`：草稿技能目录。节点技能优先在这里查找，并检查其 `SKILL.md` 是否符合节点技能契约；
   不在草稿中的节点技能回退到 `--target` 的已安装目录判断存在性（不检查文档契约）。
 - `--target <dir>`：技能安装根目录，节点技能与外部技能都按 `<dir>/.agents/skills/<skill>/SKILL.md` 判断；
-  `uses` 的外部技能先查 `--skills` 草稿目录，再回退这里；默认当前目录。这里只判断存在性，不检查文档契约。
+  `skill_dependencies` 的外部技能先查 `--skills` 草稿目录，再回退这里；默认当前目录。这里只判断存在性，不检查文档契约。
 - `--json` 输出 `status`、`workflow`、`workflow_id`、`skills`、`target`、`problems`。
 
 `problems` 的每项含 `code`、`severity`、`message`，可以带 `node_id` 或 `path`。按 `code` 判断问题类型，
@@ -139,7 +139,7 @@ kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
 - `--json` 输出 `status`、`bundle`、`output`、`workflow_id`、`skills`、`external_skills`、`files`、`bytes`。
 
 打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、节点技能存在性与技能文档契约，
-以及 `uses` 与 `external/` 快照的一一对应；节点技能只认 bundle 内的，外部技能只认 bundle 的 `external/`，
+以及 `skill_dependencies` 与 `external/` 快照的一一对应；节点技能只认 bundle 内的，外部技能只认 bundle 的 `external/`，
 都不回退到已安装技能。zip 只包含 `workflow.yaml`、`skills/**`、`external/**`，同样的 bundle 产出同样的字节。
 
 ## `kora-wf board`

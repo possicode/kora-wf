@@ -193,7 +193,7 @@ export async function loadBundle(
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
   const workflowId = inspection.workflow.id;
 
-  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.uses));
+  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.skill_dependencies));
   const unusedExternal = externalSkillDirectories.filter((skill) => !usedExternal.has(skill));
   if (unusedExternal.length > 0) {
     throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);

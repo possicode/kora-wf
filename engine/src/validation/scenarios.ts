@@ -38,7 +38,7 @@ import {
 /** 节点执行者是否存在；由宿主判断，engine 只把 skill 当作不透明名称。 */
 type SkillExists = (skill: string) => boolean;
 
-/** 把节点 uses 的外部技能解析为技能目录路径；不存在返回 undefined。 */
+/** 把节点 skill_dependencies 的外部技能解析为技能目录路径；不存在返回 undefined。 */
 type ResolveExternalSkill = (skill: string) => string | undefined;
 
 /** 读取需要检查文档契约的技能；返回 undefined 表示跳过该技能。 */
@@ -109,7 +109,7 @@ export function lintChecks({
 export interface BundleCheckOptions {
   /** bundle 内技能，或目标范围内已安装的技能。 */
   skillExists?: SkillExists | undefined;
-  /** 解析节点 uses 的外部技能；pack 与 bundle 安装只认 bundle 的 external/。 */
+  /** 解析节点 skill_dependencies 的外部技能；pack 与 bundle 安装只认 bundle 的 external/。 */
   resolveExternalSkill?: ResolveExternalSkill | undefined;
   /** 只读 bundle 内技能；目标范围内已安装的技能不检查文档。 */
   readSkill?: ReadSkill | undefined;

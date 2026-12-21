@@ -119,7 +119,7 @@ export const nodeSchema = z
     /** 执行者名称，对 engine 不透明。 */
     skill: z.string().min(1),
     /** 节点适配技能依赖的外部技能；保留原文，不要求节点技能命名与文档契约。 */
-    uses: z.array(externalSkillNameSchema).default([]),
+    skill_dependencies: z.array(externalSkillNameSchema).default([]),
     next: z
       .string()
       .regex(IDENTIFIER, "next must be a node id; omit next to end the run")
@@ -138,23 +138,23 @@ export const nodeSchema = z
       });
     }
     checkDistinctOutputPaths(node.id, node.outputs, context);
-    const seenUses = new Set<string>();
-    for (const name of node.uses) {
+    const seenExternalSkills = new Set<string>();
+    for (const name of node.skill_dependencies) {
       if (name === node.skill) {
         context.addIssue({
           code: "custom",
-          path: ["uses"],
+          path: ["skill_dependencies"],
           message: `Node "${node.id}" cannot use its own skill "${name}" as an external skill`,
         });
       }
-      if (seenUses.has(name)) {
+      if (seenExternalSkills.has(name)) {
         context.addIssue({
           code: "custom",
-          path: ["uses"],
+          path: ["skill_dependencies"],
           message: `Node "${node.id}" declares duplicate external skill "${name}"`,
         });
       }
-      seenUses.add(name);
+      seenExternalSkills.add(name);
     }
   });
 

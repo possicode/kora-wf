@@ -29,7 +29,7 @@ nodes:
 const BROKEN_GRAPH = `id: sample\nnodes:\n  - id: a\n    skill: kw-sample-a\n    next: ghost\n`;
 const OFF_CONVENTION = `id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n`;
 const VALID_DOC = skillDoc("kw-sample-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
-const EXTERNAL_NODE = `id: sample\nnodes:\n  - id: write\n    skill: kw-sample-writer\n    uses: [antv-g2-chart]\n`;
+const EXTERNAL_NODE = `id: sample\nnodes:\n  - id: write\n    skill: kw-sample-writer\n    skill_dependencies: [antv-g2-chart]\n`;
 const VALID_EXTERNAL_DOC = skillDoc("kw-sample-writer", { externals: ["antv-g2-chart"] });
 
 describe("startChecks", () => {
@@ -40,7 +40,7 @@ describe("startChecks", () => {
     expect(codes(OFF_CONVENTION, startChecks({ name: "orchestrate" }))).toEqual([]);
   });
 
-  it("checks external skill uses through the resolver", () => {
+  it("checks external skills through the resolver", () => {
     expect(
       codes(EXTERNAL_NODE, startChecks({ name: "sample", resolveExternalSkill: () => undefined })),
     ).toEqual(["missing_external_skill"]);

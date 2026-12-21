@@ -55,7 +55,7 @@ async function bundledWorkflows(): Promise<Workflow[]> {
 }
 
 describe("bundled workflows and node skills", () => {
-  it("prefixes every non-driver skill with kw-", async () => {
+  it("prefixes every non-driver node skill with kw-", async () => {
     const names = (await readdir(skillsRoot, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
@@ -70,8 +70,14 @@ describe("bundled workflows and node skills", () => {
         "kw-orchestrate-publish",
       ]),
     );
+    /** 外部技能保留原名，不受 kw- 命名约束。 */
+    const external = new Set(
+      (await bundledWorkflows()).flatMap((workflow) =>
+        workflow.nodes.flatMap((node) => node.skill_dependencies),
+      ),
+    );
     for (const name of names) {
-      if (name === "kora-wf") continue;
+      if (name === "kora-wf" || external.has(name)) continue;
       expect(name, `${name} must use the kw- prefix`).toMatch(/^kw-[a-z][a-z0-9-]*$/);
     }
   });

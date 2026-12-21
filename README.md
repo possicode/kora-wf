@@ -86,7 +86,7 @@ docs/
   [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
-- 节点可以通过 `uses` 声明依赖的外部技能（如 `antv-g2-chart`）：外部技能保留原名与原文，不要求
+- 节点可以通过 `skill_dependencies` 声明依赖的外部技能（如 `antv-g2-chart`）：外部技能保留原名与原文，不要求
   `kw-` 命名和节点文档契约；节点仍由 `kw-` 适配技能持有输入输出与结果判定，并在正文中绑定外部技能。
   bundle 将外部技能快照放在 `external/`，安装时与节点技能一样整目录替换。
   详见 [docs/external-skill-adaptation.md](docs/external-skill-adaptation.md)。

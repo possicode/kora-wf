@@ -23,7 +23,7 @@ CLI 先探测 `kora-wf` 命令：不在 PATH 中时，下文所有命令改用
 
 ### 输出
 
-- `bundle`：可分享的 zip bundle，含 workflow 定义、可选适配技能目录，以及 `uses` 声明的外部技能快照
+- `bundle`：可分享的 zip bundle，含 workflow 定义、可选适配技能目录，以及 `skill_dependencies` 声明的外部技能快照
   `external/<name>/`。
 - `install_report`：当前安装范围、目标根目录、dry-run 清单、最终新增或替换结果、启动指令，以及
   手动安装回退信息。
@@ -32,7 +32,7 @@ CLI 先探测 `kora-wf` 命令：不在 PATH 中时，下文所有命令改用
 
 1. 从当前 kora-wf 驱动技能实时解析安装范围与目标根目录；设计契约不保存范围，也不让用户重选。
 2. 在本节点输出目录组装待打包的 bundle：workflow 定义写成 `workflow.yaml`；技能目录为空时不建
-   `skills/`，每个技能目录完整并含 SKILL.md。读取定义中所有节点的 `uses`，逐个在安装目标范围的
+   `skills/`，每个技能目录完整并含 SKILL.md。读取定义中所有节点的 `skill_dependencies`，逐个在安装目标范围的
    `.agents/skills/<name>` 查找外部技能目录；把完整目录原样复制到 `bundle/external/<name>/`，不改内容、
    不改名、不放进 `skills/`。任一外部技能找不到时失败并说明名称与查找路径，不跳过、不自己补写。
    `kora-wf pack` 负责校验包结构，不再传额外参数。
@@ -54,6 +54,6 @@ dry-run 出现冲突、安装目标缺少 kora-wf，或用户要选择手动安�
 ## 节点结果判定
 
 - `waiting`：需要确认安装清单、处理冲突、安装目标缺少 kora-wf，或用户要选择手动安装。
-- `completed`：安装成功，或用户明确选择手动安装且报告已完整记录；`uses` 声明的外部技能都已进入
+- `completed`：安装成功，或用户明确选择手动安装且报告已完整记录；`skill_dependencies` 声明的外部技能都已进入
   bundle 的 `external/` 并随安装落位。
 - `failed`：无法解析驱动范围、bundle 无法组装或打包、外部技能缺失、安装失败、冲突未解决或用户放弃。

@@ -87,13 +87,13 @@ export const reservedNames: WorkflowCheck = {
       );
     });
     workflow.nodes.forEach((node, index) => {
-      node.uses.forEach((name, useIndex) => {
+      node.skill_dependencies.forEach((name, useIndex) => {
         if (!RESERVED_SKILL_NAMES.has(name)) return;
         diagnostics.push(
           DiagnosticResult.error(
             DiagnosticCode.RESERVED_SKILL_NAME,
             `Node "${node.id}" uses reserved external skill "${name}"`,
-            { node_id: node.id, path: `${nodePath(index)}.uses[${useIndex}]` },
+            { node_id: node.id, path: `${nodePath(index)}.skill_dependencies[${useIndex}]` },
           ),
         );
       });

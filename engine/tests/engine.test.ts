@@ -159,7 +159,7 @@ describe("external skill context", () => {
 nodes:
   - id: render
     skill: kw-chart-render
-    uses: [antv-g2-chart]
+    skill_dependencies: [antv-g2-chart]
     outputs:
       chart: { path: chart.md }
 `;
@@ -172,7 +172,7 @@ nodes:
     await mkdir(externalDir, { recursive: true });
     await writeFile(path.join(externalDir, "SKILL.md"), "# external\n");
     const render = expectExecute(await start(root, "chart"), "render");
-    expect((await readContext(render)).external_skills).toEqual([
+    expect((await readContext(render)).skill_dependencies).toEqual([
       { name: "antv-g2-chart", path: externalDir },
     ]);
 
@@ -181,7 +181,7 @@ nodes:
       "render",
     );
     const resumed = expectExecute(await answer(root, asked, "sales"), "render");
-    expect((await readContext(resumed)).external_skills).toEqual([
+    expect((await readContext(resumed)).skill_dependencies).toEqual([
       { name: "antv-g2-chart", path: externalDir },
     ]);
     expect(await act(root, resumed, { "chart.md": "chart" })).toMatchObject({
@@ -198,7 +198,7 @@ nodes:
     next: second
   - id: second
     skill: kw-two-second
-    uses: [antv-g2-chart]
+    skill_dependencies: [antv-g2-chart]
 `,
     });
     const externalDir = path.join(root, ".agents", "skills", "antv-g2-chart");

@@ -25,14 +25,14 @@ export interface DispatchOptions {
   resolveExternalSkill?: ((skill: string) => string | undefined) | undefined;
 }
 
-/** 解析节点 uses 的外部技能：返回已解析的引用与找不到的名称。 */
+/** 解析节点 skill_dependencies 的外部技能：返回已解析的引用与找不到的名称。 */
 export function resolveExternalSkillRefs(
   node: WorkflowNode,
   resolveExternalSkill?: (skill: string) => string | undefined,
 ): { refs: ExternalSkillRef[]; missing: string[] } {
   const refs: ExternalSkillRef[] = [];
   const missing: string[] = [];
-  for (const name of node.uses) {
+  for (const name of node.skill_dependencies) {
     const resolved = resolveExternalSkill?.(name);
     if (resolved === undefined) missing.push(name);
     else refs.push({ name, path: resolved });
@@ -97,7 +97,7 @@ export function buildContext(
   step: { seq: number; outputDir: string },
   inputs: JsonObject,
   interactions: Interaction[],
-  externalSkills: ExternalSkillRef[],
+  skillDependencies: ExternalSkillRef[],
 ): NodeContext {
   return {
     run_id: run.state.run_id,
@@ -114,7 +114,7 @@ export function buildContext(
     outputs: node.outputs,
     branches: branchKeys(node),
     interactions,
-    external_skills: externalSkills,
+    skill_dependencies: skillDependencies,
   };
 }
 

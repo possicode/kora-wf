@@ -80,7 +80,7 @@ export async function packBundle({
   const { workflow } = inspection;
   const workflowId = workflow.id;
 
-  const usedExternal = new Set(workflow.nodes.flatMap((node) => node.uses));
+  const usedExternal = new Set(workflow.nodes.flatMap((node) => node.skill_dependencies));
   const unusedExternal = externalSkills.filter((skill) => !usedExternal.has(skill));
   if (unusedExternal.length > 0) {
     throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);

@@ -68,7 +68,7 @@ const LOOP_SNAPSHOT = {
       id: "build",
       name: "构建",
       skill: "build-skill",
-      uses: [],
+      skill_dependencies: [],
       next: "verify",
       max_visits: 3,
       inputs: {},
@@ -77,7 +77,7 @@ const LOOP_SNAPSHOT = {
     {
       id: "verify",
       skill: "verify-skill",
-      uses: [],
+      skill_dependencies: [],
       branch: { passed: "$end", rework: "build" },
       inputs: {},
       outputs: {

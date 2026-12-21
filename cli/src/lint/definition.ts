@@ -98,7 +98,7 @@ function installedSkill(target: string, skill: string): boolean {
 }
 
 /**
- * 解析节点 uses 的外部技能：草稿技能目录与目标 `.agents/skills`。
+ * 解析节点 skill_dependencies 的外部技能：草稿技能目录与目标 `.agents/skills`。
  * 外部技能不要求 kw- 命名，只要求安全目录名与 SKILL.md 存在。
  */
 function resolveExternalSkill(
