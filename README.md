@@ -16,14 +16,14 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 
 ## 快速开始
 
-要求 Node.js >= 22。
+要求 Node.js >= 22.12。
 
 全局安装：
 
 ```bash
 npm install --global @possicode/kora-wf
 cd /path/to/project
-kora-wf install      # 默认安装到当前项目的 .agents/skills/
+kora-wf install      # 安装技能（交互终端会询问 project / user，非交互默认当前项目）
 kora-wf lint <workflow.yaml>   # 只读校验工作流定义
 kora-wf pack <bundle>          # 把 bundle 目录打包成 zip
 kora-wf board        # 启动面板 http://127.0.0.1:4173
@@ -55,6 +55,8 @@ engine/               @possicode/kora-wf-engine：工作流引擎（不发布）
     run/              run.json、事件、派生、布局、存储
     artifacts/        产物类型与扫描
     orchestration/    调度、输入解析、派发、命令
+    protocol/         诊断码、命令与上下文协议
+    validation/       校验规则与场景组合
     cli/              命令注册、argv 解析、board 通知
 cli/                  @possicode/kora-wf：唯一发布物（npm 包）
   src/                入口 + commands、bundle、install、lint、shared 分目录
@@ -66,7 +68,9 @@ board/                board 功能（整体不发布）
 .agents/skills/       仓库自用的一套技能
   kora-wf/            驱动技能 + workflows/*.yaml
   kw-*/               除驱动技能外的全部节点技能
-docs/architecture.md  唯一设计文档
+docs/
+  architecture.md  唯一设计文档
+  external-skill-adaptation.md  外部技能适配方案与决策
 ```
 
 ## 工作流
