@@ -27,6 +27,8 @@ export interface EngineEnv {
   workflowDir: string;
   /** 可选：检查节点执行者是否存在，供 start 使用。 */
   skillExists?: (skill: string) => boolean;
+  /** 可选：把节点 uses 中的外部技能解析为技能目录绝对路径；不存在返回 undefined。 */
+  resolveExternalSkill?: (skill: string) => string | undefined;
 }
 
 // ─── 命令输入 ────────────────────────────────────────────────────────────────

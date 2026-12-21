@@ -13,7 +13,11 @@ import {
 import path from "node:path";
 import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
-import { bundleWorkflowError, readBundleSkills } from "../bundle/read.ts";
+import {
+  bundleWorkflowError,
+  readBundleExternalSkills,
+  readBundleSkills,
+} from "../bundle/read.ts";
 import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
 import { isPlainName } from "../shared/skill-name.ts";
 
@@ -53,6 +57,7 @@ export interface BundleLoadResult {
   assets: Asset[];
   workflowId: string;
   skills: string[];
+  externalSkills: string[];
 }
 
 const DEFAULT_ASSETS: readonly Asset[] = [
@@ -87,7 +92,13 @@ export async function installWorkflowAssets({
   };
   const plan: PlanOperation[] = [];
   const plannedDirectories = new Set<string>();
-  const planning = { sourceRoot: source, targetRoot: target, result, plan, plannedDirectories };
+  const planning = {
+    sourceRoot: source,
+    targetRoot: target,
+    result,
+    plan,
+    plannedDirectories,
+  };
 
   const targetStats = await lstatOrUndefined(target);
   if (targetStats && !targetStats.isDirectory()) {
@@ -153,18 +164,26 @@ export async function loadBundle(
   const workflowText = await readFile(workflowPath, "utf8");
 
   const skillDirectories = await readBundleSkills(root);
+  const externalSkillDirectories = await readBundleExternalSkills(root);
+  const overlap = skillDirectories.filter((skill) => externalSkillDirectories.includes(skill));
+  if (overlap.length > 0) {
+    throw new Error(`external 中的技能不能与 skills 重名：${overlap.join("、")}`);
+  }
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
   }
 
   const bundledSkills = new Set(skillDirectories);
+  const bundledExternal = new Set(externalSkillDirectories);
   const inspection = inspectWorkflowText(
     workflowText,
     bundleChecks({
       skillExists: (skill) =>
         bundledSkills.has(skill) ||
         (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),
+      resolveExternalSkill: (skill) =>
+        bundledExternal.has(skill) ? path.join(root, "external", skill) : undefined,
       readSkill: (skill) =>
         bundledSkills.has(skill)
           ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
@@ -174,18 +193,36 @@ export async function loadBundle(
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
   const workflowId = inspection.workflow.id;
 
+  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.uses));
+  const unusedExternal = externalSkillDirectories.filter((skill) => !usedExternal.has(skill));
+  if (unusedExternal.length > 0) {
+    throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
+  }
+
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
     destination: path.join(".agents", "skills", skill),
     mode: "replace-directory",
   }));
+  for (const skill of externalSkillDirectories) {
+    assets.push({
+      source: path.join("external", skill),
+      destination: path.join(".agents", "skills", skill),
+      mode: "replace-directory",
+    });
+  }
   assets.push({
     source: "workflow.yaml",
     destination: path.join(".agents", "skills", "kora-wf", "workflows", `${workflowId}.yaml`),
     mode: "merge",
   });
 
-  return { assets, workflowId, skills: skillDirectories };
+  return {
+    assets,
+    workflowId,
+    skills: skillDirectories,
+    externalSkills: externalSkillDirectories,
+  };
 }
 
 interface PlanningContext {
@@ -261,7 +298,9 @@ async function planReplaceDirectory(
     });
     return;
   }
-  if (destinationStats && !planning.plannedDirectories.has(destinationDirectory)) {
+  const destinationExists =
+    destinationStats !== undefined && !(await isEmptyDirectory(destinationDirectory));
+  if (destinationExists && !planning.plannedDirectories.has(destinationDirectory)) {
     planning.result.replacedDirectories.push(
       relativePath(planning.targetRoot, destinationDirectory),
     );
@@ -273,7 +312,7 @@ async function planReplaceDirectory(
     planning,
     sourceDirectory,
     destinationDirectory,
-    destinationStats !== undefined,
+    destinationExists,
   );
   planning.plan.push({
     kind: "replace-directory",
@@ -343,6 +382,10 @@ async function ensureDirectory(
 
   for (const directory of chain.reverse()) addCreatedDirectory(planning, directory);
   return true;
+}
+
+async function isEmptyDirectory(directory: string): Promise<boolean> {
+  return (await readdir(directory)).length === 0;
 }
 
 function addCreatedDirectory(planning: PlanningContext, directory: string): void {

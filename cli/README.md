@@ -9,7 +9,7 @@ kora-wf 命令行工具，提供四个子命令：
 - `pack`：把 bundle 目录打包成 zip，便于分享或离线分发。
 - `board`：在某个工作目录启动工作流面板，查看该目录下的工作流运行情况。
 
-要求 Node.js >= 22。
+要求 Node.js >= 22.12。
 
 ## 安装与调用方式
 
@@ -42,9 +42,9 @@ kora-wf skill 的同级目录。
 
 安装级别由 `--scope` 指定：
 
-- `--scope project`：安装到执行命令时的当前目录 `.agents/skills/`，只对该项目生效。这是默认级别。
+- `--scope project`：安装到执行命令时的当前目录 `.agents/skills/`，只对该项目生效。
 - `--scope user`：安装到用户根目录 `~/.agents/skills/`，所有项目共享。
-- 不传 `--scope` 时，交互终端会询问；非交互环境或使用 `--json` 时默认 `project`。
+- 不传 `--scope` 时：交互终端会询问；非交互环境或使用 `--json` 时默认 `project`。
 
 其他行为：
 
@@ -74,27 +74,33 @@ bundle 结构：
 ```text
 bundle/
   workflow.yaml
-  skills/                  可选；没有技能变更时可以没有
+  skills/                  可选；workflow 自有适配技能，没有技能变更时省略（存在时不能为空）
     <skill-name>/SKILL.md
+  external/                可选；节点 uses 声明的外部技能快照，保留原名（存在时不能为空）
+    <external-skill>/SKILL.md
 ```
 
-zip 内的目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。直接把目录传给
+zip 内目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。直接把目录传给
 `--from` 会报错，并提示先用 `kora-wf pack` 打包。
 
 行为：
 
 - workflow 会用 engine 的编排规则完整校验；保留 id `orchestrate` 不能由 bundle 覆盖，也不能使用保留技能名
   （驱动技能、`orchestrate` 的编排节点技能与节点技能模板）。
-- 除驱动技能 `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配 `^kw-[a-z][a-z0-9-]*$`。
-- workflow 引用的每个技能必须位于 bundle 或目标 `.agents/skills/`，目标也必须先安装 kora-wf。
-- bundle 内的技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定）。
+- 除驱动技能 `kora-wf` 外，节点技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配 `^kw-[a-z][a-z0-9-]*$`；
+  `external/` 中的外部技能保留原名，匹配 `^[a-z][a-z0-9_-]*$` 且不能是保留技能名或与 `skills/` 重名。
+- workflow 引用的每个节点技能必须位于 bundle 或目标 `.agents/skills/`，`uses` 引用的外部技能必须位于
+  bundle 的 `external/`，且 `external/` 不能有未被 `uses` 引用的技能；目标也必须先安装 kora-wf。
+- bundle 内的节点技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定，
+  以及提及 `uses` 中的外部技能）；外部技能不检查文档契约。
+- bundle 中的外部技能与节点技能一样按完整目录替换安装：目标不存在或空目录时创建，已存在时整目录替换并删除旧文件；
+  bundle 未包含的其它技能与 workflow 保留。
 - zip 会解压到系统临时目录，安装（含失败和 `--dry-run`）结束后删除；`__MACOSX/`、`.DS_Store`、`._*`
   等打包元数据会被忽略。路径穿越、符号链接、加密、分卷与 ZIP64 格式会被拒绝。
 - 网络来源支持 http/https，跟随重定向；下载超时 60 秒、大小上限 100 MB，非 2xx 响应直接失败。
-- `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
-- bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
+- `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件，非 JSON 输出提示「安装未完成」并列出冲突项。
 - workflow 文件在全部技能落位后最后原子替换。
-- `--json` 额外返回 `source`、`workflow_id`、`skills`、`replacedSkills`。
+- `--json` 额外返回 `source` 与 `replacedSkills`；bundle 安装还返回 `workflow_id`、`skills`、`externalSkills`。
 
 `kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
 
@@ -109,9 +115,10 @@ kora-wf lint ./workflow.yaml --target /path/to/project --json
 ```
 
 - `<workflow>`：工作流 YAML 路径。
-- `--skills <dir>`：草稿技能目录。技能是否存在、技能文档是否符合节点技能契约，都查这个目录。
-- `--target <dir>`：技能安装根目录，技能按 `<dir>/.agents/skills/<skill>/SKILL.md` 判断；默认当前目录。
-  这里只判断存在性，不检查文档契约。
+- `--skills <dir>`：草稿技能目录。节点技能优先在这里查找，并检查其 `SKILL.md` 是否符合节点技能契约；
+  不在草稿中的节点技能回退到 `--target` 的已安装目录判断存在性（不检查文档契约）。
+- `--target <dir>`：技能安装根目录，节点技能与外部技能都按 `<dir>/.agents/skills/<skill>/SKILL.md` 判断；
+  `uses` 的外部技能先查 `--skills` 草稿目录，再回退这里；默认当前目录。这里只判断存在性，不检查文档契约。
 - `--json` 输出 `status`、`workflow`、`workflow_id`、`skills`、`target`、`problems`。
 
 `problems` 的每项含 `code`、`severity`、`message`，可以带 `node_id` 或 `path`。按 `code` 判断问题类型，
@@ -126,14 +133,14 @@ kora-wf pack ./my-workflow
 kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
 ```
 
-- `<bundle>`：bundle 目录，包含 `workflow.yaml` 与可选的 `skills/`。
+- `<bundle>`：bundle 目录，包含 `workflow.yaml`、可选的 `skills/` 与 `external/`。
 - `--output <zip>`：输出路径，必须以 `.zip` 结尾；省略时写当前目录的 `<workflow id>.zip`。
 - `--force`：覆盖已存在的输出文件；不加时报错并以退出码 1 结束。
-- `--json` 输出 `status`、`bundle`、`output`、`workflow_id`、`skills`、`files`、`bytes`。
+- `--json` 输出 `status`、`bundle`、`output`、`workflow_id`、`skills`、`external_skills`、`files`、`bytes`。
 
-打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、技能存在性与技能文档契约，
-技能只认 bundle 内的，不回退到已安装技能。zip 只包含 `workflow.yaml` 与 `skills/**`，同样的 bundle
-产出同样的字节。
+打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、节点技能存在性与技能文档契约，
+以及 `uses` 与 `external/` 快照的一一对应；节点技能只认 bundle 内的，外部技能只认 bundle 的 `external/`，
+都不回退到已安装技能。zip 只包含 `workflow.yaml`、`skills/**`、`external/**`，同样的 bundle 产出同样的字节。
 
 ## `kora-wf board`
 

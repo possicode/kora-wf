@@ -1,5 +1,5 @@
 import "@xyflow/react/dist/style.css";
-import { Background, BackgroundVariant, MarkerType, ReactFlow } from "@xyflow/react";
+import { Background, BackgroundVariant, MarkerType, ReactFlow, type NodeOrigin } from "@xyflow/react";
 import { useMemo, type ReactElement } from "react";
 import type { NodeState, WorkflowDefinition } from "@possicode/kora-wf-board-contract";
 import { useTheme } from "@src/hooks";
@@ -15,6 +15,9 @@ interface Props {
 	selected: string | null;
 	onSelect: (nodeId: string | null) => void;
 }
+
+/** 节点宽度由内容决定，position 指向顶部中点，不同宽度的卡片沿同一中轴对齐。 */
+const NODE_ORIGIN: NodeOrigin = [0.5, 0];
 
 /** ReactFlow 容器：只负责把运行状态叠加到布局结果上。 */
 export function FlowGraph({ workflow, states, selected, onSelect }: Props): ReactElement {
@@ -67,6 +70,7 @@ export function FlowGraph({ workflow, states, selected, onSelect }: Props): Reac
 			edges={edges}
 			nodeTypes={nodeTypes}
 			edgeTypes={edgeTypes}
+			nodeOrigin={NODE_ORIGIN}
 			fitView
 			fitViewOptions={{ padding: "40px", maxZoom: 1 }}
 			minZoom={0.35}

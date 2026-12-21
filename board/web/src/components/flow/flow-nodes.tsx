@@ -44,23 +44,21 @@ const NODE_CARD: Record<NodeStatus, string> = {
 	failed: "border-c11/40 bg-c11/10 text-c07",
 };
 
-/** 状态标记：只用一个字形 / 小圆圈，不抢节点文字；失败卡上的字形随 currentColor 反色。 */
+/** 状态标记：只用一个字形 / 小圆圈，不抢节点文字；固定 12px 宽，状态切换时卡片宽度不抖动。 */
 function StatusMark({ status }: { status: NodeStatus }): ReactElement {
+	let mark: ReactElement;
 	if (status === "completed") {
-		return <span className="shrink-0 text-[11px] leading-none text-c01">✓</span>;
+		mark = <span className="text-[11px] leading-none text-c01">✓</span>;
+	} else if (status === "running") {
+		mark = <span className="size-3 animate-spin rounded-full border-[1.5px] border-c01 border-t-transparent" />;
+	} else if (status === "waiting") {
+		mark = <span className="text-[11px] leading-none text-c10">?</span>;
+	} else if (status === "failed") {
+		mark = <span className="text-[11px] leading-none text-c11">✕</span>;
+	} else {
+		mark = <span className="size-2.5 rounded-full border border-c06" />;
 	}
-	if (status === "running") {
-		return (
-			<span className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-c01 border-t-transparent" />
-		);
-	}
-	if (status === "waiting") {
-		return <span className="shrink-0 text-[11px] leading-none text-c10">?</span>;
-	}
-	if (status === "failed") {
-		return <span className="shrink-0 text-[11px] leading-none text-c11">✕</span>;
-	}
-	return <span className="size-2.5 shrink-0 rounded-full border border-c06" />;
+	return <span className="flex size-3 shrink-0 items-center justify-center">{mark}</span>;
 }
 
 export function StepNode({ data }: NodeProps<StepFlowNode>): ReactElement {
@@ -73,7 +71,8 @@ export function StepNode({ data }: NodeProps<StepFlowNode>): ReactElement {
 	return (
 		<div
 			className={cx(
-				"relative flex h-full w-full cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-200",
+				// 宽度随内容自适应：没有产出的进度/状态时自然收窄，过长才在 240px 截断
+				"relative flex h-full w-max max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-200",
 				// 选中圈常驻、只调透明度：outline-color 缺省取 currentColor（近黑），
 				// 若选中时才加 outline，会先从黑闪一下再过渡到紫
 				"outline-2 outline-offset-2",

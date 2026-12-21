@@ -1,10 +1,11 @@
 import type { AnswerInput, EngineEnv, RunProgress } from "../../protocol/commands.ts";
+import { EngineError, ErrorCode } from "../../protocol/errors.ts";
 import { type RunEvent, RunEventType } from "../../run/events.ts";
 import { stepPaths } from "../../run/layout.ts";
 import { applyEvent } from "../../run/apply.ts";
 import { headStep, runStatus } from "../../run/query.ts";
 import { RunStatus, StepStatus } from "../../run/schema.ts";
-import { buildContext } from "../dispatch.ts";
+import { buildContext, resolveExternalSkillRefs } from "../dispatch.ts";
 import { assertHeadAccepts } from "../guards.ts";
 import { resolveInputs } from "../inputs.ts";
 import { respond } from "../respond.ts";
@@ -33,12 +34,20 @@ export async function answerRun(env: EngineEnv, input: AnswerInput): Promise<Run
     // 等待期间时间线没有其他变化，重新解析得到与派发时相同的输入。
     const paths = stepPaths(run.paths.dir, step);
     const { inputs } = resolveInputs(node, run.state);
+    const external = resolveExternalSkillRefs(node, env.resolveExternalSkill);
+    if (external.missing.length > 0) {
+      throw new EngineError(
+        ErrorCode.INVALID_STATE,
+        `Node "${node.id}" requires unavailable external skill(s): ${external.missing.join(", ")}`,
+      );
+    }
     const context = buildContext(
       run,
       node,
       { seq: step.seq, outputDir: paths.outputDir },
       inputs,
       answered.interactions,
+      external.refs,
     );
 
     await persist(run, [event], { paths, context, fresh: false });

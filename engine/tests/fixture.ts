@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,10 @@ export function envFor(root: string): EngineEnv {
     workspaceRoot: root,
     dataDir: path.join(root, "home"),
     workflowDir: path.join(root, "workflows"),
+    resolveExternalSkill: (skill) => {
+      const directory = path.join(root, ".agents", "skills", skill);
+      return existsSync(path.join(directory, "SKILL.md")) ? directory : undefined;
+    },
   };
 }
 
@@ -119,7 +124,11 @@ export function runDir(root: string, runId: string): string {
 /** 满足节点技能文档契约的最小 SKILL.md；io 为 inputs 与 outputs 键，branches 为分支键。 */
 export function skillDoc(
   name: string,
-  { io = [], branches = [] }: { io?: readonly string[]; branches?: readonly string[] } = {},
+  {
+    io = [],
+    branches = [],
+    externals = [],
+  }: { io?: readonly string[]; branches?: readonly string[]; externals?: readonly string[] } = {},
 ): string {
   return [
     "---",
@@ -134,6 +143,8 @@ export function skillDoc(
     ...io.map((key) => `- \`${key}\`：说明。`),
     "",
     "### 输出",
+    "",
+    ...externals.map((key) => `- \`${key}\`：外部技能。`),
     "",
     "## 节点结果判定",
     "",

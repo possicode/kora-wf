@@ -57,7 +57,11 @@ export function registerInstallCommand(
           source: bundle ? "bundle" : "bundled",
           ...(prepared ? { sourceLabel: prepared.label } : {}),
           ...(bundle
-            ? { workflowId: bundle.workflowId, skills: bundle.skills }
+            ? {
+                workflowId: bundle.workflowId,
+                skills: bundle.skills,
+                externalSkills: bundle.externalSkills,
+              }
             : {}),
         });
         if (result.conflicts.length > 0) process.exitCode = 2;
@@ -145,6 +149,7 @@ function printResult(
     sourceLabel,
     workflowId,
     skills,
+    externalSkills,
   }: {
     json: boolean;
     scope: InstallScope;
@@ -152,6 +157,7 @@ function printResult(
     sourceLabel?: string;
     workflowId?: string;
     skills?: string[];
+    externalSkills?: string[];
   },
 ): void {
   if (json) {
@@ -167,6 +173,7 @@ function printResult(
           source,
           ...(workflowId === undefined ? {} : { workflow_id: workflowId }),
           ...(skills === undefined ? {} : { skills }),
+          ...(externalSkills === undefined ? {} : { externalSkills }),
           replacedSkills: result.replacedDirectories.map((directory) =>
             path.basename(directory),
           ),
@@ -179,9 +186,17 @@ function printResult(
   }
 
   const sourceText = sourceLabel ?? result.sourceRoot;
+  const hasConflicts = result.conflicts.length > 0;
+  const headline = result.dryRun
+    ? hasConflicts
+      ? "dry-run：存在冲突，未写入文件"
+      : "dry-run，未写入文件"
+    : hasConflicts
+      ? "安装未完成：存在冲突，未写入任何文件"
+      : "安装完成";
   process.stdout.write(
     [
-      result.dryRun ? "dry-run，未写入文件" : "安装完成",
+      headline,
       `  级别：${scope}`,
       `  源：${sourceText}`,
       `  目标：${result.targetRoot}`,
@@ -189,10 +204,13 @@ function printResult(
       `  覆盖：${result.updatedFiles.length} 个文件`,
       `  替换技能：${result.replacedDirectories.length} 个目录`,
       `  冲突：${result.conflicts.length}`,
+      ...result.conflicts.map(
+        (conflict) => `    - ${conflict.path}：${conflict.reason}`,
+      ),
       ...(source === "bundle"
         ? [
             `  来源：bundle ${sourceText}（workflow ${workflowId ?? "unknown"}，` +
-              `技能 ${skills?.length ?? 0} 个）`,
+              `技能 ${skills?.length ?? 0} 个，外部技能 ${externalSkills?.length ?? 0} 个）`,
           ]
         : []),
     ].join("\n") + "\n",

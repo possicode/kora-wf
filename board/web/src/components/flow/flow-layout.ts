@@ -46,7 +46,10 @@ export function nodeProgress(node: WorkflowNode, state: NodeState | undefined): 
   };
 }
 
-/** 中文按 13px、其余按 8px 估算，再夹到 [112, 240]。 */
+/**
+ * 中文按 13px、其余按 8px 估算，再夹到 [112, 240]。
+ * 只用于给 dagre 估算列宽与间距；卡片实际宽度由内容自适应（见 StepNode）。
+ */
 function estimateWidth(node: WorkflowNode): number {
   let text = 0;
   for (const char of node.name ?? node.id) {
@@ -64,6 +67,8 @@ function estimateWidth(node: WorkflowNode): number {
  * 自动布局：自上而下的单列主流程，只用前向边参与 dagre 排布。
  * 回边（指向定义顺序中不靠后的节点，如返工循环）走右侧侧槽并画成虚线，
  * 避免循环把主流程的分层拉乱。
+ * 节点宽度由内容自适应，这里只给出顶部中点的位置，配合 ReactFlow 的
+ * `nodeOrigin: [0.5, 0]` 让不同宽度的卡片按同一中轴对齐。
  */
 export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
   const { edges, hasEnd } = buildEdges(workflow);
@@ -79,11 +84,8 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
   });
   graph.setDefaultEdgeLabel(() => ({}));
 
-  const sizes = new Map<string, { width: number; height: number }>();
   for (const node of workflow.nodes) {
-    const size = { width: estimateWidth(node), height: NODE_HEIGHT };
-    sizes.set(node.id, size);
-    graph.setNode(node.id, size);
+    graph.setNode(node.id, { width: estimateWidth(node), height: NODE_HEIGHT });
   }
   if (hasEnd) graph.setNode(END_ID, { width: END_WIDTH, height: END_HEIGHT });
   for (const edge of edges) {
@@ -91,32 +93,29 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
   }
   dagre.layout(graph);
 
-  const positionOf = (id: string, size: { width: number; height: number }) => {
+  const positionOf = (id: string, height: number) => {
     const { x, y } = graph.node(id) as { x: number; y: number };
-    return { x: x - size.width / 2, y: y - size.height / 2 };
+    return { x, y: y - height / 2 };
   };
 
-  const nodes: FlowNode[] = workflow.nodes.map((node) => {
-    const size = sizes.get(node.id) ?? { width: NODE_MIN_WIDTH, height: NODE_HEIGHT };
-    return {
-      id: node.id,
-      type: "step",
-      position: positionOf(node.id, size),
-      data: {
-        node,
-        state: undefined,
-        selected: false,
-        progress: nodeProgress(node, undefined),
-        definition: false,
-      },
-      style: { width: size.width, height: size.height },
-    };
-  });
+  const nodes: FlowNode[] = workflow.nodes.map((node) => ({
+    id: node.id,
+    type: "step",
+    position: positionOf(node.id, NODE_HEIGHT),
+    data: {
+      node,
+      state: undefined,
+      selected: false,
+      progress: nodeProgress(node, undefined),
+      definition: false,
+    },
+    style: { height: NODE_HEIGHT },
+  }));
   if (hasEnd) {
     nodes.push({
       id: END_ID,
       type: "end",
-      position: positionOf(END_ID, { width: END_WIDTH, height: END_HEIGHT }),
+      position: positionOf(END_ID, END_HEIGHT),
       data: {},
       style: { width: END_WIDTH, height: END_HEIGHT },
     });

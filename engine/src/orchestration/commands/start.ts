@@ -17,7 +17,11 @@ export async function startRun(env: EngineEnv, input: StartInput): Promise<RunPr
   const { workflow } = await loadWorkflow(
     env.workflowDir,
     input.workflow,
-    startChecks({ name: input.workflow, skillExists: env.skillExists }),
+    startChecks({
+      name: input.workflow,
+      skillExists: env.skillExists,
+      resolveExternalSkill: env.resolveExternalSkill,
+    }),
   );
   const params = resolveWorkflowParams(workflow, input.params);
 
@@ -37,7 +41,9 @@ export async function startRun(env: EngineEnv, input: StartInput): Promise<RunPr
     }),
   };
 
-  const plan = await planDispatch(run, entryNode(workflow), at);
+  const plan = await planDispatch(run, entryNode(workflow), at, {
+    resolveExternalSkill: env.resolveExternalSkill,
+  });
   await writeWorkflowSnapshot(run.paths.workflowFile, workflow);
   await persist(run, plan.events, plan.step);
   return respond(run);

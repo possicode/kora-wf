@@ -16,14 +16,14 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 
 ## 快速开始
 
-要求 Node.js >= 22。
+要求 Node.js >= 22.12。
 
 全局安装：
 
 ```bash
 npm install --global @possicode/kora-wf
 cd /path/to/project
-kora-wf install      # 默认安装到当前项目的 .agents/skills/
+kora-wf install      # 安装技能（交互终端会询问 project / user，非交互默认当前项目）
 kora-wf lint <workflow.yaml>   # 只读校验工作流定义
 kora-wf pack <bundle>          # 把 bundle 目录打包成 zip
 kora-wf board        # 启动面板 http://127.0.0.1:4173
@@ -55,6 +55,8 @@ engine/               @possicode/kora-wf-engine：工作流引擎（不发布）
     run/              run.json、事件、派生、布局、存储
     artifacts/        产物类型与扫描
     orchestration/    调度、输入解析、派发、命令
+    protocol/         诊断码、命令与上下文协议
+    validation/       校验规则与场景组合
     cli/              命令注册、argv 解析、board 通知
 cli/                  @possicode/kora-wf：唯一发布物（npm 包）
   src/                入口 + commands、bundle、install、lint、shared 分目录
@@ -66,7 +68,9 @@ board/                board 功能（整体不发布）
 .agents/skills/       仓库自用的一套技能
   kora-wf/            驱动技能 + workflows/*.yaml
   kw-*/               除驱动技能外的全部节点技能
-docs/architecture.md  唯一设计文档
+docs/
+  architecture.md  唯一设计文档
+  external-skill-adaptation.md  外部技能适配方案与决策
 ```
 
 ## 工作流
@@ -82,6 +86,10 @@ docs/architecture.md  唯一设计文档
   [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
+- 节点可以通过 `uses` 声明依赖的外部技能（如 `antv-g2-chart`）：外部技能保留原名与原文，不要求
+  `kw-` 命名和节点文档契约；节点仍由 `kw-` 适配技能持有输入输出与结果判定，并在正文中绑定外部技能。
+  bundle 将外部技能快照放在 `external/`，安装时与节点技能一样整目录替换。
+  详见 [docs/external-skill-adaptation.md](docs/external-skill-adaptation.md)。
 - `orchestrate` 产出的 bundle 通过 `kora-wf pack` 打包成 zip，再用 `kora-wf install --from <zip>` 校验并安装（只接受本地 zip 或 http(s) zip 链接）。
 - 用户指令只有三种：新起（指定工作流、必填运行标题与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 
