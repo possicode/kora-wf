@@ -1,4 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import {
   type Diagnostic,
@@ -8,8 +8,6 @@ import {
   formatDiagnostic,
 } from "@possicode/kora-wf-engine";
 import { lstatOrUndefined } from "../shared/fs.ts";
-
-export const EXTERNAL_LOCK_FILE = "external.lock.json";
 
 /** bundle 的 workflow.yaml 校验失败：只列出 error，warning 不阻断。 */
 export function bundleWorkflowError(
@@ -114,53 +112,4 @@ function assertExternalSkillName(skill: string): void {
   if (!EXTERNAL_SKILL_NAME.test(skill)) {
     throw new Error(`bundle 中外部技能名必须匹配 ${EXTERNAL_SKILL_NAME.source}：${skill}`);
   }
-}
-
-export interface ExternalLock {
-  schema_version: 1;
-  skills: Record<string, { digest: string }>;
-}
-
-/** 读取 `external.lock.json`；文件不存在返回 undefined，存在但格式错误直接报错。 */
-export async function readExternalLock(bundleRoot: string): Promise<ExternalLock | undefined> {
-  const file = path.join(bundleRoot, EXTERNAL_LOCK_FILE);
-  const stats = await lstatOrUndefined(file);
-  if (!stats) return undefined;
-  if (!stats.isFile()) throw new Error(`${EXTERNAL_LOCK_FILE} 不是普通文件：${file}`);
-
-  let document: unknown;
-  try {
-    document = JSON.parse(await readFile(file, "utf8"));
-  } catch (error) {
-    throw new Error(`${EXTERNAL_LOCK_FILE} 无法解析：${error instanceof Error ? error.message : String(error)}`);
-  }
-  return parseExternalLock(document, file);
-}
-
-function parseExternalLock(document: unknown, file: string): ExternalLock {
-  if (typeof document !== "object" || document === null || Array.isArray(document)) {
-    throw new Error(`${EXTERNAL_LOCK_FILE} 必须是对象：${file}`);
-  }
-  const record = document as Record<string, unknown>;
-  if (record.schema_version !== 1) {
-    throw new Error(`${EXTERNAL_LOCK_FILE} 的 schema_version 必须为 1：${file}`);
-  }
-  if (typeof record.skills !== "object" || record.skills === null || Array.isArray(record.skills)) {
-    throw new Error(`${EXTERNAL_LOCK_FILE} 缺少 skills 对象：${file}`);
-  }
-  const skills: Record<string, { digest: string }> = {};
-  for (const [name, value] of Object.entries(record.skills as Record<string, unknown>)) {
-    if (!EXTERNAL_SKILL_NAME.test(name)) {
-      throw new Error(`${EXTERNAL_LOCK_FILE} 中外部技能名非法：${name}`);
-    }
-    if (
-      typeof value !== "object" ||
-      value === null ||
-      typeof (value as Record<string, unknown>).digest !== "string"
-    ) {
-      throw new Error(`${EXTERNAL_LOCK_FILE} 中技能 "${name}" 缺少 digest`);
-    }
-    skills[name] = { digest: (value as { digest: string }).digest };
-  }
-  return { schema_version: 1, skills };
 }

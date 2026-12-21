@@ -14,17 +14,14 @@ import path from "node:path";
 import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
 import {
-  EXTERNAL_LOCK_FILE,
   bundleWorkflowError,
   readBundleExternalSkills,
   readBundleSkills,
-  readExternalLock,
 } from "../bundle/read.ts";
 import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
-import { digestSkillDirectory } from "../shared/skill-digest.ts";
 import { isPlainName } from "../shared/skill-name.ts";
 
-export type AssetMode = "merge" | "replace-directory" | "install-external";
+export type AssetMode = "merge" | "replace-directory";
 
 export interface Asset {
   source: string;
@@ -45,7 +42,6 @@ export interface InstallResult {
   createdFiles: string[];
   updatedFiles: string[];
   replacedDirectories: string[];
-  reusedDirectories: string[];
   conflicts: InstallConflict[];
 }
 
@@ -55,8 +51,6 @@ export interface InstallOptions {
   dryRun?: boolean;
   /** 省略时安装随包 skills 目录。 */
   assets?: readonly Asset[];
-  /** 外部技能已存在且摘要不同时是否允许覆盖；默认按冲突处理。 */
-  updateExternal?: boolean;
 }
 
 export interface BundleLoadResult {
@@ -83,7 +77,6 @@ export async function installWorkflowAssets({
   targetRoot,
   dryRun = false,
   assets = DEFAULT_ASSETS,
-  updateExternal = false,
 }: InstallOptions): Promise<InstallResult> {
   const source = path.resolve(sourceRoot);
   const target = path.resolve(targetRoot);
@@ -95,7 +88,6 @@ export async function installWorkflowAssets({
     createdFiles: [],
     updatedFiles: [],
     replacedDirectories: [],
-    reusedDirectories: [],
     conflicts: [],
   };
   const plan: PlanOperation[] = [];
@@ -106,7 +98,6 @@ export async function installWorkflowAssets({
     result,
     plan,
     plannedDirectories,
-    updateExternal,
   };
 
   const targetStats = await lstatOrUndefined(target);
@@ -130,14 +121,6 @@ export async function installWorkflowAssets({
         continue;
       }
       await planReplaceDirectory(planning, assetSource, destination);
-      continue;
-    }
-    if (mode === "install-external") {
-      if (!stats.isDirectory()) {
-        result.conflicts.push({ path: assetSource, reason: "外部技能源必须是目录" });
-        continue;
-      }
-      await planExternalDirectory(planning, assetSource, destination);
       continue;
     }
 
@@ -216,8 +199,6 @@ export async function loadBundle(
     throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
   }
 
-  await verifyExternalLock(root, externalSkillDirectories);
-
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
     destination: path.join(".agents", "skills", skill),
@@ -227,7 +208,7 @@ export async function loadBundle(
     assets.push({
       source: path.join("external", skill),
       destination: path.join(".agents", "skills", skill),
-      mode: "install-external",
+      mode: "replace-directory",
     });
   }
   assets.push({
@@ -244,34 +225,12 @@ export async function loadBundle(
   };
 }
 
-/** 校验 zip 中的 external.lock.json 与 external/ 快照一致；没有清单或没有外部技能时跳过。 */
-async function verifyExternalLock(root: string, externalSkills: readonly string[]): Promise<void> {
-  const lock = await readExternalLock(root);
-  if (lock === undefined) return;
-  const locked = Object.keys(lock.skills).sort();
-  const actual = [...externalSkills].sort();
-  if (locked.join("\n") !== actual.join("\n")) {
-    throw new Error(
-      `${EXTERNAL_LOCK_FILE} 的外部技能与 external/ 不一致：清单 [${locked.join(", ")}]，快照 [${actual.join(", ")}]`,
-    );
-  }
-  for (const skill of externalSkills) {
-    const digest = await digestSkillDirectory(path.join(root, "external", skill));
-    if (digest !== lock.skills[skill]?.digest) {
-      throw new Error(
-        `${EXTERNAL_LOCK_FILE} 中技能 "${skill}" 的摘要与 external/ 快照不一致`,
-      );
-    }
-  }
-}
-
 interface PlanningContext {
   sourceRoot: string;
   targetRoot: string;
   result: InstallResult;
   plan: PlanOperation[];
   plannedDirectories: Set<string>;
-  updateExternal: boolean;
 }
 
 type PlanOperation =
@@ -325,53 +284,6 @@ async function planMergeFile(
   planning.plan.push({ kind: "merge-file", source: sourcePath, destination: destinationPath });
 }
 
-async function planExternalDirectory(
-  planning: PlanningContext,
-  sourceDirectory: string,
-  destinationDirectory: string,
-): Promise<void> {
-  if (!(await ensureDirectory(planning, path.dirname(destinationDirectory)))) return;
-
-  const destinationStats = await lstatOrUndefined(destinationDirectory);
-  if (destinationStats) {
-    if (!destinationStats.isDirectory()) {
-      planning.result.conflicts.push({
-        path: destinationDirectory,
-        reason: "外部技能目标已存在且不是目录",
-      });
-      return;
-    }
-    let same = false;
-    try {
-      const [sourceDigest, destinationDigest] = await Promise.all([
-        digestSkillDirectory(sourceDirectory),
-        digestSkillDirectory(destinationDirectory),
-      ]);
-      same = sourceDigest === destinationDigest;
-    } catch (error) {
-      planning.result.conflicts.push({
-        path: destinationDirectory,
-        reason: `无法比较外部技能摘要：${error instanceof Error ? error.message : String(error)}`,
-      });
-      return;
-    }
-    if (same) {
-      planning.result.reusedDirectories.push(
-        relativePath(planning.targetRoot, destinationDirectory),
-      );
-      return;
-    }
-    if (!planning.updateExternal) {
-      planning.result.conflicts.push({
-        path: destinationDirectory,
-        reason: "外部技能已存在且内容不同；加 --update-external 覆盖",
-      });
-      return;
-    }
-  }
-  await planReplaceDirectory(planning, sourceDirectory, destinationDirectory);
-}
-
 async function planReplaceDirectory(
   planning: PlanningContext,
   sourceDirectory: string,
@@ -386,7 +298,9 @@ async function planReplaceDirectory(
     });
     return;
   }
-  if (destinationStats && !planning.plannedDirectories.has(destinationDirectory)) {
+  const destinationExists =
+    destinationStats !== undefined && !(await isEmptyDirectory(destinationDirectory));
+  if (destinationExists && !planning.plannedDirectories.has(destinationDirectory)) {
     planning.result.replacedDirectories.push(
       relativePath(planning.targetRoot, destinationDirectory),
     );
@@ -398,7 +312,7 @@ async function planReplaceDirectory(
     planning,
     sourceDirectory,
     destinationDirectory,
-    destinationStats !== undefined,
+    destinationExists,
   );
   planning.plan.push({
     kind: "replace-directory",
@@ -468,6 +382,10 @@ async function ensureDirectory(
 
   for (const directory of chain.reverse()) addCreatedDirectory(planning, directory);
   return true;
+}
+
+async function isEmptyDirectory(directory: string): Promise<boolean> {
+  return (await readdir(directory)).length === 0;
 }
 
 function addCreatedDirectory(planning: PlanningContext, directory: string): void {

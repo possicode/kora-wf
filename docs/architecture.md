@@ -59,15 +59,15 @@ cli/                       @possicode/kora-wf（唯一发布物）
     cli.ts                 入口：注册 install / lint / pack / board
     commands/              各子命令的参数解析与输出：install.ts、lint.ts、pack.ts、board.ts
     bundle/                bundle 目录的读取与打包
-      read.ts              读取 skills/ 与 external/，校验目录结构、技能名与摘要清单
-      pack.ts              把 bundle 打成 zip，生成 external.lock.json
+      read.ts              读取 skills/ 与 external/，校验目录结构与技能名
+      pack.ts              把 bundle 打成 zip
     install/               安装与 bundle 来源
-      installer.ts         随包合并、bundle 预检、外部技能复用/冲突与安装
+      installer.ts         随包合并、bundle 预检与技能目录安装
       bundle-source.ts     bundle 来源解析：本地 zip、http(s) zip
       scope.ts             project / user 安装级别
     lint/                  definition.ts：只读校验工作流定义
     shared/                fs.ts（路径探测）、zip.ts（zip 读写）、skill-name.ts（技能名安全校验）、
-                           skill-digest.ts（技能目录摘要）
+                           skill-files.ts（技能目录文件枚举）
   scripts/
     prepare-skills.mjs     .agents/skills + template → cli/skills
     assemble-web.mjs       board/web/dist → cli/web
@@ -129,7 +129,7 @@ engine    ←  cli（devDependency，打包时内联）
 发布物 `kora-wf` 只有四个命令：
 
 ```bash
-kora-wf install [--from <zip>] [--scope project|user] [--dry-run] [--update-external] [--json]
+kora-wf install [--from <zip>] [--scope project|user] [--dry-run] [--json]
 kora-wf lint    <workflow.yaml> [--skills <dir>] [--target <dir>] [--json]
 kora-wf pack    <bundle> [--output <zip>] [--force] [--json]
 kora-wf board
@@ -139,14 +139,13 @@ kora-wf board
   `npx --package @possicode/kora-wf kora-wf <子命令>`，子命令与参数完全相同。节点技能和文档声明
   CLI 命令时，必须同时给出 npx 形式或明确的替换规则，不能默认用户已全局安装。
 - `install`：无 `--from` 时把 `cli/skills` 合并到目标根目录；有 `--from` 时完整校验 zip 形式的 bundle，
-  替换其中的适配技能目录并安装 workflow，外部技能快照按摘要复用、安装或冲突，`--update-external`
-  才允许覆盖已有且内容不同的外部技能。`--from` 只接受本地 `.zip` 或 http(s) zip 链接，目录需先用
-  `kora-wf pack` 打包；zip 解压到临时目录并在安装结束后清理。
+  替换其中的适配技能与外部技能快照目录并安装 workflow，已存在的技能目录统一整目录替换。`--from` 只接受
+  本地 `.zip` 或 http(s) zip 链接，目录需先用 `kora-wf pack` 打包；zip 解压到临时目录并在安装结束后清理。
 - `lint`：只读校验工作流定义，不创建 run、不写文件。`--skills` 草稿技能目录同时检查存在性与文档契约；
   `--target` 是技能安装根目录，用于判断已安装技能与外部技能是否存在（都查 `.agents/skills`），默认当前目录。
   规则组合为引擎的 `bundleChecks`，与安装时同一套。
 - `pack`：把 bundle 目录打包成 zip，先按同一套 `bundleChecks` 校验 bundle 自洽（含 `uses` 与
-  `external/` 对应关系），并为外部技能快照生成 `external.lock.json`；输出必须以 `.zip`
+  `external/` 对应关系）；输出必须以 `.zip`
   结尾，省略 `--output` 时写当前目录的 `<workflow id>.zip`，已存在时要求 `--force`。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
 
@@ -809,7 +808,6 @@ bundle/
     <external-skill>/SKILL.md
 ```
 
-zip 根还会包含 `pack` 生成的 `external.lock.json`（有外部技能时），记录每个快照的目录摘要。
 zip 内 `workflow.yaml` 位于根目录，或位于唯一的顶层目录内；打包元数据（`__MACOSX/`、`.DS_Store`、
 `._*`、`Thumbs.db`）忽略，路径穿越、符号链接、加密、分卷与 ZIP64 格式拒绝。网络下载跟随重定向，
 超时 60 秒、大小上限 100 MB。
@@ -826,16 +824,13 @@ bundle 安装规则：
 - bundle 的 `skills/` 目录名遵守 `kw-` 命名且不能是保留技能名；`external/` 目录名遵守
   `^[a-z][a-z0-9_-]*$` 且不能是保留技能名，也不能与 `skills/` 重名；目标必须先安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
-- bundled 技能采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
-- 外部技能按目录摘要处理：目标不存在则从快照安装；已存在且摘要一致则复用（记入 `reusedDirectories`）；
-  摘要不同则冲突，只有 `--update-external` 才替换。
-- `--json` 额外包含 `source`、`workflow_id`、`skills`、`externalSkills`、`reusedExternalSkills`、
-  `replacedSkills`。
+- 技能目录（包含 bundled 技能与外部技能快照）采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
+- `--json` 额外包含 `source`、`workflow_id`、`skills`、`externalSkills`、`replacedSkills`。
 
 `kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
 打包前按同一套 `bundleChecks` 校验 bundle 自洽，节点技能只认 bundle 内的，外部技能只认
 `external/`，不回退已安装技能；`external/` 不得包含未被 `uses` 引用的技能。归档写
-`workflow.yaml`、`skills/**`、`external/**` 与生成的 `external.lock.json`，bundle 根目录的其他文件
+`workflow.yaml`、`skills/**`、`external/**`，bundle 根目录的其他文件
 不进入 zip。输出路径必须以 `.zip`结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib`
 的 deflate，条目名 UTF-8、时间戳固定，同样的 bundle 得到同样的字节。
 
@@ -912,7 +907,7 @@ orchestrate 手工走查：
 | 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
 | 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
 | 节点技能 | 从 `kw-orchestrate-generate/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
-| 外部技能 | 通过节点 `uses` 声明，保留原名与原文；不进入 `skills/`、不检查节点文档契约；bundle 快照位于 `external/`，安装按目录摘要复用或冲突 |
+| 外部技能 | 通过节点 `uses` 声明，保留原名与原文；不进入 `skills/`、不检查节点文档契约；bundle 快照位于 `external/`，安装时与节点技能一样整目录替换 |
 | 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
 
 ## 9. 已废弃，不要沿用

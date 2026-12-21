@@ -185,7 +185,7 @@ describe("loadBundle", () => {
     await expect(loadBundle(bundle, target)).resolves.toMatchObject({ workflowId: "weekly-report" });
   });
 
-  it("loads external skill snapshots as install-external assets", async () => {
+  it("loads external skill snapshots as replace-directory assets", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-weekly-report-writer", ["antv-g2-chart"]),
       skills: {
@@ -214,7 +214,7 @@ describe("loadBundle", () => {
       expect.objectContaining({
         source: path.join("external", "antv-g2-chart"),
         destination: path.join(".agents", "skills", "antv-g2-chart"),
-        mode: "install-external",
+        mode: "replace-directory",
       }),
       expect.objectContaining({
         source: "workflow.yaml",
@@ -230,7 +230,7 @@ describe("loadBundle", () => {
     ]);
   });
 
-  it("rejects missing external snapshots and mismatched lock files", async () => {
+  it("rejects missing external snapshots and unused external skills", async () => {
     const workflowWithExternal = workflow("custom", "kw-custom-writer", ["antv-g2-chart"]);
     const adapter = {
       "kw-custom-writer": {
@@ -243,23 +243,6 @@ describe("loadBundle", () => {
     });
     await expect(loadBundle(missing, await createTarget())).rejects.toThrow(
       /references missing external skill "antv-g2-chart"/,
-    );
-
-    const mismatched = await createBundle({
-      workflow: workflowWithExternal,
-      skills: adapter,
-      externalSkills: { "antv-g2-chart": { "SKILL.md": "# external\n" } },
-    });
-    await writeFile(
-      path.join(mismatched, "external.lock.json"),
-      JSON.stringify({
-        schema_version: 1,
-        skills: { "antv-g2-chart": { digest: "sha256:stale" } },
-      }),
-      "utf8",
-    );
-    await expect(loadBundle(mismatched, await createTarget())).rejects.toThrow(
-      /摘要与 external\/ 快照不一致/,
     );
 
     const unused = await createBundle({
@@ -385,7 +368,7 @@ describe("bundle installation", () => {
     });
   });
 
-  it("installs external snapshots, reuses identical ones, and conflicts on different content", async () => {
+  it("replaces external snapshots like bundled skills", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-weekly-report-writer", ["antv-g2-chart"]),
       skills: {
@@ -402,6 +385,7 @@ describe("bundle installation", () => {
     });
     const target = await createTarget();
     const loaded = await loadBundle(bundle, target);
+    const skillRoot = path.join(target, ".agents", "skills", "antv-g2-chart");
 
     const first = await installWorkflowAssets({
       sourceRoot: bundle,
@@ -409,54 +393,70 @@ describe("bundle installation", () => {
       assets: loaded.assets,
     });
     expect(first.conflicts).toEqual([]);
-    expect(first.reusedDirectories).toEqual([]);
-    expect(
-      await readFile(path.join(target, ".agents", "skills", "antv-g2-chart", "SKILL.md"), "utf8"),
-    ).toBe("# external\n");
-    expect(
-      await readFile(
-        path.join(target, ".agents", "skills", "antv-g2-chart", "scripts", "render.js"),
-        "utf8",
-      ),
-    ).toContain("chart");
+    expect(first.replacedDirectories).toEqual([]);
+    expect(await readFile(path.join(skillRoot, "SKILL.md"), "utf8")).toBe("# external\n");
+    expect(await readFile(path.join(skillRoot, "scripts", "render.js"), "utf8")).toContain(
+      "chart",
+    );
+
+    await writeFile(path.join(skillRoot, "SKILL.md"), "local changed", "utf8");
+    await writeFile(path.join(skillRoot, "stale.md"), "stale", "utf8");
 
     const second = await installWorkflowAssets({
       sourceRoot: bundle,
       targetRoot: target,
       assets: loaded.assets,
     });
-    expect(second.reusedDirectories).toEqual([path.join(".agents", "skills", "antv-g2-chart")]);
-    expect(second.createdFiles).toEqual([]);
-
-    await writeFile(
-      path.join(target, ".agents", "skills", "antv-g2-chart", "SKILL.md"),
-      "local changed",
-      "utf8",
+    expect(second.conflicts).toEqual([]);
+    expect(second.replacedDirectories).toEqual(
+      expect.arrayContaining([
+        path.join(".agents", "skills", "kw-weekly-report-writer"),
+        path.join(".agents", "skills", "antv-g2-chart"),
+      ]),
     );
-    const conflict = await installWorkflowAssets({
+    expect(await readFile(path.join(skillRoot, "SKILL.md"), "utf8")).toBe("# external\n");
+    expect(existsSync(path.join(skillRoot, "stale.md"))).toBe(false);
+  });
+
+  it("treats existing empty destination directories as not installed", async () => {
+    const bundle = await createBundle({
+      workflow: workflow("weekly-report", "kw-weekly-report-writer", ["antv-g2-chart"]),
+      skills: {
+        "kw-weekly-report-writer": {
+          "SKILL.md": skillDoc("kw-weekly-report-writer", ["antv-g2-chart"]),
+        },
+      },
+      externalSkills: { "antv-g2-chart": { "SKILL.md": "# external\n" } },
+    });
+    const target = await createTarget();
+    const skillsRoot = path.join(target, ".agents", "skills");
+    await mkdir(path.join(skillsRoot, "kw-weekly-report-writer"));
+    await mkdir(path.join(skillsRoot, "antv-g2-chart"));
+    const loaded = await loadBundle(bundle, target);
+
+    const result = await installWorkflowAssets({
       sourceRoot: bundle,
       targetRoot: target,
       assets: loaded.assets,
     });
-    expect(conflict.conflicts).toContainEqual(
-      expect.objectContaining({
-        path: path.join(target, ".agents", "skills", "antv-g2-chart"),
-        reason: expect.stringMatching(/外部技能已存在且内容不同/),
-      }),
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.replacedDirectories).toEqual([]);
+    expect(result.createdDirectories).toEqual(
+      expect.arrayContaining([
+        path.join(".agents", "skills", "kw-weekly-report-writer"),
+        path.join(".agents", "skills", "antv-g2-chart"),
+      ]),
+    );
+    expect(result.createdFiles).toEqual(
+      expect.arrayContaining([
+        path.join(".agents", "skills", "kw-weekly-report-writer", "SKILL.md"),
+        path.join(".agents", "skills", "antv-g2-chart", "SKILL.md"),
+        path.join(".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml"),
+      ]),
     );
     expect(
-      await readFile(path.join(target, ".agents", "skills", "antv-g2-chart", "SKILL.md"), "utf8"),
-    ).toBe("local changed");
-
-    const updated = await installWorkflowAssets({
-      sourceRoot: bundle,
-      targetRoot: target,
-      assets: loaded.assets,
-      updateExternal: true,
-    });
-    expect(updated.conflicts).toEqual([]);
-    expect(
-      await readFile(path.join(target, ".agents", "skills", "antv-g2-chart", "SKILL.md"), "utf8"),
+      await readFile(path.join(skillsRoot, "antv-g2-chart", "SKILL.md"), "utf8"),
     ).toBe("# external\n");
   });
 
@@ -498,7 +498,7 @@ describe("bundle installation", () => {
     expect(await runInstall()).toMatchObject({
       status: "succeeded",
       externalSkills: ["antv-g2-chart"],
-      reusedExternalSkills: [],
+      replacedSkills: [],
     });
     expect(
       await readFile(path.join(target, ".agents", "skills", "antv-g2-chart", "SKILL.md"), "utf8"),
@@ -506,7 +506,7 @@ describe("bundle installation", () => {
     expect(await runInstall()).toMatchObject({
       status: "succeeded",
       externalSkills: ["antv-g2-chart"],
-      reusedExternalSkills: ["antv-g2-chart"],
+      replacedSkills: ["kw-weekly-report-writer", "antv-g2-chart"],
     });
   });
 
@@ -554,6 +554,48 @@ describe("bundle installation", () => {
       ],
     });
     expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer"))).toBe(false);
+  });
+
+  it("reports unfinished install text when conflicts exist", async () => {
+    const bundle = await createBundle({
+      workflow: workflow("weekly-report", "kw-weekly-report-writer"),
+      skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
+    });
+    const archive = await packToZip(bundle);
+    const target = await createTarget();
+    const workflowsPath = path.join(
+      target,
+      ".agents",
+      "skills",
+      "kora-wf",
+      "workflows",
+    );
+    await writeFile(workflowsPath, "not a directory");
+    process.chdir(target);
+    let stdout = "";
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      stdout += String(chunk);
+      return true;
+    });
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const program = new Command();
+    registerInstallCommand(program, { sourceRoot: path.join(target, "unused") });
+
+    await program.parseAsync([
+      "node",
+      "kora-wf",
+      "install",
+      "--from",
+      archive,
+      "--scope",
+      "project",
+    ]);
+
+    expect(process.exitCode).toBe(2);
+    expect(stdout).toContain("安装未完成");
+    expect(stdout).not.toContain("安装完成");
+    expect(stdout).toMatch(/冲突：1/);
+    expect(stdout).toContain(workflowsPath);
   });
 });
 

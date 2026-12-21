@@ -80,8 +80,8 @@ bundle/
     <external-skill>/SKILL.md
 ```
 
-zip 内目录结构相同：`workflow.yaml` 与可选 `external.lock.json` 位于压缩包根目录，或位于唯一的
-顶层目录内。直接把目录传给 `--from` 会报错，并提示先用 `kora-wf pack` 打包。
+zip 内目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于唯一的顶层目录内。直接把目录传给
+`--from` 会报错，并提示先用 `kora-wf pack` 打包。
 
 行为：
 
@@ -93,15 +93,14 @@ zip 内目录结构相同：`workflow.yaml` 与可选 `external.lock.json` 位�
   bundle 的 `external/`；目标也必须先安装 kora-wf。
 - bundle 内的节点技能 `SKILL.md` 必须符合节点技能模板的契约（frontmatter 名称、输入与输出、节点结果判定，
   以及提及 `uses` 中的外部技能）；外部技能不检查文档契约。
-- 外部技能按目录摘要处理：目标不存在则安装完整目录；已存在且摘要一致则复用；摘要不同则冲突，
-  只有加 `--update-external` 才覆盖。
+- 外部技能与节点技能一样按完整目录替换安装：目标不存在或空目录时创建，已存在时整目录替换并删除旧文件。
 - zip 会解压到系统临时目录，安装（含失败和 `--dry-run`）结束后删除；`__MACOSX/`、`.DS_Store`、`._*`
   等打包元数据会被忽略。路径穿越、符号链接、加密、分卷与 ZIP64 格式会被拒绝。
 - 网络来源支持 http/https，跟随重定向；下载超时 60 秒、大小上限 100 MB，非 2xx 响应直接失败。
-- `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件。
+- `--from` 先预检所有落位；任何 conflict 都返回 2 且不写文件，非 JSON 输出提示「安装未完成」并列出冲突项。
 - bundled 技能按完整目录替换，目标中该技能目录的旧文件会被删除；其它技能和 workflow 保留。
 - workflow 文件在全部技能落位后最后原子替换。
-- `--json` 额外返回 `source`、`workflow_id`、`skills`、`externalSkills`、`reusedExternalSkills`、`replacedSkills`。
+- `--json` 额外返回 `source`、`workflow_id`、`skills`、`externalSkills`、`replacedSkills`。
 
 `kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
 
@@ -140,8 +139,7 @@ kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
 
 打包前按安装时的同一套规则校验 bundle：图与引用、`kw-` 命名、保留名称、节点技能存在性与技能文档契约，
 以及 `uses` 与 `external/` 快照的一一对应；节点技能只认 bundle 内的，不回退到已安装技能。zip 只包含
-`workflow.yaml`、`skills/**`、`external/**`，有外部技能时由 pack 生成并写入 `external.lock.json`；
-同样的 bundle 产出同样的字节。
+`workflow.yaml`、`skills/**`、`external/**`，同样的 bundle 产出同样的字节。
 
 ## `kora-wf board`
 

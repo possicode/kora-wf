@@ -35,7 +35,7 @@ CLI 先探测 `kora-wf` 命令：不在 PATH 中时，下文所有命令改用
    `skills/`，每个技能目录完整并含 SKILL.md。读取定义中所有节点的 `uses`，逐个在安装目标范围的
    `.agents/skills/<name>` 查找外部技能目录；把完整目录原样复制到 `bundle/external/<name>/`，不改内容、
    不改名、不放进 `skills/`。任一外部技能找不到时失败并说明名称与查找路径，不跳过、不自己补写。
-   `kora-wf pack` 负责校验快照与生成摘要清单，不再传额外参数。
+   `kora-wf pack` 负责校验包结构，不再传额外参数。
 3. 执行 `kora-wf pack <组装目录> --output <bundle>` 产出 zip 产物。不要跳过打包，也不要让用户
    直接装组装目录。
 4. 先执行 `kora-wf install --from <bundle> --scope <project|user> --dry-run`，`--scope` 与解析到

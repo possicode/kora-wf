@@ -18,7 +18,6 @@ interface InstallCommandOptions {
   dryRun?: boolean;
   json?: boolean;
   from?: string;
-  updateExternal?: boolean;
 }
 
 interface RegisterInstallCommandContext {
@@ -35,7 +34,6 @@ export function registerInstallCommand(
     .option("--scope <scope>", "安装级别：project 或 user")
     .option("--from <zip>", "从本地 zip 或 http(s) zip 链接安装工作流；目录请先用 kora-wf pack 打包")
     .option("--dry-run", "只输出计划，不写入文件")
-    .option("--update-external", "外部技能已存在但内容不同时覆盖")
     .option("--json", "输出 JSON")
     .action(async (options: InstallCommandOptions) => {
       let prepared: BundleSource | undefined;
@@ -52,7 +50,6 @@ export function registerInstallCommand(
           targetRoot,
           ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
           ...(bundle ? { assets: bundle.assets } : {}),
-          ...(options.updateExternal === true ? { updateExternal: true } : {}),
         });
         printResult(result, {
           json: options.json === true,
@@ -176,14 +173,7 @@ function printResult(
           source,
           ...(workflowId === undefined ? {} : { workflow_id: workflowId }),
           ...(skills === undefined ? {} : { skills }),
-          ...(externalSkills === undefined
-            ? {}
-            : {
-                externalSkills,
-                reusedExternalSkills: result.reusedDirectories.map((directory) =>
-                  path.basename(directory),
-                ),
-              }),
+          ...(externalSkills === undefined ? {} : { externalSkills }),
           replacedSkills: result.replacedDirectories.map((directory) =>
             path.basename(directory),
           ),
@@ -196,17 +186,27 @@ function printResult(
   }
 
   const sourceText = sourceLabel ?? result.sourceRoot;
+  const hasConflicts = result.conflicts.length > 0;
+  const headline = result.dryRun
+    ? hasConflicts
+      ? "dry-run：存在冲突，未写入文件"
+      : "dry-run，未写入文件"
+    : hasConflicts
+      ? "安装未完成：存在冲突，未写入任何文件"
+      : "安装完成";
   process.stdout.write(
     [
-      result.dryRun ? "dry-run，未写入文件" : "安装完成",
+      headline,
       `  级别：${scope}`,
       `  源：${sourceText}`,
       `  目标：${result.targetRoot}`,
       `  新增：${result.createdDirectories.length} 个目录，${result.createdFiles.length} 个文件`,
       `  覆盖：${result.updatedFiles.length} 个文件`,
       `  替换技能：${result.replacedDirectories.length} 个目录`,
-      `  复用目录：${result.reusedDirectories.length} 个`,
       `  冲突：${result.conflicts.length}`,
+      ...result.conflicts.map(
+        (conflict) => `    - ${conflict.path}：${conflict.reason}`,
+      ),
       ...(source === "bundle"
         ? [
             `  来源：bundle ${sourceText}（workflow ${workflowId ?? "unknown"}，` +

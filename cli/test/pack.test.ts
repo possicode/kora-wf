@@ -172,7 +172,7 @@ describe("packBundle", () => {
     ).rejects.toThrow(/workflow\.yaml 无效：.*references missing skill "kw-valid-ghost"/s);
   });
 
-  it("packs external skill snapshots with a generated lock file", async () => {
+  it("packs external skill snapshots", async () => {
     const bundle = await createBundle({
       uses: ["antv-g2-chart"],
       externalSkills: {
@@ -194,7 +194,6 @@ describe("packBundle", () => {
       "skills/kw-valid-worker/templates/SKILL.md",
       "external/antv-g2-chart/SKILL.md",
       "external/antv-g2-chart/scripts/render.js",
-      "external.lock.json",
     ]);
 
     const extracted = path.join(path.dirname(bundle), "extracted");
@@ -202,11 +201,6 @@ describe("packBundle", () => {
     expect(
       await readFile(path.join(extracted, "external/antv-g2-chart/SKILL.md"), "utf8"),
     ).toContain("antv-g2-chart");
-    const lock = JSON.parse(
-      await readFile(path.join(extracted, "external.lock.json"), "utf8"),
-    ) as { schema_version: number; skills: Record<string, { digest: string }> };
-    expect(lock.schema_version).toBe(1);
-    expect(lock.skills["antv-g2-chart"]?.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
   });
 
   it("rejects missing or unused external skill snapshots", async () => {

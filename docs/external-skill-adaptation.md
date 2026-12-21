@@ -117,36 +117,16 @@ bundle/
 - `pack` 不读取宿主环境，只打包 bundle 目录内容；
 - `external/` 中的技能名必须是合法外部技能名、不是保留名、与 `skills/` 不重名、目录含 `SKILL.md`；
 - `workflow.yaml` 中每个 `uses` 必须在 `external/` 中存在对应技能，`external/` 不得有未被引用的技能；
-- `pack` 为外部技能计算目录摘要（按相对路径排序，对路径与文件内容做 SHA-256），在 zip 根写入
-  `external.lock.json`；没有外部技能时不生成该文件。
-
-`external.lock.json`：
-
-```json
-{
-  "schema_version": 1,
-  "skills": {
-    "antv-g2-chart": {
-      "digest": "sha256:..."
-    }
-  }
-}
-```
+- 外部技能快照原样写入 zip，不额外生成清单或签名。
 
 ### 5.2 安装语义
 
-`kora-wf install --from <zip>` 预检阶段：
+外部技能与 workflow 自有节点技能采用相同安装规则：目标目录不存在或为空目录时创建并写入；已存在时
+整目录替换，旧文件删除、同名文件覆盖，不按内容差异报冲突，也不需要额外覆盖开关。
 
-| 目标 `.agents/skills/<name>` 现状 | 结果 |
-| --- | --- |
-| 不存在 | 从 `external/` 安装完整目录 |
-| 已存在且摘要一致 | 复用，不写入 |
-| 已存在但摘要不一致 | 冲突，退出码 2 零写入；显式 `--update-external` 才替换 |
-
-- 若 zip 含 `external.lock.json`，安装前校验快照摘要与清单一致；
 - 外部技能与自有技能、workflow 文件统一在预检全部通过后写入；
-- `--dry-run` 展示外部技能的安装 / 复用 / 冲突计划；
-- JSON 输出增加 `externalSkills`、`reusedExternalSkills`。
+- `--dry-run` 展示技能目录的安装 / 替换计划；
+- JSON 输出增加 `externalSkills`。
 
 ## 6. 编排流程（orchestrate）
 
@@ -157,11 +137,10 @@ bundle/
 - **validate**：lint 覆盖外部技能存在性；核对 `uses` 与设计一致、适配技能提及全部外部技能；
   不要求草稿目录包含外部技能。
 - **publish**：组装 bundle 时按 `uses` 从安装目标范围（`.agents/skills`）复制完整外部技能目录到
-  `bundle/external/<name>/`；缺失即失败。`pack` 负责校验与生成摘要清单。
+  `bundle/external/<name>/`；缺失即失败。`pack` 负责校验目录结构与引用关系。
 
 ## 7. 不做的事
 
 - 不允许节点直接以外部技能名作为 `skill` 跳过适配器；
 - 不把外部技能改名、改写或复制到 `skills/`；
-- `pack` 不接受从宿主目录拉取外部技能的参数，不隐式读安装目录；
-- 不支持目标预装跳过快照校验的隐式模式。
+- `pack` 不接受从宿主目录拉取外部技能的参数，不隐式读安装目录。
