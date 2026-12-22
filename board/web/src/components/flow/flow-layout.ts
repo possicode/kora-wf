@@ -31,7 +31,7 @@ export type StepFlowNode = Node<StepData, "step">;
 type EndFlowNode = Node<Record<string, never>, "end">;
 export type FlowNode = StepFlowNode | EndFlowNode;
 
-type FlowEdgeData = { back: boolean; label?: string; active?: boolean };
+type FlowEdgeData = { back: boolean; label?: string; active?: boolean; laneX?: number };
 export type FlowEdge = Edge<FlowEdgeData, "flow">;
 
 interface FlowLayout {
@@ -98,6 +98,19 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
     return { x, y: y - height / 2 };
   };
 
+  // 所有回边车道共用同一条基准线：全部节点（含结束节点）估算右边缘的最右值，
+  // 这样嵌套循环的外层车道一定在内层右侧，不会因节点宽度不同而反超、交叉。
+  let maxRight = -Infinity;
+  for (const node of workflow.nodes) {
+    const { x } = graph.node(node.id) as { x: number; y: number };
+    maxRight = Math.max(maxRight, x + estimateWidth(node) / 2);
+  }
+  if (hasEnd) {
+    const { x } = graph.node(END_ID) as { x: number; y: number };
+    maxRight = Math.max(maxRight, x + END_WIDTH / 2);
+  }
+  assignLanes(edges, positionOf, maxRight + 4);
+
   const nodes: FlowNode[] = workflow.nodes.map((node) => ({
     id: node.id,
     type: "step",
@@ -121,6 +134,39 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
     });
   }
   return { nodes, edges };
+}
+
+/**
+ * 回边车道：纵向范围重叠的回边不能共用同一条右侧侧槽，否则虚线叠在一起。
+ * 按跨度从小到大分配车道，嵌套循环里短的走内侧、长的走外侧；
+ * 纵向不重叠的回边可以共用同一车道。车道横坐标是绝对值（flow 坐标），
+ * 由公共基准线向右依次外扩。
+ */
+const LANE_PADDING = 16;
+const LANE_GUTTER = 24;
+const LANE_GAP = 16;
+
+function assignLanes(
+  edges: FlowEdge[],
+  positionOf: (id: string, height: number) => { x: number; y: number },
+  baseX: number,
+): void {
+  const backEdges = edges
+    .filter((edge) => edge.data?.back)
+    .map((edge) => {
+      const sourceY = positionOf(edge.source, NODE_HEIGHT).y;
+      const targetY = positionOf(edge.target, NODE_HEIGHT).y;
+      return { edge, top: Math.min(sourceY, targetY) - LANE_PADDING, bottom: Math.max(sourceY, targetY) + LANE_PADDING };
+    })
+    .sort((a, b) => a.bottom - a.top - (b.bottom - b.top) || a.edge.id.localeCompare(b.edge.id));
+
+  const lanes: Array<Array<{ top: number; bottom: number }>> = [];
+  for (const { edge, top, bottom } of backEdges) {
+    let lane = 0;
+    while (lanes[lane]?.some((range) => range.top < bottom && top < range.bottom)) lane += 1;
+    (lanes[lane] ??= []).push({ top, bottom });
+    edge.data = { ...edge.data!, laneX: baseX + LANE_GUTTER + lane * LANE_GAP };
+  }
 }
 
 /** next / branch 展开成边；`$end` 统一指向唯一的结束节点。 */

@@ -13,21 +13,21 @@ function loopPath(
 	sourceY: number,
 	targetX: number,
 	targetY: number,
+	laneX: number,
 ): { path: string; labelX: number; labelY: number } {
 	if (Math.abs(sourceX - targetX) < 1 && Math.abs(sourceY - targetY) < 1) {
-		const outer = sourceX + LOOP_GUTTER;
 		const top = sourceY - 16;
 		return {
-			path: `M ${sourceX},${sourceY} L ${outer},${sourceY} L ${outer},${top} L ${sourceX},${top}`,
-			labelX: outer,
-			labelY: (sourceY + top) / 2,
+			path: `M ${sourceX},${sourceY} L ${laneX},${sourceY} L ${laneX},${top} L ${sourceX},${top}`,
+			labelX: laneX - 6,
+			labelY: top - 8,
 		};
 	}
-	const outer = Math.max(sourceX, targetX) + LOOP_GUTTER;
 	return {
-		path: `M ${sourceX},${sourceY} L ${outer},${sourceY} L ${outer},${targetY} L ${targetX},${targetY}`,
-		labelX: outer,
-		labelY: (sourceY + targetY) / 2,
+		path: `M ${sourceX},${sourceY} L ${laneX},${sourceY} L ${laneX},${targetY} L ${targetX},${targetY}`,
+		// 标签贴在入边横线上方、紧靠本车道左侧，避免被相邻车道的竖线穿过
+		labelX: laneX - 6,
+		labelY: targetY - 10,
 	};
 }
 
@@ -52,7 +52,8 @@ export function FlowEdgeView({
 	let labelX: number;
 	let labelY: number;
 	if (back) {
-		({ path, labelX, labelY } = loopPath(sourceX, sourceY, targetX, targetY));
+		const laneX = data?.laneX ?? Math.max(sourceX, targetX) + LOOP_GUTTER;
+		({ path, labelX, labelY } = loopPath(sourceX, sourceY, targetX, targetY, laneX));
 	} else {
 		[path, labelX, labelY] = getSmoothStepPath({
 			sourceX,
@@ -84,7 +85,9 @@ export function FlowEdgeView({
 				<EdgeLabelRenderer>
 					<span
 						className="pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none text-c08"
-						style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+						style={{
+							transform: `${back ? "translate(-100%, -50%)" : "translate(-50%, -50%)"} translate(${labelX}px, ${labelY}px)`,
+						}}
 					>
 						{data.label}
 					</span>
