@@ -26,6 +26,7 @@ cd /path/to/project
 kora-wf install      # 安装技能（交互终端会询问 project / user，非交互默认当前项目）
 kora-wf lint <workflow.yaml>   # 只读校验工作流定义
 kora-wf pack <bundle>          # 把 bundle 目录打包成 zip
+kora-wf install --from <bundle.zip>   # 从 zip 校验并安装工作流与技能
 kora-wf board        # 启动面板 http://127.0.0.1:4173
 ```
 
@@ -36,6 +37,7 @@ cd /path/to/project
 npx --package @possicode/kora-wf kora-wf install
 npx --package @possicode/kora-wf kora-wf lint <workflow.yaml>
 npx --package @possicode/kora-wf kora-wf pack <bundle>
+npx --package @possicode/kora-wf kora-wf install --from <bundle.zip>
 npx --package @possicode/kora-wf kora-wf board
 ```
 
