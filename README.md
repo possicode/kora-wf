@@ -14,6 +14,8 @@ engine 负责校验工作流与产物、维护运行时间线，board 提供只�
 
 所有运行状态都在 `<工作目录>/.workflow/runs/<run_id>/`，没有数据库或缓存。
 
+![board 的 run 详情页：左侧流程图显示当前节点与流转关系，右侧展示该节点的定义、输入与重跑入口](docs/images/board-run.png)
+
 ## 快速开始
 
 要求 Node.js >= 22.12。
@@ -72,7 +74,6 @@ board/                board 功能（整体不发布）
   kw-*/               除驱动技能外的全部节点技能
 docs/
   architecture.md  唯一设计文档
-  external-skill-adaptation.md  外部技能适配方案与决策
 ```
 
 ## 工作流
@@ -92,7 +93,7 @@ docs/
 - 节点可以通过 `skill_dependencies` 声明依赖的外部技能（如 `antv-g2-chart`）：外部技能保留原名与原文，不要求
   `kw-` 命名和节点文档契约；节点仍由 `kw-` 适配技能持有输入输出与结果判定，并在正文中绑定外部技能。
   bundle 将外部技能快照放在 `external/`，安装时与节点技能一样整目录替换。
-  详见 [docs/external-skill-adaptation.md](docs/external-skill-adaptation.md)。
+  详见 [docs/architecture.md](docs/architecture.md) 的 3.5 节。
 - `orchestrate` 产出的 bundle 通过 `kora-wf pack` 打包成 zip，再用 `kora-wf install --from <zip>` 校验并安装（只接受本地 zip 或 http(s) zip 链接）。
 - 用户指令只有三种：新起（指定工作流、必填运行标题与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
 

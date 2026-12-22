@@ -1,7 +1,8 @@
 # Kora WF 仓库设计
 
 > **唯一权威文档。** 2026-12-03 由 `engine-v3-design.md`、`board-design.md`、`board-refactor.md`、
-> `board-packages.md` 合并并按当前代码校正，四份原文已删除（可在 git 历史中查看）。
+> `board-packages.md` 合并并按当前代码校正，四份原文已删除（可在 git 历史中查看）；2026-12-22
+> 并入 `external-skill-adaptation.md`，原文同样删除。
 >
 > 规则：任何实现变动只更新本文；不再新增同主题的第二份设计文档，也不把历史方案留在 `docs/` 里
 > 与新代码并存。
@@ -235,7 +236,48 @@ retry: <node-id>
 - `context.yaml`、`output_directory`、ticket、通用 `status` 协议只能由 kora-wf 技能声明。
 - 节点 `skill_dependencies` 声明的是**外部技能能力**，不是节点技能：保留原名原样使用，不要求 `kw-` 命名与文档契约，
   不复制进 `skills/`；适配技能正文必须用反引号写出每个外部技能名，并在 `context.yaml` 的
-  `skill_dependencies` 中按解析出的绝对路径调用它。详见 [external-skill-adaptation.md](external-skill-adaptation.md)。
+  `skill_dependencies` 中按解析出的绝对路径调用它。详见 3.5。
+
+### 3.5 外部技能适配
+
+节点可以调用按通用 agent skill 约定编写、已装在宿主或项目技能目录里的共享技能（如 `antv-g2-chart`、
+`e2e-selftest-contract`）。它们不遵循节点技能契约：技能名不匹配 `^kw-<workflow id>-`，没有
+`## 输入与输出`、`## 节点结果判定` 等章节，也不认识 `context.yaml` 与 `completed` / `waiting` /
+`failed` 协议，且通常可独立升级、不应被复制成 workflow 私有技能。
+
+职责分离：节点仍是本 workflow 的 `kw-<workflow全称>-<节点简写>` 适配技能，持有 `inputs` / `outputs`、
+分支、结果判定与交互；外部技能只是节点依赖的能力，由节点的 `skill_dependencies` 声明，保留原名与原文，
+不参与节点技能命名与文档契约检查。
+
+约束：
+
+- `skill_dependencies` 每项匹配 `^[a-z][a-z0-9_-]*$`，同一节点内不重复，且不能等于节点 `skill`；
+- 不能使用保留技能名（驱动技能、`orchestrate` 节点技能与节点模板）；
+- 适配技能正文必须用反引号写出每个外部技能名，把声明的依赖真正绑定到执行流程；
+- engine 只校验外部技能是否存在，不读取、不校验外部技能的文档。
+
+| 规则 | 节点 `skill` | 外部技能 `skill_dependencies` |
+| --- | --- | --- |
+| 命名约定 `skillNamePattern` | 要求 `kw-<workflow id>-*` | 不检查 |
+| 保留名 `reservedNames` | 检查 | 检查 |
+| 存在性 `skillsExist` | 通过 `skillExists` | 不检查 |
+| 外部存在性 `externalSkillsExist` | 不检查 | 通过 `resolveExternalSkill` |
+| 文档契约 `skillDocs` | 按模板契约检查 | 不检查；只要求适配技能正文提到外部技能名 |
+
+宿主解析：`engine/src/bin.ts` 提供 `resolveExternalSkill(name)`，按顺序搜索 kora-wf 技能的同级技能目录、
+当前工作目录 `.agents/skills`、用户目录 `~/.agents/skills`，`<目录>/<name>/SKILL.md` 存在即命中；engine
+不认识这些路径，只接收解析函数。
+
+派发时把解析出的绝对目录写入 `context.yaml` 的 `skill_dependencies`（见 4.4），适配技能从该路径读取
+`SKILL.md`，并以该目录为根使用其中的脚本与引用文件；任一依赖不可解析时产生失败 step 并 `run_failed`。
+`start` 在宿主提供解析器时检查存在性，`lint` 从 `--target` 根的 `.agents/skills` 解析，`pack` 与 bundle
+安装只认 bundle 的 `external/`，不回退目标环境。诊断码 `missing_external_skill` 与
+`skill_doc_missing_external` 见 4.2。
+
+orchestrate 的设计、生成、校验与安装都围绕适配层与声明进行，不生成或改写外部技能；具体规则见 4.2。
+
+不做：节点不能直接把外部技能名当作 `skill` 跳过适配器；不把外部技能改名、改写或复制到 `skills/`；
+`pack` 不接受从宿主目录拉取外部技能的参数，也不隐式读取安装目录。
 
 ## 4. Engine v3
 
@@ -385,6 +427,11 @@ orchestrate 的关键约束：
   `kora-wf pack` 成 `bundle`，dry-run 后安装；会替换其他内容或冲突时等待用户处理，成功后输出试运行启动指令
   并提示宿主是否需要新开会话。debug 每轮重新向用户发起调试，记录带问题分类的 `debug_report` 后选择
   `passed`、`issues` 或 `requirements`；`passed` 直接结束 run，不再有独立的发布节点。
+- 外部技能只经节点 `skill_dependencies` 进入（见 3.5）：design 的节点表与机器契约包含该字段，自审确认外部
+  技能已在目标范围存在且能力满足需求，执行规格只写适配层如何调用外部技能与转换输入输出；generate 写入
+  `skill_dependencies` 并用反引号在适配技能正文中引用外部技能，不生成、不修改外部技能目录；validate 核对
+  声明与设计一致、适配技能提及全部外部技能，不要求草稿目录包含外部技能；install 按声明从安装范围
+  （`.agents/skills`）复制完整外部技能目录到 `bundle/external/<name>/`，缺失即失败。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
 - `orchestrate` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
   `mode` 参数。
@@ -838,14 +885,16 @@ bundle 安装规则：
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
   不等于全部内置技能；其他内置技能名不加入保留名单。
 - bundle 的 `skills/` 目录名遵守 `kw-` 命名且不能是保留技能名；`external/` 目录名遵守
-  `^[a-z][a-z0-9_-]*$` 且不能是保留技能名，也不能与 `skills/` 重名；目标必须先安装 kora-wf。
+  `^[a-z][a-z0-9_-]*$` 且不能是保留技能名，也不能与 `skills/` 重名，每个目录必须含 `SKILL.md`；目标必须先
+  安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - 技能目录（包含 bundled 技能与外部技能快照）采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`externalSkills`、`replacedSkills`。
 
 `kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
 打包前按同一套 `bundleChecks` 校验 bundle 自洽，节点技能只认 bundle 内的，外部技能只认
-`external/`，不回退已安装技能；`external/` 不得包含未被 `skill_dependencies` 引用的技能。归档写
+`external/`，不回退已安装技能，也不接受从宿主目录拉取的参数；`external/` 不得包含未被
+`skill_dependencies` 引用的技能。外部技能快照原样写入 zip，不额外生成清单或签名。归档写
 `workflow.yaml`、`skills/**`、`external/**`，bundle 根目录的其他文件
 不进入 zip。输出路径必须以 `.zip`结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib`
 的 deflate，条目名 UTF-8、时间戳固定，同样的 bundle 得到同样的字节。
@@ -953,3 +1002,4 @@ orchestrate 手工走查：
 | npm workspace / 三个 `package-lock.json` / `npm --prefix` | 根 pnpm workspace + 单一 `pnpm-lock.yaml` |
 | tsc 构建 cli | esbuild 打包，跨包源码可内联 |
 | `docs/` 下的 `board-design.md`、`board-refactor.md`、`board-packages.md`、`engine-v3-design.md` | 已合并为本文并删除，历史见 git |
+| `docs/external-skill-adaptation.md` | 已并入 3.5、4.2、6.1 并删除，历史见 git |
