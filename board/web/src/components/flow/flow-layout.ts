@@ -38,6 +38,12 @@ type FlowEdgeData = {
   /** 共用出口/入口的横向段只在最内侧回边上绘制，外侧回边在相邻内侧车道起笔/收笔。 */
   trimStartX?: number;
   trimEndX?: number;
+  /**
+   * 回边端点相对节点中线的纵向偏移：同一节点同时有回边出口和入口时，
+   * 两者在节点右侧上下错开，避免出入共用一段横线、看不出方向。
+   */
+  sourceOffsetY?: number;
+  targetOffsetY?: number;
   /** 回边标签的纵向位置（flow 坐标），横向固定贴在本车道竖线右侧。 */
   labelY?: number;
 };
@@ -151,7 +157,7 @@ export function layoutWorkflow(workflow: WorkflowDefinition): FlowLayout {
  * 回边车道：纵向范围重叠的回边不能共用同一条右侧侧槽，否则虚线叠在一起。
  * 按跨度从小到大分配车道，嵌套循环里短的走内侧、长的走外侧；
  * 纵向不重叠的回边可以共用同一车道。车道横坐标是绝对值（flow 坐标），
- * 由公共基准线向右依次外扩，每条车道右侧预留本车道最宽标签的位置。
+ * 由公共基准线向右依次外扩，只为纵向上会撞到的内侧标签预留宽度。
  */
 const LANE_PADDING = 16;
 const LANE_GUTTER = 24;
@@ -161,6 +167,8 @@ const LANE_GAP = 16;
 export const LABEL_OFFSET = 4;
 /** 标签右缘距外侧车道竖线的最小距离。 */
 const LABEL_MARGIN = 6;
+/** 标签 10px 字号单行的半高（略往大估），用于判断标签与外侧车道是否纵向重叠。 */
+const LABEL_HALF_HEIGHT = 8;
 
 function assignLanes(edges: FlowEdge[], centerYOf: (id: string) => number, baseX: number, rowYs: number[]): void {
   const backEdges = edges
@@ -187,25 +195,32 @@ function assignLanes(edges: FlowEdge[], centerYOf: (id: string) => number, baseX
     laneIndex.set(edge, lane);
   }
 
-  // 标签统一贴在本车道竖线右侧，车道间距按本车道最宽的标签预留：
-  // 标签既不会压到内侧车道和节点，也不会盖住外侧车道的竖线。
-  const laneWidths = lanes.map(() => 0);
-  for (const { edge } of backEdges) {
-    const lane = laneIndex.get(edge)!;
-    laneWidths[lane] = Math.max(laneWidths[lane]!, estimateLabelWidth(edge.data?.label));
+  // 标签统一贴在本车道竖线右侧。外侧车道只为与自己纵向区间重叠的内侧标签让出宽度：
+  // 标签既不会压到内侧车道和节点，也不会盖住外侧车道的竖线；
+  // 纵向错开的标签不占横向空间，车道只保持最小间距，不会无谓地向右外扩。
+  const labels = lanes.map(() => [] as Array<{ top: number; bottom: number; width: number }>);
+  for (const { edge, sourceY, targetY } of backEdges) {
+    const labelY = labelYOf(sourceY, targetY, rowYs);
+    edge.data = { ...edge.data!, labelY };
+    const width = estimateLabelWidth(edge.data.label);
+    if (width > 0) {
+      labels[laneIndex.get(edge)!]!.push({ top: labelY - LABEL_HALF_HEIGHT, bottom: labelY + LABEL_HALF_HEIGHT, width });
+    }
   }
   const laneXs: number[] = [];
-  let x = baseX + LANE_GUTTER;
-  for (const width of laneWidths) {
+  for (let lane = 0; lane < lanes.length; lane += 1) {
+    let x = lane === 0 ? baseX + LANE_GUTTER : laneXs[lane - 1]! + LANE_GAP;
+    for (let inner = 0; inner < lane; inner += 1) {
+      for (const label of labels[inner]!) {
+        if (lanes[lane]!.some((range) => range.top < label.bottom && label.top < range.bottom)) {
+          x = Math.max(x, laneXs[inner]! + LABEL_OFFSET + label.width + LABEL_MARGIN);
+        }
+      }
+    }
     laneXs.push(x);
-    x += Math.max(LANE_GAP, width > 0 ? LABEL_OFFSET + width + LABEL_MARGIN : 0);
   }
-  for (const { edge, sourceY, targetY } of backEdges) {
-    edge.data = {
-      ...edge.data!,
-      laneX: laneXs[laneIndex.get(edge)!]!,
-      labelY: labelYOf(sourceY, targetY, rowYs),
-    };
+  for (const { edge } of backEdges) {
+    edge.data = { ...edge.data!, laneX: laneXs[laneIndex.get(edge)!]! };
   }
 
   // 同一源节点的回边共用「节点右侧 → 最内车道」的横线，同一目标节点的回边共用
@@ -228,6 +243,45 @@ function assignLanes(edges: FlowEdge[], centerYOf: (id: string) => number, baseX
     }
   }
 
+  assignPorts(backEdges, centerYOf);
+}
+
+/** 出口、入口错开时各自偏离节点中线的距离；节点高 32，箭头仍落在卡片高度内。 */
+const PORT_OFFSET = 6;
+
+const mean = (values: number[]): number | undefined =>
+  values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : undefined;
+
+/**
+ * 回边端口错开：节点同时是回边出口和入口时，把两者在右侧上下分开。
+ * 另一端更靠上的一组放上方，更靠下的一组放下方（通常出口回到上游、入口来自下游）：
+ * 上方横线经过的另一组车道只从下方端口往下延伸，下方横线同理，出入两组互不交叉。
+ * 自环同时占出口和入口，因此天然被拆成上下两端，形成一个小矩形回环。
+ * 同一角色（同为出口或同为入口）的回边仍共用一个端口，横线合并逻辑不变。
+ */
+function assignPorts(
+  backEdges: Array<{ edge: FlowEdge; sourceY: number; targetY: number }>,
+  centerYOf: (id: string) => number,
+): void {
+  const outs = new Map<string, Array<{ edge: FlowEdge; otherY: number }>>();
+  const ins = new Map<string, Array<{ edge: FlowEdge; otherY: number }>>();
+  for (const { edge, sourceY, targetY } of backEdges) {
+    (outs.get(edge.source) ?? outs.set(edge.source, []).get(edge.source)!).push({ edge, otherY: targetY });
+    (ins.get(edge.target) ?? ins.set(edge.target, []).get(edge.target)!).push({ edge, otherY: sourceY });
+  }
+
+  for (const [nodeId, outEdges] of outs) {
+    const inEdges = ins.get(nodeId);
+    if (!inEdges) continue;
+    const y = centerYOf(nodeId);
+    const others = (list: Array<{ edge: FlowEdge; otherY: number }>) =>
+      list.filter(({ edge }) => edge.source !== edge.target).map(({ otherY }) => otherY);
+    const outRef = mean(others(outEdges)) ?? y;
+    const inRef = mean(others(inEdges)) ?? y;
+    const outOffset = outRef <= inRef ? -PORT_OFFSET : PORT_OFFSET;
+    for (const { edge } of outEdges) edge.data = { ...edge.data!, sourceOffsetY: outOffset };
+    for (const { edge } of inEdges) edge.data = { ...edge.data!, targetOffsetY: -outOffset };
+  }
 }
 
 /** 标签 10px 字号：中文约 10px、其余约 6px（略往大估），再加左右 padding 8px。 */

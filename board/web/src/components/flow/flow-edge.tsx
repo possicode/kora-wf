@@ -8,17 +8,9 @@ import { FLOW_PALETTE } from "./flow-palette";
 /** 回边侧槽：短横伸出节点右侧，再竖直绕回上游节点。 */
 const LOOP_GUTTER = 24;
 
-function loopPath(
-	sourceY: number,
-	targetY: number,
-	laneX: number,
-	startX: number,
-	endX: number,
-	selfLoop: boolean,
-): string {
-	// 自环：绕到节点上沿再折回
-	const endY = selfLoop ? sourceY - 16 : targetY;
-	return `M ${startX},${sourceY} L ${laneX},${sourceY} L ${laneX},${endY} L ${endX},${endY}`;
+/** 自环的出口、入口已由布局错开到节点右侧上下两端（见 assignPorts），这里统一画成直角回环。 */
+function loopPath(sourceY: number, targetY: number, laneX: number, startX: number, endX: number): string {
+	return `M ${startX},${sourceY} L ${laneX},${sourceY} L ${laneX},${targetY} L ${endX},${targetY}`;
 }
 
 /**
@@ -27,8 +19,6 @@ function loopPath(
  */
 export function FlowEdgeView({
 	id,
-	source,
-	target,
 	sourceX,
 	sourceY,
 	targetX,
@@ -48,12 +38,11 @@ export function FlowEdgeView({
 	if (back) {
 		const laneX = data?.laneX ?? Math.max(sourceX, targetX) + LOOP_GUTTER;
 		path = loopPath(
-			sourceY,
-			targetY,
+			sourceY + (data?.sourceOffsetY ?? 0),
+			targetY + (data?.targetOffsetY ?? 0),
 			laneX,
 			data?.trimStartX ?? sourceX,
 			data?.trimEndX ?? targetX,
-			source === target,
 		);
 		labelX = laneX + LABEL_OFFSET;
 		labelY = data?.labelY ?? (sourceY + targetY) / 2;
