@@ -14,7 +14,7 @@ description: 多轮问答澄清要编排的工作流，产出经用户定稿的 
 - `workflow_id`：已有工作流 id 为修改模式；`null` 为新建。
 - `previous_goal`：上一轮的 `goal`，退回时作为底稿，其中澄清记录即历史问答。首轮为 `null`。
 - `goal_review`：审查退回的报告，只处理其中的阻塞问题。未被审查退回时为 `null`。
-- `debug_report`：调试退回的报告，只处理类型为 `需求` 的问题。未被调试退回时为 `null`。
+- `debug_report`：调试退回的报告，只处理类型为 `需求` 且尚未写进 `previous_goal` 的问题。未被调试退回时为 `null`。
 
 ### 输出
 

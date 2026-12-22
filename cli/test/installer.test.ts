@@ -51,6 +51,7 @@ describe("installWorkflowAssets", () => {
           ".agents",
           "skills",
           "kora-wf",
+          "assets",
           "workflows",
           "orchestrate.yaml",
         ),
@@ -81,6 +82,7 @@ describe("installWorkflowAssets", () => {
           ".agents",
           "skills",
           "kora-wf",
+          "assets",
           "workflows",
           "orchestrate.yaml",
         ),
@@ -96,9 +98,9 @@ async function createSource(): Promise<string> {
   await mkdir(workflowSkill, { recursive: true });
   await writeFile(path.join(workflowSkill, "SKILL.md"), "skill", "utf8");
   await writeFile(path.join(workflowSkill, "engine.mjs"), "engine", "utf8");
-  await mkdir(path.join(workflowSkill, "workflows"), { recursive: true });
+  await mkdir(path.join(workflowSkill, "assets", "workflows"), { recursive: true });
   await writeFile(
-    path.join(workflowSkill, "workflows", "orchestrate.yaml"),
+    path.join(workflowSkill, "assets", "workflows", "orchestrate.yaml"),
     "id: orchestrate\n",
     "utf8",
   );

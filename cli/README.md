@@ -37,7 +37,7 @@ npx --package @possicode/kora-wf kora-wf board
 ## `kora-wf install`
 
 把技能文件增量合并到目标目录的 `.agents/skills/`，供支持该约定的 agent 使用。
-工作流定义随 kora-wf skill 安装在 `.agents/skills/kora-wf/workflows/`，节点 skill 位于
+工作流定义随 kora-wf skill 安装在 `.agents/skills/kora-wf/assets/workflows/`，节点 skill 位于
 kora-wf skill 的同级目录。
 
 安装级别由 `--scope` 指定：
@@ -151,8 +151,8 @@ kora-wf pack ./my-workflow --output /tmp/my-workflow.zip --json
   另有工作流预览页，左栏切换工作流，只读展示工作流目录中当前定义的流程图与节点定义。
 - 面板只读磁盘，不写文件；run 状态和产物由工作流引擎写入执行命令时所在目录的
   `.workflow/runs/`。
-- 工作流定义优先取 `<当前目录>/.agents/skills/kora-wf/workflows/`，不存在时回退到用户级
-  `~/.agents/skills/kora-wf/workflows/`，两处不合并。
+- 工作流定义优先取 `<当前目录>/.agents/skills/kora-wf/assets/workflows/`，不存在时回退到用户级
+  `~/.agents/skills/kora-wf/assets/workflows/`，两处不合并。
 - 端口被占用时会提示并退出。
 
 因此 `board` 要和 run 数据在同一个目录启动。例如：

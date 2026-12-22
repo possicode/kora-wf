@@ -82,7 +82,7 @@ board/                     board 功能，整体不发布
   web/                     React 前端
 
 .agents/skills/            仓库自用的一套已安装技能
-  kora-wf/                 驱动技能 + workflows/*.yaml + templates + scripts/run.mjs
+  kora-wf/                 驱动技能 + scripts/run.mjs + assets/workflows/*.yaml
   kw-*/                    除 kora-wf 外的全部节点技能
 scripts/check-package-graph.mjs  包图门禁
 pnpm-workspace.yaml        engine / cli / board/* 与共享依赖 catalog
@@ -340,8 +340,9 @@ retry: <node-id>
 
 工作流来源与快照：
 
-- 只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
-  `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。
+- 只从 `<kora-wf 技能目录>/assets/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
+  `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。按 skill 目录约定放在 `assets/`：工作流 YAML
+  由引擎、board 与安装器读写，不加载进 agent 上下文。
 - board 通过 `listWorkflows` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照，读快照时只做结构解析。
   修改 YAML 只影响新 run。
@@ -849,7 +850,7 @@ bundle 安装规则：
 不进入 zip。输出路径必须以 `.zip`结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib`
 的 deflate，条目名 UTF-8、时间戳固定，同样的 bundle 得到同样的字节。
 
-工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
+工作流只从 kora-wf 技能的 `assets/workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
 外部技能由宿主按 `bin.ts` 的技能目录顺序解析并写入 `context.yaml`；
 run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
 
@@ -904,12 +905,15 @@ board 手工走查：
 
 orchestrate 手工走查：
 
-1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标、骨架、执行规格和 dry-run 清单；
-   目标缺少质量关卡或定稿确认时，review 经 `gaps` 退回 intake。
-2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
-3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
-4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
-5. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
+1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标和设计；目标缺少质量关卡或定稿确认时，
+   review 经 `gaps` 退回 intake。
+2. 校验通过后 install 直接安装（只新增内容，无需确认），debug 给出可复制的启动指令。
+3. debug 反馈实现问题经 `issues` 回到 design，反馈需求变化经 `requirements` 回到 intake；修改后重新
+   安装并再次调试，回复通过后 run 结束，`debug_report` 附发布摘要。
+4. edit 已有工作流，只改定义或将某个节点的技能完整更新。
+5. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
+6. dry-run 会替换其他 workflow 的内容或有冲突时暂停确认；冲突时返回 2 且零写入。
+7. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
 
 ## 8. 约定
 

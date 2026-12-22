@@ -113,16 +113,16 @@ async function createFixture({
       "skills",
       "kora-wf",
     );
-    await mkdir(path.join(skillDir, "workflows"), { recursive: true });
+    await mkdir(path.join(skillDir, "assets", "workflows"), { recursive: true });
     await writeFile(path.join(skillDir, "SKILL.md"), "# kora-wf\n", "utf8");
-    await writeFile(path.join(skillDir, "workflows", "loop.yaml"), LOOP_YAML, "utf8");
+    await writeFile(path.join(skillDir, "assets", "workflows", "loop.yaml"), LOOP_YAML, "utf8");
     await writeFile(
-      path.join(skillDir, "workflows", "broken.yaml"),
+      path.join(skillDir, "assets", "workflows", "broken.yaml"),
       "id: broken\nnodes: []\n",
       "utf8",
     );
     await writeFile(
-      path.join(skillDir, "workflows", "mismatch.yaml"),
+      path.join(skillDir, "assets", "workflows", "mismatch.yaml"),
       "id: other\nnodes: []\n",
       "utf8",
     );
@@ -213,12 +213,12 @@ describe("board workspace", () => {
     const project = await createFixture({ install: "project" });
     expect(
       resolveWorkflowDir(createWorkspace(project.root, project.home)),
-    ).toBe(path.join(project.root, ".agents", "skills", "kora-wf", "workflows"));
+    ).toBe(path.join(project.root, ".agents", "skills", "kora-wf", "assets", "workflows"));
 
     const user = await createFixture({ install: "user" });
     expect(
       resolveWorkflowDir(createWorkspace(user.root, user.home)),
-    ).toBe(path.join(user.home, ".agents", "skills", "kora-wf", "workflows"));
+    ).toBe(path.join(user.home, ".agents", "skills", "kora-wf", "assets", "workflows"));
 
     const none = await createFixture({ install: "none" });
     expect(resolveWorkflowDir(createWorkspace(none.root, none.home))).toBeNull();
@@ -246,7 +246,7 @@ describe("board overview api", () => {
 
     const overview = await data<BoardOverview>(post("/api/overview"));
     expect(overview.workspace.workflow_dir).toBe(
-      path.join(root, ".agents", "skills", "kora-wf", "workflows"),
+      path.join(root, ".agents", "skills", "kora-wf", "assets", "workflows"),
     );
     expect(overview.workflows.map((workflow) => workflow.id)).toEqual([
       "broken",
@@ -403,7 +403,7 @@ describe("board workflow api", () => {
     const { root, post } = await createFixture();
     const detail = await data<WorkflowDetail>(post("/api/workflow", { workflow_id: "loop" }));
     expect(detail.source).toBe(
-      path.join(root, ".agents", "skills", "kora-wf", "workflows", "loop.yaml"),
+      path.join(root, ".agents", "skills", "kora-wf", "assets", "workflows", "loop.yaml"),
     );
     expect(detail.workflow).toEqual(LOOP_SNAPSHOT);
   });
@@ -411,7 +411,7 @@ describe("board workflow api", () => {
   it("不存在、id 与文件名不一致、结构无法解析、未安装与非法 id 分别返回对应错误码", async () => {
     const { root, post } = await createFixture();
     await writeFile(
-      path.join(root, ".agents", "skills", "kora-wf", "workflows", "renamed.yaml"),
+      path.join(root, ".agents", "skills", "kora-wf", "assets", "workflows", "renamed.yaml"),
       LOOP_YAML,
       "utf8",
     );

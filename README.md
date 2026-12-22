@@ -66,7 +66,7 @@ board/                board 功能（整体不发布）
   server/             Hono 服务端
   web/                React 前端（run 列表与详情、工作流预览、流程图）
 .agents/skills/       仓库自用的一套技能
-  kora-wf/            驱动技能 + workflows/*.yaml
+  kora-wf/            驱动技能 + assets/workflows/*.yaml
   kw-*/               除驱动技能外的全部节点技能
 docs/
   architecture.md  唯一设计文档
@@ -75,7 +75,7 @@ docs/
 
 ## 工作流
 
-工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
+工作流定义只从 kora-wf 技能目录的 `assets/workflows/` 读取，每个 YAML 描述一张有向图：
 节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
 `intake → review → design → generate → validate → install → debug` 把自然语言目标编排成新工作流；
 校验通过后先安装供用户试运行调试；调试发现问题按类型回到 design 修改或 intake 重新澄清，再重新生成、

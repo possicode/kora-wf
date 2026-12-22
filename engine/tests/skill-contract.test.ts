@@ -13,7 +13,7 @@ import { act, answer, createRoot, expectExecute, expectRequest, start } from "./
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
-const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
+const workflowsRoot = path.join(skillsRoot, "kora-wf", "assets", "workflows");
 const templatePath = path.join(
   skillsRoot,
   "kw-orchestrate-generate",

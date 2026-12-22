@@ -213,7 +213,7 @@ export async function loadBundle(
   }
   assets.push({
     source: "workflow.yaml",
-    destination: path.join(".agents", "skills", "kora-wf", "workflows", `${workflowId}.yaml`),
+    destination: path.join(".agents", "skills", "kora-wf", "assets", "workflows", `${workflowId}.yaml`),
     mode: "merge",
   });
 

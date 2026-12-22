@@ -242,7 +242,7 @@ describe("install --from zip", () => {
     );
     expect(
       existsSync(
-        path.join(target, ".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml"),
+        path.join(target, ".agents", "skills", "kora-wf", "assets", "workflows", "weekly-report.yaml"),
       ),
     ).toBe(true);
   });

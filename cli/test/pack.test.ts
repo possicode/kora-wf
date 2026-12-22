@@ -69,14 +69,14 @@ async function createBundle({
   temporaryRoots.push(root);
   const bundle = path.join(root, "bundle");
   const skillRoot = path.join(bundle, "skills", "kw-valid-worker");
-  await mkdir(path.join(skillRoot, "templates"), { recursive: true });
+  await mkdir(path.join(skillRoot, "assets"), { recursive: true });
   await writeFile(path.join(bundle, "workflow.yaml"), workflowYaml(externalSkillNames), "utf8");
   await writeFile(
     path.join(skillRoot, "SKILL.md"),
     skillDoc("kw-valid-worker", externalSkillNames),
     "utf8",
   );
-  await writeFile(path.join(skillRoot, "templates", "SKILL.md"), "# 模板\n", "utf8");
+  await writeFile(path.join(skillRoot, "assets", "template.md"), "# 模板\n", "utf8");
   for (const [skill, files] of Object.entries(externalSkills)) {
     const externalRoot = path.join(bundle, "external", skill);
     await mkdir(externalRoot, { recursive: true });
@@ -121,14 +121,14 @@ describe("packBundle", () => {
     expect(result.skills).toEqual(["kw-valid-worker"]);
     expect(result.files).toEqual([      "workflow.yaml",
       "skills/kw-valid-worker/SKILL.md",
-      "skills/kw-valid-worker/templates/SKILL.md",
+      "skills/kw-valid-worker/assets/template.md",
     ]);
 
     const extracted = path.join(path.dirname(bundle), "extracted");
     await extractZip(await readFile(output), extracted);
     expect(await readFile(path.join(extracted, "workflow.yaml"), "utf8")).toBe(workflowYaml());
     expect(
-      await readFile(path.join(extracted, "skills/kw-valid-worker/templates/SKILL.md"), "utf8"),
+      await readFile(path.join(extracted, "skills/kw-valid-worker/assets/template.md"), "utf8"),
     ).toBe("# 模板\n");
     expect(existsSync(path.join(extracted, "README.md"))).toBe(false);
   });
@@ -197,7 +197,7 @@ describe("packBundle", () => {
     expect(result.files).toEqual([
       "workflow.yaml",
       "skills/kw-valid-worker/SKILL.md",
-      "skills/kw-valid-worker/templates/SKILL.md",
+      "skills/kw-valid-worker/assets/template.md",
       "external/antv-g2-chart/SKILL.md",
       "external/antv-g2-chart/scripts/render.js",
     ]);
