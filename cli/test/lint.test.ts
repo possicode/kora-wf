@@ -227,7 +227,7 @@ describe("lintDefinition", () => {
     );
   });
 
-  it("checks external skill uses in the target without applying the node doc contract", async () => {
+  it("checks external skills in the target without applying the node doc contract", async () => {
     const root = await createRoot();
     await writeSkills(root, path.join(".agents", "skills"), {
       "kw-valid-worker": skillDoc("kw-valid-worker", ["antv-g2-chart"]),
@@ -235,7 +235,7 @@ describe("lintDefinition", () => {
     const workflow = await writeWorkflow(
       root,
       "valid",
-      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    uses: [antv-g2-chart]\n`,
+      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    skill_dependencies: [antv-g2-chart]\n`,
     );
 
     const missing = await lintDefinition({ workflowPath: workflow, targetRoot: root });
@@ -261,7 +261,7 @@ describe("lintDefinition", () => {
     const workflow = await writeWorkflow(
       root,
       "valid",
-      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    uses: [antv-g2-chart]\n`,
+      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    skill_dependencies: [antv-g2-chart]\n`,
     );
 
     const result = await lintDefinition({

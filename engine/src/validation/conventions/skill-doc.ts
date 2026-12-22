@@ -11,7 +11,7 @@ import type { WorkflowNode } from "../../definition/schema.ts";
 import { reportStatuses } from "../../protocol/commands.ts";
 
 /**
- * 节点技能文档（SKILL.md）契约，与 `kw-orchestrate-generate/templates/SKILL.md` 保持一致：
+ * 节点技能文档（SKILL.md）契约，与 `kw-orchestrate-generate/assets/node-skill-template.md` 保持一致：
  * - frontmatter `name` 与 workflow 中的 skill 一致；
  * - `## 输入与输出` 只分 `### 输入` 与 `### 输出`，并以 `` `名称` `` 写出该节点全部 inputs / outputs 键；
  * - 不写产物路径（路径与类型只在 workflow YAML 声明）；
@@ -26,7 +26,7 @@ export interface SkillDocExpectation {
   /** 节点产物的声明路径；含 `.` 或 `/` 的路径不能出现在文档中。 */
   outputPaths: readonly string[];
   branches: readonly string[];
-  /** 节点 uses 声明的外部技能；适配技能正文必须逐一点名。 */
+  /** 节点 skill_dependencies 声明的外部技能；适配技能正文必须逐一点名。 */
   externals?: readonly string[];
 }
 
@@ -158,7 +158,7 @@ function expectationOf(node: WorkflowNode): SkillDocExpectation {
     outputs: Object.keys(node.outputs),
     outputPaths: Object.values(node.outputs).map((output) => output.path),
     branches: Object.keys(node.branch ?? {}),
-    externals: node.uses,
+    externals: node.skill_dependencies,
   };
 }
 

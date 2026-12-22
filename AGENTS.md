@@ -46,7 +46,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 
 创建或更新 workflow 节点技能时必须执行以下规则：
 
-- 必须从 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md` 创建：复制为
+- 必须从 `.agents/skills/kw-orchestrate-generate/assets/node-skill-template.md` 创建：复制为
   `.agents/skills/<skill-name>/SKILL.md`，并替换 frontmatter 和正文。
 - 技能名必须是 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的
   `id` 完全一致，不截断、不缩写；`<节点简写>` 是该节点职责的简短英文标识。示例：
@@ -57,7 +57,7 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 - 内置编排工作流 `orchestrate` 的 id 与 `kw-orchestrate-*` 技能名保留：用户工作流不能占用该
   id，也不能使用这些技能名。按 `kw-<workflow全称>-<节点简写>` 新建的节点技能归所属 workflow
   所有，不跨 workflow 复用。
-- 外部技能不是节点技能：节点通过 `uses` 声明依赖的传统技能（保留原名与原文），不要求 `kw-` 命名，
+- 外部技能不是节点技能：节点通过 `skill_dependencies` 声明依赖的传统技能（保留原名与原文），不要求 `kw-` 命名，
   不适用节点文档契约，不放入 `skills/`；节点仍由本 workflow 的 `kw-` 适配技能承担输入输出与结果
   判定，适配技能正文必须用反引号写出每个外部技能名。bundle 的外部技能快照放在 `external/`。
 - `context.yaml`、`output_directory`、`run.json`、ticket 汇报协议和通用 `status` 协议
@@ -67,3 +67,5 @@ pnpm install --frozen-lockfile && pnpm --filter @possicode/kora-wf-engine run bu
 - 节点 `id` 是工作流内的实例名，`skill` 是执行者；二者不要求同名。
 - 必须包含 `## 输入与输出`，且只使用 `### 输入` 和 `### 输出` 两个子章节。
 - 必须包含 `## 节点结果判定`，只声明领域判定条件，禁止重复 JSON schema。
+- 正文按模板中的「写法要求」精简：只写删掉就会改变行为的规则，不写解释段落与重复规则，正文不超过
+  40 个非空行、约 2000 字。写法标准只维护在模板一处，其他文档引用、不复述。

@@ -1,7 +1,8 @@
 # Kora WF 仓库设计
 
 > **唯一权威文档。** 2026-12-03 由 `engine-v3-design.md`、`board-design.md`、`board-refactor.md`、
-> `board-packages.md` 合并并按当前代码校正，四份原文已删除（可在 git 历史中查看）。
+> `board-packages.md` 合并并按当前代码校正，四份原文已删除（可在 git 历史中查看）；2026-12-22
+> 并入 `external-skill-adaptation.md`，原文同样删除。
 >
 > 规则：任何实现变动只更新本文；不再新增同主题的第二份设计文档，也不把历史方案留在 `docs/` 里
 > 与新代码并存。
@@ -82,7 +83,7 @@ board/                     board 功能，整体不发布
   web/                     React 前端
 
 .agents/skills/            仓库自用的一套已安装技能
-  kora-wf/                 驱动技能 + workflows/*.yaml + templates + scripts/run.mjs
+  kora-wf/                 驱动技能 + scripts/run.mjs + assets/workflows/*.yaml
   kw-*/                    除 kora-wf 外的全部节点技能
 scripts/check-package-graph.mjs  包图门禁
 pnpm-workspace.yaml        engine / cli / board/* 与共享依赖 catalog
@@ -144,7 +145,7 @@ kora-wf board
 - `lint`：只读校验工作流定义，不创建 run、不写文件。`--skills` 草稿技能目录同时检查存在性与文档契约；
   `--target` 是技能安装根目录，用于判断已安装技能与外部技能是否存在（都查 `.agents/skills`），默认当前目录。
   规则组合为引擎的 `bundleChecks`，与安装时同一套。
-- `pack`：把 bundle 目录打包成 zip，先按同一套 `bundleChecks` 校验 bundle 自洽（含 `uses` 与
+- `pack`：把 bundle 目录打包成 zip，先按同一套 `bundleChecks` 校验 bundle 自洽（含 `skill_dependencies` 与
   `external/` 对应关系）；输出必须以 `.zip`
   结尾，省略 `--output` 时写当前目录的 `<workflow id>.zip`，已存在时要求 `--force`。
 - `board`：在当前工作目录启动只读面板，固定监听 `127.0.0.1:4173`，前端资源取自 `<packageRoot>/web`。
@@ -216,14 +217,15 @@ retry: <node-id>
 
 ### 3.4 节点技能契约
 
-节点技能从 `kw-orchestrate-generate` 技能自带的 `templates/SKILL.md` 创建：生成节点复制该文件
+节点技能从 `kw-orchestrate-generate` 技能自带的 `assets/node-skill-template.md` 创建：生成节点复制该文件
 后替换 frontmatter 与正文。目录名、frontmatter `name` 与 workflow YAML 的 `skill` 必须一致；
 节点 `id` 是工作流内实例名，可与 `skill` 不同。除 `kora-wf` 驱动技能外，技能名必须是
 `kw-<workflow全称>-<节点简写>`：`<workflow全称>` 与所属 workflow YAML 的 `id` 完全一致，不截断、
 不缩写；`<节点简写>` 是该节点职责的简短英文标识。技能名整体匹配 `^kw-[a-z][a-z0-9-]*$`，且以
 `kw-<workflow全称>-` 开头，归所属 workflow 所有，不跨 workflow 复用。
-仓库中的规范路径是 `.agents/skills/kw-orchestrate-generate/templates/SKILL.md`，构建时随整个
-技能目录一起复制。
+仓库中的规范路径是 `.agents/skills/kw-orchestrate-generate/assets/node-skill-template.md`，构建时随整个
+技能目录一起复制。按 skill 目录约定放在 `assets/`（产出时直接使用的文件），且不命名为 `SKILL.md`，
+避免宿主递归扫描时把模板误识别为独立技能。
 
 - 技能只按**产物名**描述产物，不写路径和类型；路径与类型只在 workflow YAML 声明，经
   `context.yaml` 下发。
@@ -232,9 +234,50 @@ retry: <node-id>
 - 可选产物必须说明何时不产出。
 - `## 节点结果判定` 只声明领域条件（`waiting` / `completed` / `failed`），不重复 JSON schema。
 - `context.yaml`、`output_directory`、ticket、通用 `status` 协议只能由 kora-wf 技能声明。
-- 节点 `uses` 声明的是**外部技能能力**，不是节点技能：保留原名原样使用，不要求 `kw-` 命名与文档契约，
+- 节点 `skill_dependencies` 声明的是**外部技能能力**，不是节点技能：保留原名原样使用，不要求 `kw-` 命名与文档契约，
   不复制进 `skills/`；适配技能正文必须用反引号写出每个外部技能名，并在 `context.yaml` 的
-  `external_skills` 中按解析出的绝对路径调用它。详见 [external-skill-adaptation.md](external-skill-adaptation.md)。
+  `skill_dependencies` 中按解析出的绝对路径调用它。详见 3.5。
+
+### 3.5 外部技能适配
+
+节点可以调用按通用 agent skill 约定编写、已装在宿主或项目技能目录里的共享技能（如 `antv-g2-chart`、
+`e2e-selftest-contract`）。它们不遵循节点技能契约：技能名不匹配 `^kw-<workflow id>-`，没有
+`## 输入与输出`、`## 节点结果判定` 等章节，也不认识 `context.yaml` 与 `completed` / `waiting` /
+`failed` 协议，且通常可独立升级、不应被复制成 workflow 私有技能。
+
+职责分离：节点仍是本 workflow 的 `kw-<workflow全称>-<节点简写>` 适配技能，持有 `inputs` / `outputs`、
+分支、结果判定与交互；外部技能只是节点依赖的能力，由节点的 `skill_dependencies` 声明，保留原名与原文，
+不参与节点技能命名与文档契约检查。
+
+约束：
+
+- `skill_dependencies` 每项匹配 `^[a-z][a-z0-9_-]*$`，同一节点内不重复，且不能等于节点 `skill`；
+- 不能使用保留技能名（驱动技能、`orchestrate` 节点技能与节点模板）；
+- 适配技能正文必须用反引号写出每个外部技能名，把声明的依赖真正绑定到执行流程；
+- engine 只校验外部技能是否存在，不读取、不校验外部技能的文档。
+
+| 规则 | 节点 `skill` | 外部技能 `skill_dependencies` |
+| --- | --- | --- |
+| 命名约定 `skillNamePattern` | 要求 `kw-<workflow id>-*` | 不检查 |
+| 保留名 `reservedNames` | 检查 | 检查 |
+| 存在性 `skillsExist` | 通过 `skillExists` | 不检查 |
+| 外部存在性 `externalSkillsExist` | 不检查 | 通过 `resolveExternalSkill` |
+| 文档契约 `skillDocs` | 按模板契约检查 | 不检查；只要求适配技能正文提到外部技能名 |
+
+宿主解析：`engine/src/bin.ts` 提供 `resolveExternalSkill(name)`，按顺序搜索 kora-wf 技能的同级技能目录、
+当前工作目录 `.agents/skills`、用户目录 `~/.agents/skills`，`<目录>/<name>/SKILL.md` 存在即命中；engine
+不认识这些路径，只接收解析函数。
+
+派发时把解析出的绝对目录写入 `context.yaml` 的 `skill_dependencies`（见 4.4），适配技能从该路径读取
+`SKILL.md`，并以该目录为根使用其中的脚本与引用文件；任一依赖不可解析时产生失败 step 并 `run_failed`。
+`start` 在宿主提供解析器时检查存在性，`lint` 从 `--target` 根的 `.agents/skills` 解析，`pack` 与 bundle
+安装只认 bundle 的 `external/`，不回退目标环境。诊断码 `missing_external_skill` 与
+`skill_doc_missing_external` 见 4.2。
+
+orchestrate 的设计、生成、校验与安装都围绕适配层与声明进行，不生成或改写外部技能；具体规则见 4.2。
+
+不做：节点不能直接把外部技能名当作 `skill` 跳过适配器；不把外部技能改名、改写或复制到 `skills/`；
+`pack` 不接受从宿主目录拉取外部技能的参数，也不隐式读取安装目录。
 
 ## 4. Engine v3
 
@@ -268,7 +311,7 @@ retry: <node-id>
 | `id` | 是 | `^[a-z][a-z0-9_-]*$`，工作流内唯一 |
 | `name` | 否 | 展示名 |
 | `skill` | 是 | 执行者名称，对 engine 不透明 |
-| `uses` | 否 | 外部技能名数组，默认 `[]`；每项匹配 `^[a-z][a-z0-9_-]*$`，不重复且不能等于 `skill`；保留原名，不参与 `kw-` 命名与节点文档契约 |
+| `skill_dependencies` | 否 | 外部技能名数组，默认 `[]`；每项匹配 `^[a-z][a-z0-9_-]*$`，不重复且不能等于 `skill`；保留原名，不参与 `kw-` 命名与节点文档契约 |
 | `next` | 否 | 单一后继节点 id |
 | `branch` | 否 | 分支键 → 节点 id 或 `$end`，至少两项；与 `next` 互斥 |
 | `max_visits` | 否 | 正整数；只限制自动调度，`retry` 不受限 |
@@ -316,10 +359,10 @@ retry: <node-id>
 | SEMANTICS | 模板引用满足上表 | `unknown_param`、`not_dominating` 等 | `validation/rules/references.ts` |
 | SEMANTICS | 环上没有任何 `max_visits`（warning） | `unbounded_loop` | `validation/rules/loops.ts` |
 | SEMANTICS | 宿主注入 `skillExists` 时，每个 `skill` 都存在 | `missing_skill` | `validation/rules/skills.ts` |
-| SEMANTICS | 宿主注入 `resolveExternalSkill` 时，每个 `uses` 都存在 | `missing_external_skill` | `validation/rules/skills.ts` |
+| SEMANTICS | 宿主注入 `resolveExternalSkill` 时，每个 `skill_dependencies` 都存在 | `missing_external_skill` | `validation/rules/skills.ts` |
 | SEMANTICS | 工作流 id 与文件名一致 | `workflow_id_mismatch` | `validation/rules/workflow-id.ts` |
 | SEMANTICS | 技能名匹配 `^kw-[a-z][a-z0-9-]*$` 且以 `kw-<workflow id>-` 开头（只检查节点 `skill`） | `invalid_skill_name` | `validation/conventions/naming.ts` |
-| SEMANTICS | 不占用保留工作流 id，不使用保留技能名（`skill` 与 `uses` 都检查） | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
+| SEMANTICS | 不占用保留工作流 id，不使用保留技能名（`skill` 与 `skill_dependencies` 都检查） | `reserved_workflow_id`、`reserved_skill_name` | `validation/conventions/naming.ts` |
 | SEMANTICS | 适配技能文档满足 3.4 节点技能契约，并提及每个外部技能名 | `skill_doc_*` | `validation/conventions/skill-doc.ts` |
 
 按场景组合：每个入口只调用 `engine/src/validation/scenarios.ts` 中的一个函数，函数体平铺列出规则，
@@ -339,22 +382,32 @@ retry: <node-id>
 
 工作流来源与快照：
 
-- 只从 `<kora-wf 技能目录>/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
-  `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。
+- 只从 `<kora-wf 技能目录>/assets/workflows/<id>.yaml` 读取；目录由 `bin.ts` 通过
+  `EngineEnv.workflowDir` 注入，engine 内部不拼宿主路径。按 skill 目录约定放在 `assets/`：工作流 YAML
+  由引擎、board 与安装器读写，不加载进 agent 上下文。
 - board 通过 `listWorkflows` 列出全部工作流，单个文件解析失败或 `id` 与文件名不符时跳过。
 - `start` 把解析后的工作流写入 run 目录的 `workflow.json`；之后所有命令只读快照，读快照时只做结构解析。
   修改 YAML 只影响新 run。
 
 当前内置工作流 `orchestrate`：
-`intake → review → design → generate → validate → publish`。intake 分三个阶段，即流程草图、逐阶段
-深挖和定稿确认，固化目标，并直接采用当前 kora-wf 驱动技能所在的安装范围。review 只读审查
-`goal`：没有阻塞问题时经 `passed` 进入 design，有阻塞问题时经 `gaps` 回到 intake。design 先做
-设计自审，再分骨架与节点执行规格两轮取得用户确认，产出机器契约。generate 生成定义与新建/修改
-技能。validate 在 lint 与契约比对之外，还把执行规格逐条追溯到技能正文，通过 `passed` 进入
-publish，或通过 `fix` 回到 generate。`intake` 与 `generate` 都声明 `max_visits: 3`，表示最多执行
-三次（首轮加两次自动返工）；没有技能变更时，`skills` 为可选产物且不产出。
-六个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-review`、`kw-orchestrate-design`、
-`kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-publish`。
+`intake → review → design → generate → validate → install → debug`。intake 首轮按启动描述信息量
+自适应：描述不足时只做快速提问，不读仓库或写完整草案；描述充分时直接起草并提问；随后经逐阶段深挖、
+定稿确认完成目标固化，并直接采用当前 kora-wf 驱动技能所在的安装范围。review 只读审查 `goal`：没有
+阻塞问题时经 `passed` 进入 design，有阻塞问题时经 `gaps` 回到 intake。design 先做设计自审，再一次性
+取得用户确认，产出机器契约；被 debug 退回时以上一轮设计为底稿处理调试问题。generate 生成定义与新建/
+修改技能；返工时按最新设计修改并修复仍成立的校验问题。validate 在 lint 与契约比对之外，还把执行规格
+逐条追溯到技能正文；返工时对受影响节点做增量追溯与内容检查，通过 `passed` 进入 install，或通过 `fix`
+回到 generate。install 确认校验通过后组装 bundle、打包并安装到当前范围，产出供安装与最终分享的
+`bundle` 与试运行启动指令；只新增或只替换本 workflow 自有内容时直接安装，替换其他内容或有冲突时先确认。
+debug 带用户试运行刚安装的工作流，写出带问题分类的 `debug_report`：用户确认通过经 `passed` 结束 run，
+报告附发布摘要；设计或实现问题经 `issues` 回到 design；需求级问题经 `requirements` 回到 intake 重新
+澄清与审查。`intake`、`design`、`debug` 声明 `max_visits: 10`，`generate` 声明 `max_visits: 12`，
+表示调试修改可在同一 run 内循环多次；没有技能变更时，`skills` 为可选产物且不产出。
+七个节点的技能名依次为 `kw-orchestrate-intake`、`kw-orchestrate-review`、`kw-orchestrate-design`、
+`kw-orchestrate-generate`、`kw-orchestrate-validate`、`kw-orchestrate-install`、`kw-orchestrate-debug`。
+节点技能（含 orchestrate 生成的技能）的精简标准只写在节点技能模板的「写法要求」中：只写删掉就会改变
+行为的短句规则，正文不超过 40 个非空行、约 2000 字。design 按此写短规格，generate 按此写技能并自查，
+validate 把「精简」作为第六项检查，不达标经 `fix` 返工。
 
 orchestrate 的关键约束：
 
@@ -363,12 +416,22 @@ orchestrate 的关键约束：
 - design 中唯一一个 info string 为 `yaml workflow-design` 的代码块是机器契约；validate 用它比较
   节点、参数、分支和 `create` / `update` / `keep` 技能动作。人读部分的节点执行规格是 generate
   落地技能、validate 追溯核对的依据，不进入机器契约。
-- 返工节点通过可选自引用读取自己上一轮的产物：intake 读 `previous_goal`，generate 读
-  `previous_workflow` / `previous_skills`；首轮为 `null`。
-- intake 的可选 `goal_review` 与 generate 的可选 `validation` 首轮为 `null`，自动返工时读取上一轮
-  报告。design 读取必需的 `goal_review`，处理其中的建议级问题。
-- publish 只使用 design 记录的当前驱动范围：先组装 bundle 目录并 `kora-wf pack` 成 zip，再 dry-run。
-  冲突时等待用户处理；成功后提示宿主是否需要新开会话。
+- 返工节点通过可选自引用读取自己上一轮的产物：intake 读 `previous_goal`，design 读
+  `previous_design` 与 `current_workflow` / `current_skills`，generate 读
+  `previous_workflow` / `previous_skills`，validate 读 `previous_validation`，debug 读
+  `previous_debug_report`；首轮为 `null`。
+- intake 的可选 `goal_review` 与 `debug_report`、generate 的可选 `validation` 与 `debug_report`、
+  design 的可选 `debug_report` 首轮为 `null`，返工时读取上一轮报告。design 读取必需的
+  `goal_review`，处理其中的建议级问题；debug 的 `requirements` 分支把 `debug_report` 交回 intake。
+- install 只使用当前 kora-wf 驱动技能的安装范围：先确认 `validation` 通过，再组装 bundle 目录并
+  `kora-wf pack` 成 `bundle`，dry-run 后安装；会替换其他内容或冲突时等待用户处理，成功后输出试运行启动指令
+  并提示宿主是否需要新开会话。debug 每轮重新向用户发起调试，记录带问题分类的 `debug_report` 后选择
+  `passed`、`issues` 或 `requirements`；`passed` 直接结束 run，不再有独立的发布节点。
+- 外部技能只经节点 `skill_dependencies` 进入（见 3.5）：design 的节点表与机器契约包含该字段，自审确认外部
+  技能已在目标范围存在且能力满足需求，执行规格只写适配层如何调用外部技能与转换输入输出；generate 写入
+  `skill_dependencies` 并用反引号在适配技能正文中引用外部技能，不生成、不修改外部技能目录；validate 核对
+  声明与设计一致、适配技能提及全部外部技能，不要求草稿目录包含外部技能；install 按声明从安装范围
+  （`.agents/skills`）复制完整外部技能目录到 `bundle/external/<name>/`，缺失即失败。
 - 用户生成技能必须复制已安装模板，不能自行定义输入输出或结果判定的结构。
 - `orchestrate` 只保留可选 `workflow_id`：未传时新建，传入时修改对应工作流；没有独立
   `mode` 参数。
@@ -487,12 +550,12 @@ outputs:
 branches: []
 interactions:
   - { question: ..., answer: ... }
-external_skills:
+skill_dependencies:
   - { name: antv-g2-chart, path: /abs/.../skills/antv-g2-chart }
 ```
 
-`answer` 会重写当前 step 的 `context.yaml`，节点技能从文件即可看到完整问答。`external_skills`
-是节点 `uses` 解析出的技能目录；派发时或重写 context 时找不到任一外部技能，run 以对应错误停止。
+`answer` 会重写当前 step 的 `context.yaml`，节点技能从文件即可看到完整问答。`skill_dependencies`
+是节点 `skill_dependencies` 解析出的技能目录；派发时或重写 context 时找不到任一依赖技能，run 以对应错误停止。
 
 命令错误输出 `{ "error": { "code", "message" } }`，不动状态：
 
@@ -526,7 +589,7 @@ external_skills:
 派发规划（`start` / `advance` / `retry` 共用）：
 
 1. `max_visits` 已达上限 → 产生 failed step（retry 发起的派发跳过此检查）。
-2. 解析 `uses` 的外部技能路径；任一不可用 → 产生 failed step。
+2. 解析 `skill_dependencies` 的技能路径；任一不可用 → 产生 failed step。
 3. 按有效时间线解析 inputs，收集被引用产物。
 4. 复核被引用产物存在且类型正确；不合格 → `run_corrupted`。
 5. 输入解析失败（嵌套参数路径不存在）→ 产生 failed step。
@@ -804,7 +867,7 @@ bundle/
   workflow.yaml
   skills/                  可选：workflow 自有适配技能
     <skill-name>/SKILL.md
-  external/                可选：uses 声明的外部技能快照，保留原名
+  external/                可选：skill_dependencies 声明的外部技能快照，保留原名
     <external-skill>/SKILL.md
 ```
 
@@ -818,23 +881,25 @@ bundle 安装规则：
   `node:zlib`，不引入第三方解压依赖。
 - workflow 一次执行 engine 的 `bundleChecks`（见 4.2「工作流校验」）：图与引用、`kw-` 命名、保留工作流 id
   `orchestrate` 与保留技能名、节点技能存在于 bundle 或目标范围、bundle 内适配技能的文档契约、
-  `uses` 的外部技能存在于 `external/`。
+  `skill_dependencies` 的外部技能存在于 `external/`。
 - 保留技能名只包含专属于驱动与 `orchestrate` 流程的技能（`kora-wf`、`kw-orchestrate-*`、`kw-node-skill`），
   不等于全部内置技能；其他内置技能名不加入保留名单。
 - bundle 的 `skills/` 目录名遵守 `kw-` 命名且不能是保留技能名；`external/` 目录名遵守
-  `^[a-z][a-z0-9_-]*$` 且不能是保留技能名，也不能与 `skills/` 重名；目标必须先安装 kora-wf。
+  `^[a-z][a-z0-9_-]*$` 且不能是保留技能名，也不能与 `skills/` 重名，每个目录必须含 `SKILL.md`；目标必须先
+  安装 kora-wf。
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - 技能目录（包含 bundled 技能与外部技能快照）采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`externalSkills`、`replacedSkills`。
 
 `kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
 打包前按同一套 `bundleChecks` 校验 bundle 自洽，节点技能只认 bundle 内的，外部技能只认
-`external/`，不回退已安装技能；`external/` 不得包含未被 `uses` 引用的技能。归档写
+`external/`，不回退已安装技能，也不接受从宿主目录拉取的参数；`external/` 不得包含未被
+`skill_dependencies` 引用的技能。外部技能快照原样写入 zip，不额外生成清单或签名。归档写
 `workflow.yaml`、`skills/**`、`external/**`，bundle 根目录的其他文件
 不进入 zip。输出路径必须以 `.zip`结尾，默认当前目录的 `<workflow id>.zip`。写 zip 只用 `node:zlib`
 的 deflate，条目名 UTF-8、时间戳固定，同样的 bundle 得到同样的字节。
 
-工作流只从 kora-wf 技能的 `workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
+工作流只从 kora-wf 技能的 `assets/workflows/` 读取；节点技能从 kora-wf 的同级目录读取；
 外部技能由宿主按 `bin.ts` 的技能目录顺序解析并写入 `context.yaml`；
 run 状态与产物写入执行命令时工作目录的 `.workflow/runs/`。
 
@@ -856,7 +921,7 @@ pnpm run pack                    # 构建并打包 cli/possicode-kora-wf-<versio
    并用 metafile 校验产物中的 external import 都在 `cli.dependencies` 里。
 4. `build:engine`：esbuild 打包 `engine/src/bin.ts` → `.agents/skills/kora-wf/scripts/run.mjs`。
 5. `build:skills`：`.agents/skills` 整目录复制到 `cli/skills`，其中包含
-   `kw-orchestrate-generate/templates/SKILL.md`。
+   `kw-orchestrate-generate/assets/node-skill-template.md`。
 
 发布清单：`dist/`、`skills/`、`web/`、`README.md`、`LICENSE`。
 
@@ -889,12 +954,15 @@ board 手工走查：
 
 orchestrate 手工走查：
 
-1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标、骨架、执行规格和 dry-run 清单；
-   目标缺少质量关卡或定稿确认时，review 经 `gaps` 退回 intake。
-2. edit 已有工作流，只改定义或将某个节点的技能完整更新。
-3. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
-4. 同名 workflow / 技能冲突时 dry-run 返回 2 且零写入。
-5. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
+1. 从零新建一个使用新技能的周报工作流：确认流程草图、定稿目标和设计；目标缺少质量关卡或定稿确认时，
+   review 经 `gaps` 退回 intake。
+2. 校验通过后 install 直接安装（只新增内容，无需确认），debug 给出可复制的启动指令。
+3. debug 反馈实现问题经 `issues` 回到 design，反馈需求变化经 `requirements` 回到 intake；修改后重新
+   安装并再次调试，回复通过后 run 结束，`debug_report` 附发布摘要。
+4. edit 已有工作流，只改定义或将某个节点的技能完整更新。
+5. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
+6. dry-run 会替换其他 workflow 的内容或有冲突时暂停确认；冲突时返回 2 且零写入。
+7. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
 
 ## 8. 约定
 
@@ -906,8 +974,8 @@ orchestrate 手工走查：
 | 分层 | engine 与 board server 的依赖方向由测试锁死，不靠 review 记忆 |
 | 纯函数 | 派生、调度、输入解析、返回生成不碰 IO；IO 集中在命令两端 |
 | 单一提交 | 每个写命令最多提交一次 `run.json`，节点完成与下一次派发同批写入 |
-| 节点技能 | 从 `kw-orchestrate-generate/templates/SKILL.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
-| 外部技能 | 通过节点 `uses` 声明，保留原名与原文；不进入 `skills/`、不检查节点文档契约；bundle 快照位于 `external/`，安装时与节点技能一样整目录替换 |
+| 节点技能 | 从 `kw-orchestrate-generate/assets/node-skill-template.md` 创建；除 `kora-wf` 外使用 `kw-*` 前缀；产物只写名字，路径与类型只在 YAML 声明 |
+| 外部技能 | 通过节点 `skill_dependencies` 声明，保留原名与原文；不进入 `skills/`、不检查节点文档契约；bundle 快照位于 `external/`，安装时与节点技能一样整目录替换 |
 | 文档 | 本文是唯一设计说明；实现变化同步更新，不保留同主题旧文档 |
 
 ## 9. 已废弃，不要沿用
@@ -934,3 +1002,4 @@ orchestrate 手工走查：
 | npm workspace / 三个 `package-lock.json` / `npm --prefix` | 根 pnpm workspace + 单一 `pnpm-lock.yaml` |
 | tsc 构建 cli | esbuild 打包，跨包源码可内联 |
 | `docs/` 下的 `board-design.md`、`board-refactor.md`、`board-packages.md`、`engine-v3-design.md` | 已合并为本文并删除，历史见 git |
+| `docs/external-skill-adaptation.md` | 已并入 3.5、4.2、6.1 并删除，历史见 git |

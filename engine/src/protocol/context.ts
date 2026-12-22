@@ -52,6 +52,6 @@ export interface NodeContext {
   branches: string[];
   /** 本次执行中已发生的问答。 */
   interactions: Interaction[];
-  /** 节点 uses 声明的外部技能解析结果；没有外部技能时为空。 */
-  external_skills: ExternalSkillRef[];
+  /** 节点 skill_dependencies 声明的外部技能解析结果；没有依赖技能时为空。 */
+  skill_dependencies: ExternalSkillRef[];
 }

@@ -12,7 +12,7 @@ import type { EngineEnv } from "./protocol/commands.ts";
  *
  * - 构建产物位于 <skills>/kora-wf/scripts/run.mjs，kora-wf 技能目录即其上一级；
  * - 数据根目录为工作目录（process.cwd()）下的 .workflow/，run 存放在 <工作目录>/.workflow/runs/；
- * - 工作流 YAML 只从 kora-wf 技能目录下的 workflows/ 读取；
+ * - 工作流 YAML 只从 kora-wf 技能目录下的 assets/workflows/ 读取；
  * - 节点 skill 存在 = 同级技能目录下有 <skill>/SKILL.md；
  * - 外部技能按技能目录顺序解析：kora-wf 同级目录、项目 .agents/skills、用户 ~/.agents/skills。
  */
@@ -39,7 +39,7 @@ function resolveExternalSkill(skill: string): string | undefined {
 const env: EngineEnv = {
   workspaceRoot,
   dataDir,
-  workflowDir: path.join(skillRoot, "workflows"),
+  workflowDir: path.join(skillRoot, "assets", "workflows"),
   skillExists: (skill) => existsSync(path.join(skillsRoot, skill, "SKILL.md")),
   resolveExternalSkill,
 };

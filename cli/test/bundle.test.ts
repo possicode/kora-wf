@@ -53,6 +53,7 @@ describe("loadBundle", () => {
           ".agents",
           "skills",
           "kora-wf",
+          "assets",
           "workflows",
           "weekly-report.yaml",
         ),
@@ -222,6 +223,7 @@ describe("loadBundle", () => {
           ".agents",
           "skills",
           "kora-wf",
+          "assets",
           "workflows",
           "weekly-report.yaml",
         ),
@@ -282,7 +284,7 @@ describe("bundle installation", () => {
       await readFile(path.join(target, ".agents", "skills", "kw-weekly-report-writer", "SKILL.md"), "utf8"),
     ).toBe("old skill");
     expect(
-      existsSync(path.join(target, ".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml")),
+      existsSync(path.join(target, ".agents", "skills", "kora-wf", "assets", "workflows", "weekly-report.yaml")),
     ).toBe(false);
 
     const installed = await installWorkflowAssets({
@@ -293,7 +295,7 @@ describe("bundle installation", () => {
     expect(installed.createdFiles).toEqual(
       expect.arrayContaining([
         path.join(".agents", "skills", "kw-weekly-report-writer", "new.md"),
-        path.join(".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml"),
+        path.join(".agents", "skills", "kora-wf", "assets", "workflows", "weekly-report.yaml"),
       ]),
     );
     expect(
@@ -313,8 +315,10 @@ describe("bundle installation", () => {
       ".agents",
       "skills",
       "kora-wf",
+      "assets",
       "workflows",
     );
+    await mkdir(path.dirname(workflowsPath), { recursive: true });
     await writeFile(workflowsPath, "not a directory");
     const loaded = await loadBundle(bundle, target);
 
@@ -452,7 +456,7 @@ describe("bundle installation", () => {
       expect.arrayContaining([
         path.join(".agents", "skills", "kw-weekly-report-writer", "SKILL.md"),
         path.join(".agents", "skills", "antv-g2-chart", "SKILL.md"),
-        path.join(".agents", "skills", "kora-wf", "workflows", "weekly-report.yaml"),
+        path.join(".agents", "skills", "kora-wf", "assets", "workflows", "weekly-report.yaml"),
       ]),
     );
     expect(
@@ -522,8 +526,10 @@ describe("bundle installation", () => {
       ".agents",
       "skills",
       "kora-wf",
+      "assets",
       "workflows",
     );
+    await mkdir(path.dirname(workflowsPath), { recursive: true });
     await writeFile(workflowsPath, "not a directory");
     process.chdir(target);
     let stdout = "";
@@ -568,8 +574,10 @@ describe("bundle installation", () => {
       ".agents",
       "skills",
       "kora-wf",
+      "assets",
       "workflows",
     );
+    await mkdir(path.dirname(workflowsPath), { recursive: true });
     await writeFile(workflowsPath, "not a directory");
     process.chdir(target);
     let stdout = "";
@@ -651,13 +659,15 @@ async function createTarget(skills: Record<string, string> = {}): Promise<string
   return root;
 }
 
-function workflow(id: string, skill: string, uses: readonly string[] = []): string {
+function workflow(id: string, skill: string, externalSkillNames: readonly string[] = []): string {
   return [
     `id: ${id}`,
     "nodes:",
     "  - id: only",
     `    skill: ${skill}`,
-    ...(uses.length > 0 ? [`    uses: [${uses.join(", ")}]`] : []),
+    ...(externalSkillNames.length > 0
+      ? [`    skill_dependencies: [${externalSkillNames.join(", ")}]`]
+      : []),
     "",
   ].join("\n");
 }

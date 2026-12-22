@@ -9,16 +9,16 @@ import type { Workflow } from "../src/definition/schema.ts";
 import { inspectWorkflow, parseWorkflow } from "../src/definition/inspect.ts";
 import { EngineAction } from "../src/protocol/commands.ts";
 import { startChecks } from "../src/validation/scenarios.ts";
-import { act, createRoot, expectExecute, start } from "./fixture.ts";
+import { act, answer, createRoot, expectExecute, expectRequest, start } from "./fixture.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const skillsRoot = path.join(repositoryRoot, ".agents", "skills");
-const workflowsRoot = path.join(skillsRoot, "kora-wf", "workflows");
+const workflowsRoot = path.join(skillsRoot, "kora-wf", "assets", "workflows");
 const templatePath = path.join(
   skillsRoot,
   "kw-orchestrate-generate",
-  "templates",
-  "SKILL.md",
+  "assets",
+  "node-skill-template.md",
 );
 
 const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
@@ -55,7 +55,7 @@ async function bundledWorkflows(): Promise<Workflow[]> {
 }
 
 describe("bundled workflows and node skills", () => {
-  it("prefixes every non-driver skill with kw-", async () => {
+  it("prefixes every non-driver node skill with kw-", async () => {
     const names = (await readdir(skillsRoot, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
@@ -67,16 +67,24 @@ describe("bundled workflows and node skills", () => {
         "kw-orchestrate-design",
         "kw-orchestrate-generate",
         "kw-orchestrate-validate",
-        "kw-orchestrate-publish",
+        "kw-orchestrate-install",
+        "kw-orchestrate-debug",
       ]),
     );
+    expect(names).not.toContain("kw-orchestrate-publish");
+    /** 外部技能保留原名，不受 kw- 命名约束。 */
+    const external = new Set(
+      (await bundledWorkflows()).flatMap((workflow) =>
+        workflow.nodes.flatMap((node) => node.skill_dependencies),
+      ),
+    );
     for (const name of names) {
-      if (name === "kora-wf") continue;
+      if (name === "kora-wf" || external.has(name)) continue;
       expect(name, `${name} must use the kw- prefix`).toMatch(/^kw-[a-z][a-z0-9-]*$/);
     }
   });
 
-  it("routes orchestrate through goal review, design, generation and validation", async () => {
+  it("routes orchestrate through review, design, generation, validation, install and debug", async () => {
     const create = (await bundledWorkflows()).find(
       (workflow) => workflow.id === "orchestrate",
     );
@@ -87,16 +95,18 @@ describe("bundled workflows and node skills", () => {
       "design",
       "generate",
       "validate",
-      "publish",
+      "install",
+      "debug",
     ]);
     expect(Object.keys(create?.params ?? {})).toEqual(["workflow_id"]);
     expect(Object.keys(nodes.get("intake")?.inputs ?? {})).toEqual([
       "workflow_id",
       "previous_goal",
       "goal_review",
+      "debug_report",
     ]);
     expect(nodes.get("intake")?.next).toBe("review");
-    expect(nodes.get("intake")?.max_visits).toBe(3);
+    expect(nodes.get("intake")?.max_visits).toBe(10);
     expect(nodes.get("review")?.branch).toEqual({
       passed: "design",
       gaps: "intake",
@@ -105,11 +115,17 @@ describe("bundled workflows and node skills", () => {
       "goal",
       "goal_review",
       "workflow_id",
+      "previous_design",
+      "debug_report",
+      "current_workflow",
+      "current_skills",
     ]);
     expect(nodes.get("design")?.next).toBe("generate");
+    expect(nodes.get("design")?.max_visits).toBe(10);
     expect(nodes.get("generate")?.next).toBe("validate");
-    expect(nodes.get("generate")?.max_visits).toBe(3);
+    expect(nodes.get("generate")?.max_visits).toBe(12);
     expect(nodes.get("generate")?.inputs).toHaveProperty("validation");
+    expect(nodes.get("generate")?.inputs).toHaveProperty("debug_report");
     expect(nodes.get("generate")?.inputs).toHaveProperty("previous_workflow");
     expect(nodes.get("generate")?.inputs).toHaveProperty("previous_skills");
     expect(nodes.get("generate")?.outputs.skills).toMatchObject({
@@ -117,10 +133,39 @@ describe("bundled workflows and node skills", () => {
       required: false,
     });
     expect(nodes.get("validate")?.branch).toEqual({
-      passed: "publish",
+      passed: "install",
       fix: "generate",
     });
-    expect(nodes.get("publish")?.inputs).toHaveProperty("design");
+    expect(Object.keys(nodes.get("validate")?.inputs ?? {})).toEqual([
+      "design",
+      "workflow",
+      "skills",
+      "previous_validation",
+    ]);
+    expect(nodes.get("install")?.next).toBe("debug");
+    expect(Object.keys(nodes.get("install")?.inputs ?? {})).toEqual([
+      "workflow",
+      "skills",
+      "validation",
+    ]);
+    expect(Object.keys(nodes.get("install")?.outputs ?? {})).toEqual([
+      "bundle",
+      "install_report",
+    ]);
+    expect(nodes.get("debug")?.branch).toEqual({
+      passed: "$end",
+      issues: "design",
+      requirements: "intake",
+    });
+    expect(nodes.get("debug")?.max_visits).toBe(10);
+    expect(Object.keys(nodes.get("debug")?.inputs ?? {})).toEqual([
+      "workflow",
+      "install_report",
+      "goal",
+      "design",
+      "previous_debug_report",
+    ]);
+    expect(nodes.get("debug")?.outputs).toHaveProperty("debug_report");
     expect([...nodes.values()].every((node) => /^kw-/.test(node?.skill ?? ""))).toBe(true);
   });
 
@@ -156,11 +201,19 @@ describe("bundled workflows and node skills", () => {
       "utf8",
     );
     expect(generator).toContain("复制");
-    expect(generator).toContain("`templates/SKILL.md`");
+    expect(generator).toContain("`assets/node-skill-template.md`");
     expect(generator).toContain("替换 frontmatter 和正文");
 
     const driver = await readFile(path.join(skillsRoot, "kora-wf", "SKILL.md"), "utf8");
-    expect(driver).not.toContain("templates/SKILL.md");
+    expect(driver).not.toContain("node-skill-template.md");
+  });
+
+  it("keeps SKILL.md only at the top of each skill directory", async () => {
+    /** 子目录里的 SKILL.md 可能被宿主递归扫描误识别为独立技能。 */
+    const nested = (await readdir(skillsRoot, { recursive: true }))
+      .map((entry) => entry.split(path.sep))
+      .filter((parts) => parts.at(-1) === "SKILL.md" && parts.length > 2);
+    expect(nested).toEqual([]);
   });
 
   it("keeps lint out of the driver skill and assigns it to node skills", async () => {
@@ -182,7 +235,7 @@ describe("bundled workflows and node skills", () => {
     expect(validator).toContain("`--target`");
   });
 
-  it("runs orchestrate through all six nodes, including a goal review loop", async () => {
+  it("runs orchestrate through review, install and the debug loop", async () => {
     const source = path.join(workflowsRoot, "orchestrate.yaml");
     const root = await createRoot({
       orchestrate: await readFile(source, "utf8"),
@@ -229,12 +282,72 @@ describe("bundled workflows and node skills", () => {
         { "validation.md": "passed" },
         { status: "completed", branch: "passed" },
       ),
-      "publish",
+      "install",
     );
-    const completed = await act(root, result, {
-      "bundle.zip": "bundle",
-      "install-report.md": "installed",
-    });
+    result = expectExecute(
+      await act(root, result, {
+        "bundle.zip": "bundle",
+        "install-report.md": "installed",
+      }),
+      "debug",
+    );
+    const waiting = expectRequest(
+      await act(
+        root,
+        result,
+        { "debug-report.md": "draft" },
+        { status: "waiting", question: "请试运行并反馈" },
+      ),
+      "debug",
+    );
+    result = expectExecute(await answer(root, waiting, "留白太多"), "debug");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "debug-report.md": "issues" },
+        { status: "completed", branch: "issues" },
+      ),
+      "design",
+    );
+    const debugReentry = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(debugReentry.inputs.previous_design).toEqual(expect.stringMatching(/design\.md$/));
+    expect(debugReentry.inputs.debug_report).toEqual(expect.stringMatching(/debug-report\.md$/));
+    expect(debugReentry.inputs.current_workflow).toEqual(expect.stringMatching(/workflow\.yaml$/));
+    expect(debugReentry.inputs.current_skills).toEqual(expect.stringMatching(/skills$/));
+
+    result = expectExecute(await act(root, result, { "design.md": "design v2" }), "generate");
+    result = expectExecute(
+      await act(root, result, {
+        "workflow.yaml": "id: weekly-report\n",
+        "skills/kw-weekly-writer/SKILL.md": "skill v2",
+      }),
+      "validate",
+    );
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "validation.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "install",
+    );
+    result = expectExecute(
+      await act(root, result, {
+        "bundle.zip": "bundle v2",
+        "install-report.md": "reinstalled",
+      }),
+      "debug",
+    );
+    const completed = await act(
+      root,
+      result,
+      { "debug-report.md": "passed" },
+      { status: "completed", branch: "passed" },
+    );
 
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
@@ -261,12 +374,78 @@ describe("bundled workflows and node skills", () => {
         { "validation.md": "passed" },
         { status: "completed", branch: "passed" },
       ),
-      "publish",
+      "install",
     );
-    const noSkillChange = await act(root, kept, {
-      "bundle.zip": "bundle",
-      "install-report.md": "installed",
-    });
+    kept = expectExecute(
+      await act(root, kept, {
+        "bundle.zip": "bundle",
+        "install-report.md": "installed",
+      }),
+      "debug",
+    );
+    const noSkillChange = await act(
+      root,
+      kept,
+      { "debug-report.md": "passed" },
+      { status: "completed", branch: "passed" },
+    );
     expect(noSkillChange).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
+  });
+
+  it("routes requirement-level debug issues back to intake with the debug report", async () => {
+    const source = path.join(workflowsRoot, "orchestrate.yaml");
+    const root = await createRoot({
+      orchestrate: await readFile(source, "utf8"),
+    });
+
+    let result = expectExecute(await start(root, "orchestrate"), "intake");
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "design",
+    );
+    result = expectExecute(await act(root, result, { "design.md": "design" }), "generate");
+    result = expectExecute(
+      await act(root, result, {
+        "workflow.yaml": "id: weekly-report\n",
+        "skills/kw-weekly-writer/SKILL.md": "skill",
+      }),
+      "validate",
+    );
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "validation.md": "passed" },
+        { status: "completed", branch: "passed" },
+      ),
+      "install",
+    );
+    result = expectExecute(
+      await act(root, result, {
+        "bundle.zip": "bundle",
+        "install-report.md": "installed",
+      }),
+      "debug",
+    );
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "debug-report.md": "requirements" },
+        { status: "completed", branch: "requirements" },
+      ),
+      "intake",
+    );
+    const reentry = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
+    expect(reentry.inputs.debug_report).toEqual(expect.stringMatching(/debug-report\.md$/));
   });
 });

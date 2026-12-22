@@ -5,7 +5,7 @@ import path from "node:path";
 /**
  * 工作区约定，与 engine 宿主适配层（engine/src/bin.ts）保持一致：
  * - run 存放在 <工作目录>/.workflow/runs/，具体布局由 engine/src/run/layout.ts 定义；
- * - 工作流 YAML 在 kora-wf 技能目录的 workflows/ 下；
+ * - 工作流 YAML 在 kora-wf 技能目录的 assets/workflows/ 下；
  * - kora-wf 技能先找项目级 <工作目录>/.agents/skills，再找用户级 ~/.agents/skills，不合并两处。
  */
 export interface Workspace {
@@ -28,7 +28,7 @@ export function createWorkspace(root: string, home: string = os.homedir()): Work
 export function resolveWorkflowDir(workspace: Workspace): string | null {
   for (const base of [workspace.root, workspace.home]) {
     const skillDir = path.join(base, ".agents", "skills", "kora-wf");
-    if (existsSync(path.join(skillDir, "SKILL.md"))) return path.join(skillDir, "workflows");
+    if (existsSync(path.join(skillDir, "SKILL.md"))) return path.join(skillDir, "assets", "workflows");
   }
   return null;
 }
