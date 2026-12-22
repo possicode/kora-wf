@@ -443,10 +443,11 @@ function estimateLabelWidth(label: string | undefined): number {
  * 回边标签的纵向位置：目标节点与其下一层节点之间的空隙中点。
  * 回边横线只出现在节点中心高度，空隙里不会有横线穿过；同车道的回边纵向区间互不重叠，
  * 标签落在本边区间内，也就不会与同车道其他标签相撞。
- * 自环或下一层越过源节点时退回源、目标中点。
+ * 自环的矩形回环上下各占 6px，标签直接落在节点中线，与回环垂直居中；
+ * 下一层越过源节点时退回源、目标中点。
  */
 function labelYOf(sourceY: number, targetY: number, rowYs: number[]): number {
-  if (Math.abs(sourceY - targetY) < 1) return sourceY - 8;
+  if (Math.abs(sourceY - targetY) < 1) return sourceY;
   const next = rowYs.find((y) => y > targetY + 1);
   if (next === undefined || next > sourceY + 1) return (sourceY + targetY) / 2;
   return (targetY + next) / 2;
