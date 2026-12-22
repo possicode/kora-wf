@@ -4,7 +4,7 @@ import { useMemo, type ReactElement } from "react";
 import type { NodeState, WorkflowDefinition } from "@possicode/kora-wf-board-contract";
 import { useTheme } from "@src/hooks";
 import { edgeTypes } from "./flow-edge";
-import { type FlowNode, layoutWorkflow, nodeProgress } from "./flow-layout";
+import { type FlowNode, type HopDirection, layoutWorkflow, nodeProgress } from "./flow-layout";
 import { nodeTypes } from "./flow-nodes";
 import { FLOW_PALETTE } from "./flow-palette";
 
@@ -14,17 +14,19 @@ interface Props {
 	states?: Record<string, NodeState>;
 	selected: string | null;
 	onSelect: (nodeId: string | null) => void;
+	/** 交叉处小弯的方向，样式预览页用来对比水平 / 竖直两种画法，默认水平。 */
+	hopDirection?: HopDirection;
 }
 
 /** 节点宽度由内容决定，position 指向顶部中点，不同宽度的卡片沿同一中轴对齐。 */
 const NODE_ORIGIN: NodeOrigin = [0.5, 0];
 
 /** ReactFlow 容器：只负责把运行状态叠加到布局结果上。 */
-export function FlowGraph({ workflow, states, selected, onSelect }: Props): ReactElement {
+export function FlowGraph({ workflow, states, selected, onSelect, hopDirection = "horizontal" }: Props): ReactElement {
 	const definition = states === undefined;
 	const [theme] = useTheme();
 	const palette = FLOW_PALETTE[theme];
-	const layout = useMemo(() => layoutWorkflow(workflow), [workflow]);
+	const layout = useMemo(() => layoutWorkflow(workflow, hopDirection), [workflow, hopDirection]);
 
 	const nodes = useMemo<FlowNode[]>(
 		() =>
