@@ -136,8 +136,11 @@ bundle/
   引用外部技能；不生成、不修改外部技能目录。
 - **validate**：lint 覆盖外部技能存在性；核对 `skill_dependencies` 与设计一致、适配技能提及全部外部技能；
   不要求草稿目录包含外部技能。
-- **publish**：组装 bundle 时按 `skill_dependencies` 从安装目标范围（`.agents/skills`）复制完整外部技能目录到
-  `bundle/external/<name>/`；缺失即失败。`pack` 负责校验目录结构与引用关系。
+- **install**：组装 bundle 时按 `skill_dependencies` 从安装目标范围（`.agents/skills`）复制完整外部技能目录到
+  `bundle/external/<name>/`；缺失即失败。`pack` 负责校验目录结构与引用关系，产出的 `bundle` 同时用于安装与
+  最终发布。
+- **debug**：带用户试运行已安装工作流，记录带问题分类的调试报告；设计或实现问题经 `issues` 回到 design，
+  需求级问题经 `requirements` 回到 intake，通过或用户明确先发布时结束 run。
 
 ## 7. 不做的事
 

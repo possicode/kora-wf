@@ -77,13 +77,14 @@ docs/
 
 工作流定义只从 kora-wf 技能目录的 `workflows/` 读取，每个 YAML 描述一张有向图：
 节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
-`intake → review → design → generate → validate → publish` 把自然语言目标编排成新工作流；
-目标审查不通过最多自动回到 intake 两次，校验失败最多自动回到 generate 两次；编辑工作流时若没有
-技能变更，也可以不产出技能目录。
+`intake → review → design → generate → validate → install → debug` 把自然语言目标编排成新工作流；
+校验通过后先安装供用户试运行调试；调试发现问题按类型回到 design 修改或 intake 重新澄清，再重新生成、
+校验、安装；调试通过即结束，已安装的 bundle 就是最终产物。目标审查或调试需求问题回到 intake，
+校验失败回到 generate，调试修改最多循环 10 次；编辑工作流时若没有技能变更，也可以不产出技能目录。
 
 - 修改 YAML 只影响新 run，已有 run 读取自己的 `workflow.json` 快照。
 - 节点技能必须从
-  [kw-orchestrate-generate/templates/SKILL.md](.agents/skills/kw-orchestrate-generate/templates/SKILL.md) 复制后替换；除
+  [kw-orchestrate-generate/assets/node-skill-template.md](.agents/skills/kw-orchestrate-generate/assets/node-skill-template.md) 复制后替换；除
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
 - 节点可以通过 `skill_dependencies` 声明依赖的外部技能（如 `antv-g2-chart`）：外部技能保留原名与原文，不要求

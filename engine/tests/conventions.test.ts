@@ -58,6 +58,10 @@ describe("naming conventions", () => {
         path: "nodes[0].skill_dependencies[0]",
       }),
     ]);
+    for (const skill of ["kw-orchestrate-install", "kw-orchestrate-debug"]) {
+      const reserved = `id: w\nnodes:\n  - id: a\n    skill: ${skill}\n`;
+      expect(codes(reserved, [reservedNames])).toEqual(["reserved_skill_name"]);
+    }
   });
 
   it("keeps external skills outside node skill naming rules", () => {

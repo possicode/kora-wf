@@ -102,7 +102,7 @@ zip 内目录结构相同：`workflow.yaml` 位于压缩包根目录，或位于
 - workflow 文件在全部技能落位后最后原子替换。
 - `--json` 额外返回 `source` 与 `replacedSkills`；bundle 安装还返回 `workflow_id`、`skills`、`externalSkills`。
 
-`kw-orchestrate-generate` 技能目录还会随包安装 `templates/SKILL.md`，供该节点生成新节点技能。
+`kw-orchestrate-generate` 技能目录还会随包安装 `assets/node-skill-template.md`，供该节点生成新节点技能。
 
 ## `kora-wf lint`
 

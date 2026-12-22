@@ -1,5 +1,5 @@
 id: orchestrate
-description: 通过对话编排一个工作流：澄清并审查目标、确认节点图与执行规格，生成定义和节点技能，校验后安装到当前 kora-wf 驱动范围
+description: 通过对话编排一个工作流：澄清并审查目标、确认设计，生成并校验定义与节点技能，安装后带用户调试，按问题回到设计或澄清修改，调试通过即完成
 
 params:
   workflow_id:
@@ -10,11 +10,12 @@ nodes:
     name: 澄清目标
     skill: kw-orchestrate-intake
     next: review
-    max_visits: 3
+    max_visits: 10
     inputs:
       workflow_id: ${params.workflow_id?}
       previous_goal: ${nodes.intake.outputs.goal?}
       goal_review: ${nodes.review.outputs.goal_review?}
+      debug_report: ${nodes.debug.outputs.debug_report?}
     outputs:
       goal:
         path: goal.md
@@ -36,10 +37,15 @@ nodes:
     name: 设计编排图
     skill: kw-orchestrate-design
     next: generate
+    max_visits: 10
     inputs:
       goal: ${nodes.intake.outputs.goal}
       goal_review: ${nodes.review.outputs.goal_review}
       workflow_id: ${params.workflow_id?}
+      previous_design: ${nodes.design.outputs.design?}
+      debug_report: ${nodes.debug.outputs.debug_report?}
+      current_workflow: ${nodes.generate.outputs.workflow?}
+      current_skills: ${nodes.generate.outputs.skills?}
     outputs:
       design:
         path: design.md
@@ -48,12 +54,13 @@ nodes:
     name: 生成定义与节点技能
     skill: kw-orchestrate-generate
     next: validate
-    max_visits: 3
+    max_visits: 12
     inputs:
       goal: ${nodes.intake.outputs.goal}
       design: ${nodes.design.outputs.design}
       workflow_id: ${params.workflow_id?}
       validation: ${nodes.validate.outputs.validation?}
+      debug_report: ${nodes.debug.outputs.debug_report?}
       previous_workflow: ${nodes.generate.outputs.workflow?}
       previous_skills: ${nodes.generate.outputs.skills?}
     outputs:
@@ -68,21 +75,22 @@ nodes:
     name: 校验定义与技能
     skill: kw-orchestrate-validate
     branch:
-      passed: publish
+      passed: install
       fix: generate
     inputs:
       design: ${nodes.design.outputs.design}
       workflow: ${nodes.generate.outputs.workflow}
       skills: ${nodes.generate.outputs.skills?}
+      previous_validation: ${nodes.validate.outputs.validation?}
     outputs:
       validation:
         path: validation.md
 
-  - id: publish
-    name: 打包并安装
-    skill: kw-orchestrate-publish
+  - id: install
+    name: 安装试用
+    skill: kw-orchestrate-install
+    next: debug
     inputs:
-      design: ${nodes.design.outputs.design}
       workflow: ${nodes.generate.outputs.workflow}
       skills: ${nodes.generate.outputs.skills?}
       validation: ${nodes.validate.outputs.validation}
@@ -91,3 +99,21 @@ nodes:
         path: bundle.zip
       install_report:
         path: install-report.md
+
+  - id: debug
+    name: 调试确认
+    skill: kw-orchestrate-debug
+    branch:
+      passed: $end
+      issues: design
+      requirements: intake
+    max_visits: 10
+    inputs:
+      workflow: ${nodes.generate.outputs.workflow}
+      install_report: ${nodes.install.outputs.install_report}
+      goal: ${nodes.intake.outputs.goal}
+      design: ${nodes.design.outputs.design}
+      previous_debug_report: ${nodes.debug.outputs.debug_report?}
+    outputs:
+      debug_report:
+        path: debug-report.md

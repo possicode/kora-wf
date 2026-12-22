@@ -33,7 +33,8 @@ export const RESERVED_SKILL_NAMES: ReadonlySet<string> = new Set([
   "kw-orchestrate-design",
   "kw-orchestrate-generate",
   "kw-orchestrate-validate",
-  "kw-orchestrate-publish",
+  "kw-orchestrate-install",
+  "kw-orchestrate-debug",
   "kw-node-skill",
 ]);
 
