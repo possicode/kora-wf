@@ -47,20 +47,16 @@ export function FlowGraph({ workflow, states, selected, onSelect }: Props): Reac
 
 	const edges = useMemo(
 		() =>
-			layout.edges.map((edge) => {
-				const active = !edge.data?.back && states?.[edge.target]?.status === "running";
-				return {
-					...edge,
-					markerEnd: {
-						type: MarkerType.ArrowClosed,
-						width: 14,
-						height: 14,
-						color: active ? palette.active : palette.arrow,
-					},
-					data: { ...edge.data, active },
-				};
-			}),
-		[layout, states, palette],
+			layout.edges.map((edge) => ({
+				...edge,
+				markerEnd: {
+					type: MarkerType.ArrowClosed,
+					width: 14,
+					height: 14,
+					color: palette.arrow,
+				},
+			})),
+		[layout, palette],
 	);
 
 	return (

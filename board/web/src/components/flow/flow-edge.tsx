@@ -2,38 +2,33 @@ import type { EdgeProps } from "@xyflow/react";
 import { BaseEdge, EdgeLabelRenderer, Position, getSmoothStepPath } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { useTheme } from "@src/hooks";
-import type { FlowEdge } from "./flow-layout";
+import { type FlowEdge, LABEL_OFFSET } from "./flow-layout";
 import { FLOW_PALETTE } from "./flow-palette";
 
 /** 回边侧槽：短横伸出节点右侧，再竖直绕回上游节点。 */
 const LOOP_GUTTER = 24;
 
 function loopPath(
-	sourceX: number,
 	sourceY: number,
-	targetX: number,
 	targetY: number,
 	laneX: number,
-): { path: string; labelX: number; labelY: number } {
-	if (Math.abs(sourceX - targetX) < 1 && Math.abs(sourceY - targetY) < 1) {
-		const top = sourceY - 16;
-		return {
-			path: `M ${sourceX},${sourceY} L ${laneX},${sourceY} L ${laneX},${top} L ${sourceX},${top}`,
-			labelX: laneX - 6,
-			labelY: top - 8,
-		};
-	}
-	return {
-		path: `M ${sourceX},${sourceY} L ${laneX},${sourceY} L ${laneX},${targetY} L ${targetX},${targetY}`,
-		// 标签贴在入边横线上方、紧靠本车道左侧，避免被相邻车道的竖线穿过
-		labelX: laneX - 6,
-		labelY: targetY - 10,
-	};
+	startX: number,
+	endX: number,
+	selfLoop: boolean,
+): string {
+	// 自环：绕到节点上沿再折回
+	const endY = selfLoop ? sourceY - 16 : targetY;
+	return `M ${startX},${sourceY} L ${laneX},${sourceY} L ${laneX},${endY} L ${endX},${endY}`;
 }
 
-/** 直角折线：正向走上下，回边绕右侧；标签铺卡片底色避免压线。 */
+/**
+ * 直角折线：正向走上下，回边绕右侧；标签铺卡片底色避免压线。
+ * 回边标签统一贴在本车道竖线右侧，纵向位置与车道间距由布局阶段算好（见 assignLanes）。
+ */
 export function FlowEdgeView({
 	id,
+	source,
+	target,
 	sourceX,
 	sourceY,
 	targetX,
@@ -46,14 +41,22 @@ export function FlowEdgeView({
 	const [theme] = useTheme();
 	const palette = FLOW_PALETTE[theme];
 	const back = Boolean(data?.back);
-	const active = Boolean(data?.active);
 
 	let path: string;
 	let labelX: number;
 	let labelY: number;
 	if (back) {
 		const laneX = data?.laneX ?? Math.max(sourceX, targetX) + LOOP_GUTTER;
-		({ path, labelX, labelY } = loopPath(sourceX, sourceY, targetX, targetY, laneX));
+		path = loopPath(
+			sourceY,
+			targetY,
+			laneX,
+			data?.trimStartX ?? sourceX,
+			data?.trimEndX ?? targetX,
+			source === target,
+		);
+		labelX = laneX + LABEL_OFFSET;
+		labelY = data?.labelY ?? (sourceY + targetY) / 2;
 	} else {
 		[path, labelX, labelY] = getSmoothStepPath({
 			sourceX,
@@ -72,10 +75,11 @@ export function FlowEdgeView({
 			<BaseEdge
 				id={id}
 				path={path}
-				markerEnd={markerEnd}
+				// 收在内侧车道上的回边与内侧回边共用同一个箭头，不再单独画
+				markerEnd={data?.trimEndX === undefined ? markerEnd : undefined}
 				style={{
-					stroke: active ? palette.active : palette.edge,
-					strokeWidth: active ? 1.6 : 1.2,
+					stroke: palette.edge,
+					strokeWidth: 1.2,
 					strokeDasharray: back ? "4 3" : undefined,
 					strokeLinecap: "round",
 					strokeLinejoin: "round",
@@ -84,9 +88,9 @@ export function FlowEdgeView({
 			{data?.label && (
 				<EdgeLabelRenderer>
 					<span
-						className="pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none text-c08"
+						className="pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none whitespace-nowrap text-c08"
 						style={{
-							transform: `${back ? "translate(-100%, -50%)" : "translate(-50%, -50%)"} translate(${labelX}px, ${labelY}px)`,
+							transform: `${back ? "translate(0, -50%)" : "translate(-50%, -50%)"} translate(${labelX}px, ${labelY}px)`,
 						}}
 					>
 						{data.label}
