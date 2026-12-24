@@ -26,8 +26,6 @@ export interface SkillDocExpectation {
   /** 节点产物的声明路径；含 `.` 或 `/` 的路径不能出现在文档中。 */
   outputPaths: readonly string[];
   branches: readonly string[];
-  /** 节点 skill_dependencies 声明的外部技能；适配技能正文必须逐一点名。 */
-  externals?: readonly string[];
 }
 
 /**
@@ -113,14 +111,6 @@ export function inspectSkillDoc(text: string, expected: SkillDocExpectation): Sk
   if (term) {
     issue(DiagnosticCode.SKILL_DOC_PROTOCOL_TERM, `must not repeat driver protocol term "${term}"`);
   }
-  for (const external of expected.externals ?? []) {
-    if (!markdown.includes(`\`${external}\``)) {
-      issue(
-        DiagnosticCode.SKILL_DOC_MISSING_EXTERNAL,
-        `SKILL.md must reference external skill \`${external}\``,
-      );
-    }
-  }
   return issues;
 }
 
@@ -158,7 +148,6 @@ function expectationOf(node: WorkflowNode): SkillDocExpectation {
     outputs: Object.keys(node.outputs),
     outputPaths: Object.values(node.outputs).map((output) => output.path),
     branches: Object.keys(node.branch ?? {}),
-    externals: node.skill_dependencies,
   };
 }
 

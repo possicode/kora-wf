@@ -44,30 +44,16 @@ describe("naming conventions", () => {
     expect(codes(matched, [skillNamePattern])).toEqual([]);
   });
 
-  it("rejects reserved skills and reserved external skills", () => {
+  it("rejects reserved workflow ids and skills", () => {
     const yaml = `id: orchestrate\nnodes:\n  - id: a\n    skill: kw-orchestrate-intake\n`;
     expect(runChecks(parse(yaml), [reservedNames])).toEqual([
       expect.objectContaining({ code: "reserved_workflow_id", path: "id" }),
       expect.objectContaining({ code: "reserved_skill_name", node_id: "a", path: "nodes[0].skill" }),
     ]);
-    const external = `id: w\nnodes:\n  - id: a\n    skill: kw-w-writer\n    skill_dependencies: [kora-wf]\n`;
-    expect(runChecks(parse(external), [reservedNames])).toEqual([
-      expect.objectContaining({
-        code: "reserved_skill_name",
-        node_id: "a",
-        path: "nodes[0].skill_dependencies[0]",
-      }),
-    ]);
-    for (const skill of ["kw-orchestrate-install", "kw-orchestrate-debug"]) {
+    for (const skill of ["kw-orchestrate-install", "kw-orchestrate-analyze", "kw-orchestrate-debug"]) {
       const reserved = `id: w\nnodes:\n  - id: a\n    skill: ${skill}\n`;
       expect(codes(reserved, [reservedNames])).toEqual(["reserved_skill_name"]);
     }
-  });
-
-  it("keeps external skills outside node skill naming rules", () => {
-    const yaml = `id: w\nnodes:\n  - id: a\n    skill: kw-w-writer\n    skill_dependencies: [antv-g2-chart]\n`;
-    expect(codes(yaml, [skillNamePattern])).toEqual([]);
-    expect(codes(yaml, [reservedNames])).toEqual([]);
   });
 });
 
@@ -105,16 +91,5 @@ describe("skill doc contract", () => {
     expect(codes(NODE, [skillDocs(() => undefined)])).toEqual([]);
     expect(codes(NODE, [skillDocs(() => "broken")])).toContain("skill_doc_missing_section");
     expect(runChecks(parse(NODE), [skillDocs(() => valid)])).toEqual([]);
-  });
-
-  it("requires the adapter skill to reference declared external skills", () => {
-    const withExternal = {
-      ...expectation,
-      externals: ["antv-g2-chart"],
-    };
-    expect(inspectSkillDoc(valid, withExternal)).toEqual([
-      expect.objectContaining({ code: "skill_doc_missing_external" }),
-    ]);
-    expect(inspectSkillDoc(`${valid}\n调用 \`antv-g2-chart\`。\n`, withExternal)).toEqual([]);
   });
 });

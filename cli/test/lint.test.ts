@@ -69,7 +69,7 @@ function node(skill: string): string {
 }
 
 /** 满足节点技能文档契约的最小 SKILL.md（节点无输入输出、无分支）。 */
-function skillDoc(name: string, externals: readonly string[] = []): string {
+function skillDoc(name: string): string {
   return [
     "---",
     `name: ${name}`,
@@ -81,8 +81,6 @@ function skillDoc(name: string, externals: readonly string[] = []): string {
     "### 输入",
     "",
     "### 输出",
-    "",
-    ...externals.map((external) => `- \`${external}\`：外部技能。`),
     "",
     "## 节点结果判定",
     "",
@@ -224,53 +222,6 @@ describe("lintDefinition", () => {
         expect.objectContaining({ code: "invalid_skill_name", node_id: "a" }),
         expect.objectContaining({ code: "reserved_workflow_id" }),
       ]),
-    );
-  });
-
-  it("checks external skills in the target without applying the node doc contract", async () => {
-    const root = await createRoot();
-    await writeSkills(root, path.join(".agents", "skills"), {
-      "kw-valid-worker": skillDoc("kw-valid-worker", ["antv-g2-chart"]),
-    });
-    const workflow = await writeWorkflow(
-      root,
-      "valid",
-      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    skill_dependencies: [antv-g2-chart]\n`,
-    );
-
-    const missing = await lintDefinition({ workflowPath: workflow, targetRoot: root });
-    expect(missing.problems).toContainEqual(
-      expect.objectContaining({ code: "missing_external_skill", node_id: "only" }),
-    );
-
-    await writeSkills(root, path.join(".agents", "skills"), {
-      "antv-g2-chart": "external skill body without node contract",
-    });
-    const found = await lintDefinition({ workflowPath: workflow, targetRoot: root });
-    expect(found).toMatchObject({ status: "succeeded", problems: [] });
-  });
-
-  it("reports an adapter skill that does not reference its external skills", async () => {
-    const root = await createRoot();
-    const drafts = await writeSkills(root, "draft-skills", {
-      "kw-valid-worker": skillDoc("kw-valid-worker"),
-    });
-    await writeSkills(root, path.join(".agents", "skills"), {
-      "antv-g2-chart": "external skill body",
-    });
-    const workflow = await writeWorkflow(
-      root,
-      "valid",
-      `id: valid\nnodes:\n  - id: only\n    skill: kw-valid-worker\n    skill_dependencies: [antv-g2-chart]\n`,
-    );
-
-    const result = await lintDefinition({
-      workflowPath: workflow,
-      skillsDir: drafts,
-      targetRoot: root,
-    });
-    expect(result.problems).toContainEqual(
-      expect.objectContaining({ code: "skill_doc_missing_external", node_id: "only" }),
     );
   });
 

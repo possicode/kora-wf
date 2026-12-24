@@ -24,14 +24,26 @@ nodes:
     name: 审查目标
     skill: kw-orchestrate-review
     branch:
-      passed: design
       gaps: intake
+      direct: design
+      source: analyze
     inputs:
       goal: ${nodes.intake.outputs.goal}
       workflow_id: ${params.workflow_id?}
     outputs:
       goal_review:
         path: goal-review.md
+
+  - id: analyze
+    name: 分析来源材料
+    skill: kw-orchestrate-analyze
+    next: design
+    inputs:
+      goal: ${nodes.intake.outputs.goal}
+    outputs:
+      source_analysis:
+        path: source-analysis
+        type: directory
 
   - id: design
     name: 设计编排图
@@ -41,6 +53,7 @@ nodes:
     inputs:
       goal: ${nodes.intake.outputs.goal}
       goal_review: ${nodes.review.outputs.goal_review}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
       workflow_id: ${params.workflow_id?}
       previous_design: ${nodes.design.outputs.design?}
       debug_report: ${nodes.debug.outputs.debug_report?}
@@ -58,6 +71,7 @@ nodes:
     inputs:
       goal: ${nodes.intake.outputs.goal}
       design: ${nodes.design.outputs.design}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
       workflow_id: ${params.workflow_id?}
       validation: ${nodes.validate.outputs.validation?}
       debug_report: ${nodes.debug.outputs.debug_report?}
@@ -79,6 +93,7 @@ nodes:
       fix: generate
     inputs:
       design: ${nodes.design.outputs.design}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
       workflow: ${nodes.generate.outputs.workflow}
       skills: ${nodes.generate.outputs.skills?}
       previous_validation: ${nodes.validate.outputs.validation?}

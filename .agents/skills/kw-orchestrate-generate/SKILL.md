@@ -13,6 +13,7 @@ description: 按已确认的 `design` 生成 workflow 定义与 `create` / `upda
 
 - `goal`：用于理解执行规格背后的意图。
 - `design`：已确认的节点表、执行规格与机器契约。
+- `source_analysis`：设计吸收的来源材料固定内容或快照与分析报告；未吸收来源时为 `null`。
 - `workflow_id`：非 `null` 为修改已有工作流。
 - `validation`：上一轮校验报告。首轮为 `null`。
 - `debug_report`：调试报告，用于理解 design 改动点，不替代设计。未调试时为 `null`。
@@ -31,8 +32,9 @@ description: 按已确认的 `design` 生成 workflow 定义与 `create` / `upda
 3. 执行规格逐条落地：职责写首段；关键步骤写进 `## 执行要求`；每个分支键一条写进 `## 节点结果判定`；交互为「无」时删掉 `## 交互` 与 `waiting`；工具写出探测方式与具体命令；阈值、清单、格式原样保留。
 4. 技能正文按模板中的「写法要求」写，交付前逐个技能自查篇幅预算；超出就先删解释、常识与重复，不删阈值、清单与格式。
 5. 可选输入写明何时为 `null`，可选产物写明何时不产出。
-6. 外部技能只在 `skill_dependencies` 声明，不新建、修改或复制其目录；适配技能正文用反引号写出外部技能名及调用、传入、传出方式。
-7. 不创建或修改 `kora-wf` 与 `kw-orchestrate-*` 技能，workflow id 不能是 `orchestrate`；`create` 的目录不能与目标范围已有目录冲突。
+6. `source_analysis` 非 `null` 时只从固定内容或快照取设计指定材料，把需要的说明、脚本和资料写入目标节点技能；修正移动后的相对引用，保留许可证与署名，删去不用的内容。
+7. 吸收后的技能不得在运行时读取原始路径或链接、`source_analysis` 或其他技能；环境工具按设计提供探测与缺失处理。
+8. 不创建或修改 `kora-wf` 与 `kw-orchestrate-*` 技能，workflow id 不能是 `orchestrate`；`create` 的目录不能与目标范围已有目录冲突。
 
 ## 交互
 
@@ -41,5 +43,5 @@ description: 按已确认的 `design` 生成 workflow 定义与 `create` / `upda
 ## 节点结果判定
 
 - `waiting`：某节点执行规格缺少影响行为或输入输出的信息。
-- `completed`：定义与契约一致，每个 `create` / `update` 节点技能完整且执行规格全部落地。
-- `failed`：设计自相矛盾、问题根因在设计、用户拒绝补齐信息，或模板缺失。
+- `completed`：定义与契约一致，每个 `create` / `update` 节点技能完整、自包含且执行规格全部落地。
+- `failed`：设计自相矛盾、问题根因在设计、用户拒绝补齐信息、模板或设计指定的来源材料缺失。

@@ -15,7 +15,6 @@ import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
 import {
   bundleWorkflowError,
-  readBundleExternalSkills,
   readBundleSkills,
 } from "../bundle/read.ts";
 import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
@@ -27,9 +26,14 @@ export interface Asset {
   source: string;
   destination: string;
   mode?: AssetMode;
+  /**
+   * `replace-directory` 时从目标保留的相对子路径，用于技能目录内被多方共写的目录
+   * （如驱动技能的 `assets/workflows`）：目标独有的文件保留，与源同名的仍以源为准。
+   */
+  preserve?: readonly string[];
 }
 
-export interface InstallConflict {
+interface InstallConflict {
   path: string;
   reason: string;
 }
@@ -42,14 +46,13 @@ export interface InstallResult {
   createdFiles: string[];
   updatedFiles: string[];
   replacedDirectories: string[];
-  conflicts: InstallConflict[];
 }
 
 export interface InstallOptions {
   sourceRoot: string;
   targetRoot: string;
   dryRun?: boolean;
-  /** 省略时安装随包 skills 目录。 */
+  /** 省略时把 `sourceRoot` 下每个技能目录整体替换到 `.agents/skills/<skill>`。 */
   assets?: readonly Asset[];
 }
 
@@ -57,26 +60,18 @@ export interface BundleLoadResult {
   assets: Asset[];
   workflowId: string;
   skills: string[];
-  externalSkills: string[];
 }
 
-const DEFAULT_ASSETS: readonly Asset[] = [
-  {
-    source: ".",
-    destination: path.join(".agents", "skills"),
-    mode: "merge",
-  },
-];
-
 /**
- * 安装器先完整预检，只有没有任何 conflict 时才写入。
- * `merge` 保留目标额外文件和目录；`replace-directory` 把整个目标技能目录替换为源目录。
+ * 安装器先完整预检，预检不通过直接抛错且零写入。
+ * `.agents/skills` 这一层按 merge 处理，只补目录；`replace-directory` 把整个目标技能目录
+ * 替换为源目录，用于我们提供的技能，旧版本残留文件随之删除。
  */
 export async function installWorkflowAssets({
   sourceRoot,
   targetRoot,
   dryRun = false,
-  assets = DEFAULT_ASSETS,
+  assets,
 }: InstallOptions): Promise<InstallResult> {
   const source = path.resolve(sourceRoot);
   const target = path.resolve(targetRoot);
@@ -88,25 +83,27 @@ export async function installWorkflowAssets({
     createdFiles: [],
     updatedFiles: [],
     replacedDirectories: [],
-    conflicts: [],
   };
   const plan: PlanOperation[] = [];
   const plannedDirectories = new Set<string>();
+  const conflicts: InstallConflict[] = [];
   const planning = {
     sourceRoot: source,
     targetRoot: target,
     result,
     plan,
     plannedDirectories,
+    conflicts,
   };
 
   const targetStats = await lstatOrUndefined(target);
   if (targetStats && !targetStats.isDirectory()) {
-    result.conflicts.push({ path: target, reason: "安装目标已存在且不是目录" });
-    return result;
+    throw conflictError([{ path: target, reason: "安装目标已存在且不是目录" }]);
   }
 
-  for (const asset of assets) {
+  const resolvedAssets = assets ?? (await defaultAssets(source));
+
+  for (const asset of resolvedAssets) {
     const assetSource = path.resolve(source, asset.source);
     const destination = path.resolve(target, asset.destination);
     assertInside(target, destination);
@@ -117,10 +114,10 @@ export async function installWorkflowAssets({
     const mode = asset.mode ?? "merge";
     if (mode === "replace-directory") {
       if (!stats.isDirectory()) {
-        result.conflicts.push({ path: assetSource, reason: "替换源必须是目录" });
+        conflicts.push({ path: assetSource, reason: "替换源必须是目录" });
         continue;
       }
-      await planReplaceDirectory(planning, assetSource, destination);
+      await planReplaceDirectory(planning, assetSource, destination, asset.preserve ?? []);
       continue;
     }
 
@@ -129,18 +126,49 @@ export async function installWorkflowAssets({
     } else if (stats.isFile()) {
       await planMergeFile(planning, assetSource, destination);
     } else {
-      result.conflicts.push({
+      conflicts.push({
         path: assetSource,
         reason: "安装源包含不支持的链接或特殊文件",
       });
     }
   }
 
-  if (!dryRun && result.conflicts.length === 0) {
+  if (conflicts.length > 0) throw conflictError(conflicts);
+  if (!dryRun) {
     await mkdir(target, { recursive: true });
     await executePlan(plan);
   }
   return result;
+}
+
+function conflictError(conflicts: readonly InstallConflict[]): Error {
+  const lines = conflicts.map((conflict) => `- ${conflict.path}：${conflict.reason}`);
+  return new Error(`安装目标存在冲突，未写入任何文件\n${lines.join("\n")}`);
+}
+
+/**
+ * 随包安装的默认资产：`skills/` 目录只作为容器合并，其中每个技能目录整体替换；
+ * 驱动技能内的 `assets/workflows` 由 bundle 与本包共写，替换时保留目标独有文件。
+ */
+async function defaultAssets(sourceRoot: string): Promise<Asset[]> {
+  const stats = await lstatOrUndefined(sourceRoot);
+  if (!stats?.isDirectory()) throw new Error(`安装源不存在：${sourceRoot}`);
+
+  const entries = await readdir(sourceRoot, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  return entries.map((entry) => {
+    if (!entry.isDirectory()) {
+      throw new Error(`安装源只能包含技能目录：${path.join(sourceRoot, entry.name)}`);
+    }
+    return {
+      source: entry.name,
+      destination: path.join(".agents", "skills", entry.name),
+      mode: "replace-directory" as const,
+      ...(entry.name === "kora-wf"
+        ? { preserve: [path.join("assets", "workflows")] }
+        : {}),
+    };
+  });
 }
 
 /**
@@ -164,26 +192,18 @@ export async function loadBundle(
   const workflowText = await readFile(workflowPath, "utf8");
 
   const skillDirectories = await readBundleSkills(root);
-  const externalSkillDirectories = await readBundleExternalSkills(root);
-  const overlap = skillDirectories.filter((skill) => externalSkillDirectories.includes(skill));
-  if (overlap.length > 0) {
-    throw new Error(`external 中的技能不能与 skills 重名：${overlap.join("、")}`);
-  }
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
   }
 
   const bundledSkills = new Set(skillDirectories);
-  const bundledExternal = new Set(externalSkillDirectories);
   const inspection = inspectWorkflowText(
     workflowText,
     bundleChecks({
       skillExists: (skill) =>
         bundledSkills.has(skill) ||
         (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),
-      resolveExternalSkill: (skill) =>
-        bundledExternal.has(skill) ? path.join(root, "external", skill) : undefined,
       readSkill: (skill) =>
         bundledSkills.has(skill)
           ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
@@ -193,24 +213,11 @@ export async function loadBundle(
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
   const workflowId = inspection.workflow.id;
 
-  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.skill_dependencies));
-  const unusedExternal = externalSkillDirectories.filter((skill) => !usedExternal.has(skill));
-  if (unusedExternal.length > 0) {
-    throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
-  }
-
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
     destination: path.join(".agents", "skills", skill),
     mode: "replace-directory",
   }));
-  for (const skill of externalSkillDirectories) {
-    assets.push({
-      source: path.join("external", skill),
-      destination: path.join(".agents", "skills", skill),
-      mode: "replace-directory",
-    });
-  }
   assets.push({
     source: "workflow.yaml",
     destination: path.join(".agents", "skills", "kora-wf", "assets", "workflows", `${workflowId}.yaml`),
@@ -221,7 +228,6 @@ export async function loadBundle(
     assets,
     workflowId,
     skills: skillDirectories,
-    externalSkills: externalSkillDirectories,
   };
 }
 
@@ -231,12 +237,18 @@ interface PlanningContext {
   result: InstallResult;
   plan: PlanOperation[];
   plannedDirectories: Set<string>;
+  conflicts: InstallConflict[];
 }
 
 type PlanOperation =
   | { kind: "create-directory"; destination: string }
   | { kind: "merge-file"; source: string; destination: string }
-  | { kind: "replace-directory"; source: string; destination: string };
+  | {
+      kind: "replace-directory";
+      source: string;
+      destination: string;
+      preserve: readonly string[];
+    };
 
 async function planMergeDirectory(
   planning: PlanningContext,
@@ -255,7 +267,7 @@ async function planMergeDirectory(
     } else if (entry.isFile()) {
       await planMergeFile(planning, sourcePath, destinationPath);
     } else {
-      planning.result.conflicts.push({
+      planning.conflicts.push({
         path: sourcePath,
         reason: "安装源包含不支持的链接或特殊文件",
       });
@@ -271,7 +283,7 @@ async function planMergeFile(
   if (!(await ensureDirectory(planning, path.dirname(destinationPath)))) return;
   const destinationStats = await lstatOrUndefined(destinationPath);
   if (destinationStats && !destinationStats.isFile()) {
-    planning.result.conflicts.push({
+    planning.conflicts.push({
       path: destinationPath,
       reason: "目标路径已存在且不是普通文件",
     });
@@ -288,11 +300,12 @@ async function planReplaceDirectory(
   planning: PlanningContext,
   sourceDirectory: string,
   destinationDirectory: string,
+  preserve: readonly string[],
 ): Promise<void> {
   if (!(await ensureDirectory(planning, path.dirname(destinationDirectory)))) return;
   const destinationStats = await lstatOrUndefined(destinationDirectory);
   if (destinationStats && !destinationStats.isDirectory()) {
-    planning.result.conflicts.push({
+    planning.conflicts.push({
       path: destinationDirectory,
       reason: "技能目标已存在且不是目录",
     });
@@ -318,6 +331,7 @@ async function planReplaceDirectory(
     kind: "replace-directory",
     source: sourceDirectory,
     destination: destinationDirectory,
+    preserve,
   });
 }
 
@@ -347,7 +361,7 @@ async function collectReplacementFiles(
       if (existingFile?.isFile()) planning.result.updatedFiles.push(relative);
       else planning.result.createdFiles.push(relative);
     } else {
-      planning.result.conflicts.push({
+      planning.conflicts.push({
         path: sourcePath,
         reason: "技能目录包含不支持的链接或特殊文件",
       });
@@ -366,7 +380,7 @@ async function ensureDirectory(
     const stats = await lstatOrUndefined(current);
     if (stats) {
       if (!stats.isDirectory()) {
-        planning.result.conflicts.push({
+        planning.conflicts.push({
           path: current,
           reason: "目标路径已存在且不是目录",
         });
@@ -405,13 +419,17 @@ async function executePlan(plan: readonly PlanOperation[]): Promise<void> {
         await replaceFileAtomically(operation.source, operation.destination);
         break;
       case "replace-directory":
-        await replaceDirectory(operation.source, operation.destination);
+        await replaceDirectory(operation.source, operation.destination, operation.preserve);
         break;
     }
   }
 }
 
-async function replaceDirectory(source: string, destination: string): Promise<void> {
+async function replaceDirectory(
+  source: string,
+  destination: string,
+  preserve: readonly string[],
+): Promise<void> {
   const parent = path.dirname(destination);
   const token = `${process.pid}-${randomUUID()}`;
   const temporary = path.join(parent, `.workflow-install-${token}`);
@@ -419,6 +437,12 @@ async function replaceDirectory(source: string, destination: string): Promise<vo
   let backedUp = false;
   try {
     await cp(source, temporary, { recursive: true, errorOnExist: true, force: false });
+    for (const relative of preserve) {
+      await keepMissing(
+        path.join(destination, relative),
+        path.join(temporary, relative),
+      );
+    }
     if (await lstatOrUndefined(destination)) {
       await rename(destination, backup);
       backedUp = true;
@@ -432,6 +456,20 @@ async function replaceDirectory(source: string, destination: string): Promise<vo
     throw error;
   } finally {
     await rm(temporary, { recursive: true, force: true });
+  }
+}
+
+/** 把 `source` 中目标侧缺失的文件补进 `destination`，同名文件以 `destination`（新安装内容）为准。 */
+async function keepMissing(source: string, destination: string): Promise<void> {
+  const stats = await lstatOrUndefined(source);
+  if (!stats) return;
+  if (stats.isDirectory()) {
+    await mkdir(destination, { recursive: true });
+    for (const entry of await readdir(source)) {
+      await keepMissing(path.join(source, entry), path.join(destination, entry));
+    }
+  } else if (stats.isFile() && !(await lstatOrUndefined(destination))) {
+    await copyFile(source, destination);
   }
 }
 

@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   type Diagnostic,
   DiagnosticCode,
-  EXTERNAL_SKILL_NAME,
   bundleChecks,
   inspectWorkflowText,
 } from "@possicode/kora-wf-engine";
@@ -70,7 +69,6 @@ export async function lintDefinition({
     bundleChecks({
       skillExists: (skill) =>
         draftDoc(skills, skill) !== undefined || installedSkill(target, skill),
-      resolveExternalSkill: (skill) => resolveExternalSkill(skills, target, skill),
       ...(skills === null ? {} : { readSkill: (skill) => draftDoc(skills, skill) }),
     }),
   );
@@ -95,22 +93,4 @@ function draftDoc(skills: string | null, skill: string): string | undefined {
 function installedSkill(target: string, skill: string): boolean {
   if (!isPlainName(skill)) return false;
   return existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"));
-}
-
-/**
- * 解析节点 skill_dependencies 的外部技能：草稿技能目录与目标 `.agents/skills`。
- * 外部技能不要求 kw- 命名，只要求安全目录名与 SKILL.md 存在。
- */
-function resolveExternalSkill(
-  skills: string | null,
-  target: string,
-  skill: string,
-): string | undefined {
-  if (!isPlainName(skill) || !EXTERNAL_SKILL_NAME.test(skill)) return undefined;
-  const roots = [...(skills === null ? [] : [skills]), path.join(target, ".agents", "skills")];
-  for (const root of roots) {
-    const directory = path.join(root, skill);
-    if (existsSync(path.join(directory, "SKILL.md"))) return directory;
-  }
-  return undefined;
 }

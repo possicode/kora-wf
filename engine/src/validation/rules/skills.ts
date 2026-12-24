@@ -25,28 +25,3 @@ export function skillsExist(skillExists: (skill: string) => boolean): WorkflowCh
     },
   };
 }
-
-/** 每个节点 skill_dependencies 声明的外部技能都能被宿主解析；不检查其文档契约。 */
-export function externalSkillsExist(
-  resolveExternalSkill: (skill: string) => string | undefined,
-): WorkflowCheck {
-  return {
-    stage: CheckStage.SEMANTICS,
-    run(workflow) {
-      const diagnostics: Diagnostic[] = [];
-      workflow.nodes.forEach((node, index) => {
-        node.skill_dependencies.forEach((name, useIndex) => {
-          if (resolveExternalSkill(name) !== undefined) return;
-          diagnostics.push(
-            DiagnosticResult.error(
-              DiagnosticCode.MISSING_EXTERNAL_SKILL,
-              `Node "${node.id}" references missing external skill "${name}"`,
-              { node_id: node.id, path: `${nodePath(index)}.skill_dependencies[${useIndex}]` },
-            ),
-          );
-        });
-      });
-      return diagnostics;
-    },
-  };
-}
