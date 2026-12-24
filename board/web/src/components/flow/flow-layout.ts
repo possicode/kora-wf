@@ -12,6 +12,12 @@ const NODE_MIN_WIDTH = 112;
 const NODE_MAX_WIDTH = 240;
 const END_WIDTH = 56;
 const END_HEIGHT = 32;
+const NODE_SEPARATION = 56;
+/** 前向边与无关节点卡片之间的最小留白。 */
+const FORWARD_EDGE_GAP = 12;
+/** 前向标签与无关节点卡片之间的额外留白。 */
+const FORWARD_LABEL_GAP = 10;
+const FORWARD_LABEL_HALF_HEIGHT = 8;
 
 interface NodeProgress {
   done: number;
@@ -68,6 +74,15 @@ interface FlowLayout {
   edges: FlowEdge[];
 }
 
+interface LayoutBox {
+  id: string;
+  /** dagre 给出的卡片中心位置。 */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export function nodeProgress(node: WorkflowNode, state: NodeState | undefined): NodeProgress {
   return {
     done: Object.keys(state?.outputs ?? {}).length,
@@ -105,7 +120,7 @@ export function layoutWorkflow(workflow: WorkflowDefinition, hopDirection: HopDi
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
     rankdir: "TB",
-    nodesep: 56,
+    nodesep: NODE_SEPARATION,
     ranksep: 72,
     edgesep: 20,
     marginx: 24,
@@ -122,30 +137,29 @@ export function layoutWorkflow(workflow: WorkflowDefinition, hopDirection: HopDi
   }
   dagre.layout(graph);
 
-  const positionOf = (id: string, height: number) => {
-    const { x, y } = graph.node(id) as { x: number; y: number };
-    return { x, y: y - height / 2 };
+  const boxes = new Map<string, LayoutBox>();
+  for (const id of graph.nodes()) {
+    const { x, y, width, height } = graph.node(id) as LayoutBox;
+    boxes.set(id, { id, x, y, width, height });
+  }
+  clearStraightCorridors(boxes, edges);
+  const positionOf = (id: string) => {
+    const box = boxes.get(id)!;
+    return { x: box.x, y: box.y - box.height / 2 };
   };
 
   // 所有回边车道共用同一条基准线：全部节点（含结束节点）估算右边缘的最右值，
   // 这样嵌套循环的外层车道一定在内层右侧，不会因节点宽度不同而反超、交叉。
   let maxRight = -Infinity;
-  for (const node of workflow.nodes) {
-    const { x } = graph.node(node.id) as { x: number; y: number };
-    maxRight = Math.max(maxRight, x + estimateWidth(node) / 2);
-  }
-  if (hasEnd) {
-    const { x } = graph.node(END_ID) as { x: number; y: number };
-    maxRight = Math.max(maxRight, x + END_WIDTH / 2);
-  }
-  const centerYOf = (id: string) => (graph.node(id) as { y: number }).y;
-  const rowYs = [...new Set(graph.nodes().map(centerYOf))].sort((a, b) => a - b);
+  for (const box of boxes.values()) maxRight = Math.max(maxRight, box.x + box.width / 2);
+  const centerYOf = (id: string) => boxes.get(id)!.y;
+  const rowYs = [...new Set([...boxes.values()].map((box) => box.y))].sort((a, b) => a - b);
   assignLanes(edges, centerYOf, maxRight + 4, rowYs, hopDirection);
 
   const nodes: FlowNode[] = workflow.nodes.map((node) => ({
     id: node.id,
     type: "step",
-    position: positionOf(node.id, NODE_HEIGHT),
+    position: positionOf(node.id),
     data: {
       node,
       state: undefined,
@@ -159,13 +173,124 @@ export function layoutWorkflow(workflow: WorkflowDefinition, hopDirection: HopDi
     nodes.push({
       id: END_ID,
       type: "end",
-      position: positionOf(END_ID, END_HEIGHT),
+      position: positionOf(END_ID),
       data: {},
       style: { width: END_WIDTH, height: END_HEIGHT },
     });
   }
   assignForwardHops(nodes, edges, hopDirection);
   return { nodes, edges };
+}
+
+/**
+ * dagre 会用虚拟节点把跨层直连边绕到侧支旁，但实际前向边按源、目标中线绘制：
+ * 两端同轴时就是一条穿过中间层的竖线。这里把这条线（以及中点标签）当作固定通道，
+ * 将该行无关节点移到通道外侧；同侧多个节点被挤近时只向外恢复原间距。
+ */
+function clearStraightCorridors(boxes: Map<string, LayoutBox>, edges: FlowEdge[]): void {
+  const originalX = new Map([...boxes.values()].map((box) => [box.id, box.x]));
+
+  for (const edge of edges) {
+    if (edge.data?.back) continue;
+    const source = boxes.get(edge.source);
+    const target = boxes.get(edge.target);
+    if (!source || !target || Math.abs(source.x - target.x) >= 1) continue;
+
+    const x = source.x;
+    const top = source.y + source.height / 2;
+    const bottom = target.y - target.height / 2;
+    if (bottom <= top) continue;
+    const labelWidth = estimateLabelWidth(edge.data?.label);
+    const labelY = (top + bottom) / 2;
+
+    for (const box of boxes.values()) {
+      if (box.id === source.id || box.id === target.id) continue;
+      const boxTop = box.y - box.height / 2;
+      const boxBottom = box.y + box.height / 2;
+      if (boxBottom <= top || boxTop >= bottom) continue;
+
+      const overlapsLabel =
+        labelWidth > 0 &&
+        boxBottom > labelY - FORWARD_LABEL_HALF_HEIGHT &&
+        boxTop < labelY + FORWARD_LABEL_HALF_HEIGHT;
+      const clearance = Math.max(
+        FORWARD_EDGE_GAP,
+        overlapsLabel ? labelWidth / 2 + FORWARD_LABEL_GAP : 0,
+      );
+      const left = box.x - box.width / 2;
+      const right = box.x + box.width / 2;
+      if (right <= x - clearance || left >= x + clearance) continue;
+
+      const leftX = x - clearance - box.width / 2;
+      const rightX = x + clearance + box.width / 2;
+      if (box.x < x - 0.5) {
+        box.x = leftX;
+      } else if (box.x > x + 0.5) {
+        box.x = rightX;
+      } else {
+        const leftBlocked = rowHasNeighbor(boxes, box, leftX);
+        const rightBlocked = rowHasNeighbor(boxes, box, rightX);
+        if (leftBlocked !== rightBlocked) {
+          box.x = leftBlocked ? rightX : leftX;
+        } else {
+          box.x =
+            Math.abs(leftX - box.x) <= Math.abs(rightX - box.x) ? leftX : rightX;
+        }
+      }
+    }
+  }
+
+  restoreRowSeparation(boxes, originalX);
+}
+
+/** 候选位置是否破坏同一行当前的最小节点间距；同侧节点随后还会整体外推。 */
+function rowHasNeighbor(boxes: Map<string, LayoutBox>, self: LayoutBox, x: number): boolean {
+  const left = x - self.width / 2;
+  const right = x + self.width / 2;
+  for (const other of boxes.values()) {
+    if (other.id === self.id || Math.abs(other.y - self.y) >= 1) continue;
+    if (right + NODE_SEPARATION > other.x - other.width / 2 && left < other.x + other.width / 2 + NODE_SEPARATION) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 通道外移可能把同侧节点挤到一起；从原顺序向外恢复间距，不把它们推回通道。 */
+function restoreRowSeparation(boxes: Map<string, LayoutBox>, originalX: Map<string, number>): void {
+  const rows = new Map<number, LayoutBox[]>();
+  for (const box of boxes.values()) {
+    const row = rows.get(box.y) ?? [];
+    row.push(box);
+    rows.set(box.y, row);
+  }
+
+  for (const row of rows.values()) {
+    const ordered = row.sort((left, right) => (originalX.get(left.id) ?? 0) - (originalX.get(right.id) ?? 0));
+    for (let pass = 0; pass < ordered.length; pass += 1) {
+      let changed = false;
+      for (let index = 1; index < ordered.length; index += 1) {
+        const left = ordered[index - 1]!;
+        const right = ordered[index]!;
+        const gap = right.x - right.width / 2 - (left.x + left.width / 2);
+        const shortage = NODE_SEPARATION - gap;
+        if (shortage <= 0) continue;
+        const leftDelta = left.x - (originalX.get(left.id) ?? left.x);
+        const rightDelta = right.x - (originalX.get(right.id) ?? right.x);
+        if (rightDelta < 0 && leftDelta <= 0) {
+          left.x -= shortage;
+        } else if (leftDelta > 0 && rightDelta >= 0) {
+          right.x += shortage;
+        } else if (Math.abs(leftDelta) >= Math.abs(rightDelta)) {
+          left.x -= shortage;
+        } else {
+          right.x += shortage;
+        }
+        changed = true;
+      }
+      if (!changed) break;
+    }
+  }
 }
 
 /**
