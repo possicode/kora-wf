@@ -820,7 +820,7 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 ### 6.1 安装
 
-默认 `kora-wf install` 把 `cli/skills`（仓库 `.agents/skills` 的构建副本）合并到：
+默认 `kora-wf install` 把 `cli/skills`（仓库 `.agents/skills` 的构建副本）安装到：
 
 - `--scope project`：当前工作目录，即项目级 `.agents/skills/`。
 - `--scope user`：用户根目录，即 `~/.agents/skills/`。
@@ -829,9 +829,12 @@ board 没有缓存，每次请求直接读磁盘；漏报时刷新页面或重�
 
 行为：
 
-- 同名文件覆盖，目标中额外文件 / 技能 / 工作流保留，不镜像、不清空。
-- 缺失目录自动创建，文件先写临时文件再 rename。
-- 安装器先预检；任一目标路径类型冲突时零写入，返回 conflict 与退出码 2。
+- `.agents/skills` 按目录合并：只补目录，目标中其他技能、额外文件与工作流保留，不镜像、不清空。
+- 随包提供的每个技能目录整体替换同名目标目录，旧版本残留文件会删除。
+- 例外是驱动技能的 `assets/workflows`：由随包安装与 bundle 安装共写，替换时保留目标独有文件，
+  同名 yaml 以新安装内容为准，因此随包重装不会删掉已安装的 bundle 工作流。
+- 缺失目录自动创建，文件先写临时文件再 rename，整个技能目录替换失败时回滚。
+- 安装器先预检；目标路径类型异常时直接失败并零写入，冲突明细写在错误信息里。
 - `--dry-run` 只输出计划；`--json` 输出机器可读结果。
 
 `kora-wf install --from <zip>` 只安装 bundle，不同时装随包技能。来源只接受本地 `.zip` 文件或
@@ -861,7 +864,6 @@ bundle 安装规则：
 - 安装器先预检全部落位。任一 conflict 时零写入并返回 2；dry-run 与正式安装共用预检。
 - 技能目录采用整目录替换，旧文件会删除；workflow 文件最后原子替换。
 - `--json` 额外包含 `source`、`workflow_id`、`skills`、`replacedSkills`。
-
 `kora-wf pack <bundle> [--output <zip>] [--force] [--json]` 是安装的逆过程：产出可分享的 zip。
 打包前按同一套 `bundleChecks` 校验 bundle 自洽，节点技能只认 bundle 内的 `skills/`，不回退已安装技能，
 也不接受从宿主目录拉取的参数。归档只写
@@ -930,7 +932,7 @@ orchestrate 手工走查：
    安装并再次调试，回复通过后 run 结束，`debug_report` 附发布摘要。
 4. edit 已有工作流，只改定义或将某个节点的技能完整更新。
 5. 只改定义、没有技能变更时没有 `skills` 产物，bundle 仍可安装并启动。
-6. dry-run 会替换其他 workflow 的内容或有冲突时暂停确认；冲突时返回 2 且零写入。
+6. dry-run 会替换其他 workflow 的内容时暂停确认；目标路径类型异常时命令直接失败且零写入。
 7. `kora-wf` 不在 PATH 时给出手动安装回退；宿主不热加载时新开会话启动。
 
 ## 8. 约定

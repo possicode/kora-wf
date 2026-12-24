@@ -264,13 +264,14 @@ describe("bundle installation", () => {
     await writeFile(workflowsPath, "not a directory");
     const loaded = await loadBundle(bundle, target);
 
-    const result = await installWorkflowAssets({
-      sourceRoot: bundle,
-      targetRoot: target,
-      assets: loaded.assets,
-    });
+    await expect(
+      installWorkflowAssets({
+        sourceRoot: bundle,
+        targetRoot: target,
+        assets: loaded.assets,
+      }),
+    ).rejects.toThrow(/安装目标存在冲突，未写入任何文件[\s\S]*不是目录/);
 
-    expect(result.conflicts).not.toHaveLength(0);
     expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer"))).toBe(false);
     expect(await readFile(workflowsPath, "utf8")).toBe("not a directory");
   });
@@ -332,7 +333,6 @@ describe("bundle installation", () => {
       assets: loaded.assets,
     });
 
-    expect(result.conflicts).toEqual([]);
     expect(result.replacedDirectories).toEqual([]);
     expect(result.createdDirectories).toEqual(
       expect.arrayContaining([
@@ -347,7 +347,7 @@ describe("bundle installation", () => {
     );
   });
 
-  it("returns exit code 2 without writes when install --from conflicts", async () => {
+  it("fails install --from with exit code 1 when the target conflicts", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-weekly-report-writer"),
       skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
@@ -385,17 +385,15 @@ describe("bundle installation", () => {
       "--json",
     ]);
 
-    expect(process.exitCode).toBe(2);
+    expect(process.exitCode).toBe(1);
     expect(JSON.parse(stdout)).toMatchObject({
-      status: "completed_with_conflicts",
-      conflicts: [
-        expect.objectContaining({ path: expect.stringMatching(/workflows$/) }),
-      ],
+      status: "failed",
+      error: expect.stringContaining("安装目标存在冲突，未写入任何文件"),
     });
     expect(existsSync(path.join(target, ".agents", "skills", "kw-weekly-report-writer"))).toBe(false);
   });
 
-  it("reports unfinished install text when conflicts exist", async () => {
+  it("reports the conflict through stderr in text mode", async () => {
     const bundle = await createBundle({
       workflow: workflow("weekly-report", "kw-weekly-report-writer"),
       skills: { "kw-weekly-report-writer": { "SKILL.md": NEW_SKILL } },
@@ -414,11 +412,15 @@ describe("bundle installation", () => {
     await writeFile(workflowsPath, "not a directory");
     process.chdir(target);
     let stdout = "";
+    let stderr = "";
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
       stdout += String(chunk);
       return true;
     });
-    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
     const program = new Command();
     registerInstallCommand(program, { sourceRoot: path.join(target, "unused") });
 
@@ -432,11 +434,12 @@ describe("bundle installation", () => {
       "project",
     ]);
 
-    expect(process.exitCode).toBe(2);
-    expect(stdout).toContain("安装未完成");
-    expect(stdout).not.toContain("安装完成");
-    expect(stdout).toMatch(/冲突：1/);
-    expect(stdout).toContain(workflowsPath);
+    expect(process.exitCode).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("安装失败");
+    expect(stderr).toContain("安装目标存在冲突，未写入任何文件");
+    expect(stderr).toContain(workflowsPath);
+    expect(stderr).toContain("不是目录");
   });
 });
 

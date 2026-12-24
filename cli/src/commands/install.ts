@@ -63,7 +63,6 @@ export function registerInstallCommand(
               }
             : {}),
         });
-        if (result.conflicts.length > 0) process.exitCode = 2;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (options.json === true) {
@@ -161,10 +160,7 @@ function printResult(
     process.stdout.write(
       `${JSON.stringify(
         {
-          status:
-            result.conflicts.length > 0
-              ? "completed_with_conflicts"
-              : "succeeded",
+          status: "succeeded",
           scope,
           ...result,
           source,
@@ -182,14 +178,7 @@ function printResult(
   }
 
   const sourceText = sourceLabel ?? result.sourceRoot;
-  const hasConflicts = result.conflicts.length > 0;
-  const headline = result.dryRun
-    ? hasConflicts
-      ? "dry-run：存在冲突，未写入文件"
-      : "dry-run，未写入文件"
-    : hasConflicts
-      ? "安装未完成：存在冲突，未写入任何文件"
-      : "安装完成";
+  const headline = result.dryRun ? "dry-run，未写入文件" : "安装完成";
   process.stdout.write(
     [
       headline,
@@ -199,10 +188,6 @@ function printResult(
       `  新增：${result.createdDirectories.length} 个目录，${result.createdFiles.length} 个文件`,
       `  覆盖：${result.updatedFiles.length} 个文件`,
       `  替换技能：${result.replacedDirectories.length} 个目录`,
-      `  冲突：${result.conflicts.length}`,
-      ...result.conflicts.map(
-        (conflict) => `    - ${conflict.path}：${conflict.reason}`,
-      ),
       ...(source === "bundle"
         ? [
             `  来源：bundle ${sourceText}（workflow ${workflowId ?? "unknown"}，` +
