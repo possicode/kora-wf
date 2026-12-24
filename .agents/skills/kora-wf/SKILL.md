@@ -44,8 +44,6 @@ description: 通过 `/kora-wf` 运行仓库工作流。按引擎返回的 action
    - `inputs`：本节点的输入
    - `outputs`：本节点要产出的产物
    - `interactions`：本节点此前提交 `waiting` 后得到的问答，已回答的问题不要再问
-   - `skill_dependencies`：节点 `skill_dependencies` 声明的技能及解析出的目录路径；适配技能负责调用，
-     不替代节点 skill，产物与结果判定仍由节点 skill 负责
 2. 产物写入 `output_directory`，路径与类型以 `outputs` 为准，禁止改无关文件。
 3. 从 `next` 按结果选一条执行：
    - `completed`：必需产物已写入；有多条时每条对应一个分支，必须且只能选一条

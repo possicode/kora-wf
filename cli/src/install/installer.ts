@@ -15,7 +15,6 @@ import { bundleChecks, inspectWorkflowText } from "@possicode/kora-wf-engine";
 
 import {
   bundleWorkflowError,
-  readBundleExternalSkills,
   readBundleSkills,
 } from "../bundle/read.ts";
 import { isNotFound, lstatOrUndefined } from "../shared/fs.ts";
@@ -57,7 +56,6 @@ export interface BundleLoadResult {
   assets: Asset[];
   workflowId: string;
   skills: string[];
-  externalSkills: string[];
 }
 
 const DEFAULT_ASSETS: readonly Asset[] = [
@@ -164,26 +162,18 @@ export async function loadBundle(
   const workflowText = await readFile(workflowPath, "utf8");
 
   const skillDirectories = await readBundleSkills(root);
-  const externalSkillDirectories = await readBundleExternalSkills(root);
-  const overlap = skillDirectories.filter((skill) => externalSkillDirectories.includes(skill));
-  if (overlap.length > 0) {
-    throw new Error(`external 中的技能不能与 skills 重名：${overlap.join("、")}`);
-  }
 
   if (!existsSync(path.join(target, ".agents", "skills", "kora-wf", "SKILL.md"))) {
     throw new Error(`目标未安装 kora-wf，请先执行 kora-wf install：${target}`);
   }
 
   const bundledSkills = new Set(skillDirectories);
-  const bundledExternal = new Set(externalSkillDirectories);
   const inspection = inspectWorkflowText(
     workflowText,
     bundleChecks({
       skillExists: (skill) =>
         bundledSkills.has(skill) ||
         (isPlainName(skill) && existsSync(path.join(target, ".agents", "skills", skill, "SKILL.md"))),
-      resolveExternalSkill: (skill) =>
-        bundledExternal.has(skill) ? path.join(root, "external", skill) : undefined,
       readSkill: (skill) =>
         bundledSkills.has(skill)
           ? readFileSync(path.join(root, "skills", skill, "SKILL.md"), "utf8")
@@ -193,24 +183,11 @@ export async function loadBundle(
   if (!inspection.success) throw bundleWorkflowError(workflowPath, inspection.diagnostics);
   const workflowId = inspection.workflow.id;
 
-  const usedExternal = new Set(inspection.workflow.nodes.flatMap((node) => node.skill_dependencies));
-  const unusedExternal = externalSkillDirectories.filter((skill) => !usedExternal.has(skill));
-  if (unusedExternal.length > 0) {
-    throw new Error(`external 中的技能未被 workflow 使用：${unusedExternal.join("、")}`);
-  }
-
   const assets: Asset[] = skillDirectories.map((skill) => ({
     source: path.join("skills", skill),
     destination: path.join(".agents", "skills", skill),
     mode: "replace-directory",
   }));
-  for (const skill of externalSkillDirectories) {
-    assets.push({
-      source: path.join("external", skill),
-      destination: path.join(".agents", "skills", skill),
-      mode: "replace-directory",
-    });
-  }
   assets.push({
     source: "workflow.yaml",
     destination: path.join(".agents", "skills", "kora-wf", "assets", "workflows", `${workflowId}.yaml`),
@@ -221,7 +198,6 @@ export async function loadBundle(
     assets,
     workflowId,
     skills: skillDirectories,
-    externalSkills: externalSkillDirectories,
   };
 }
 

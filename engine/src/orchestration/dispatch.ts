@@ -1,7 +1,7 @@
 import { branchKeys } from "../definition/graph.ts";
 import type { WorkflowNode } from "../definition/schema.ts";
 import { verifyArtifact } from "../artifacts/scan.ts";
-import type { ExternalSkillRef, Interaction, NodeContext } from "../protocol/context.ts";
+import type { Interaction, NodeContext } from "../protocol/context.ts";
 import { EngineError, ErrorCode } from "../protocol/errors.ts";
 import type { JsonObject } from "../protocol/json.ts";
 import { type RunEvent, RunEventType } from "../run/events.ts";
@@ -22,22 +22,6 @@ export interface DispatchPlan {
 
 export interface DispatchOptions {
   ignoreVisitLimit?: boolean;
-  resolveExternalSkill?: ((skill: string) => string | undefined) | undefined;
-}
-
-/** 解析节点 skill_dependencies 的外部技能：返回已解析的引用与找不到的名称。 */
-export function resolveExternalSkillRefs(
-  node: WorkflowNode,
-  resolveExternalSkill?: (skill: string) => string | undefined,
-): { refs: ExternalSkillRef[]; missing: string[] } {
-  const refs: ExternalSkillRef[] = [];
-  const missing: string[] = [];
-  for (const name of node.skill_dependencies) {
-    const resolved = resolveExternalSkill?.(name);
-    if (resolved === undefined) missing.push(name);
-    else refs.push({ name, path: resolved });
-  }
-  return { refs, missing };
 }
 
 /**
@@ -58,15 +42,6 @@ export async function planDispatch(
   const limitIssue = options.ignoreVisitLimit ? undefined : visitLimitIssue(run, node);
   if (limitIssue) return reject(node, limitIssue, at);
 
-  const external = resolveExternalSkillRefs(node, options.resolveExternalSkill);
-  if (external.missing.length > 0) {
-    return reject(
-      node,
-      `Node "${node.id}" requires unavailable external skill(s): ${external.missing.join(", ")}`,
-      at,
-    );
-  }
-
   const resolution = resolveInputs(node, run.state);
   if (resolution.issues.length > 0) return reject(node, resolution.issues.join("; "), at);
   await assertArtifactsIntact(run, node, resolution.artifacts);
@@ -83,7 +58,6 @@ export async function planDispatch(
         { seq, outputDir: paths.outputDir },
         resolution.inputs,
         [],
-        external.refs,
       ),
       fresh: true,
     },
@@ -97,7 +71,6 @@ export function buildContext(
   step: { seq: number; outputDir: string },
   inputs: JsonObject,
   interactions: Interaction[],
-  skillDependencies: ExternalSkillRef[],
 ): NodeContext {
   return {
     run_id: run.state.run_id,
@@ -114,7 +87,6 @@ export function buildContext(
     outputs: node.outputs,
     branches: branchKeys(node),
     interactions,
-    skill_dependencies: skillDependencies,
   };
 }
 

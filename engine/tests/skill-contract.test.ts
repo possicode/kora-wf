@@ -64,6 +64,7 @@ describe("bundled workflows and node skills", () => {
         "kora-wf",
         "kw-orchestrate-intake",
         "kw-orchestrate-review",
+        "kw-orchestrate-analyze",
         "kw-orchestrate-design",
         "kw-orchestrate-generate",
         "kw-orchestrate-validate",
@@ -72,19 +73,13 @@ describe("bundled workflows and node skills", () => {
       ]),
     );
     expect(names).not.toContain("kw-orchestrate-publish");
-    /** 外部技能保留原名，不受 kw- 命名约束。 */
-    const external = new Set(
-      (await bundledWorkflows()).flatMap((workflow) =>
-        workflow.nodes.flatMap((node) => node.skill_dependencies),
-      ),
-    );
     for (const name of names) {
-      if (name === "kora-wf" || external.has(name)) continue;
+      if (name === "kora-wf") continue;
       expect(name, `${name} must use the kw- prefix`).toMatch(/^kw-[a-z][a-z0-9-]*$/);
     }
   });
 
-  it("routes orchestrate through review, design, generation, validation, install and debug", async () => {
+  it("routes orchestrate through review, optional source analysis, design, generation, validation, install and debug", async () => {
     const create = (await bundledWorkflows()).find(
       (workflow) => workflow.id === "orchestrate",
     );
@@ -92,6 +87,7 @@ describe("bundled workflows and node skills", () => {
     expect([...nodes.keys()]).toEqual([
       "intake",
       "review",
+      "analyze",
       "design",
       "generate",
       "validate",
@@ -108,12 +104,17 @@ describe("bundled workflows and node skills", () => {
     expect(nodes.get("intake")?.next).toBe("review");
     expect(nodes.get("intake")?.max_visits).toBe(10);
     expect(nodes.get("review")?.branch).toEqual({
-      passed: "design",
       gaps: "intake",
+      direct: "design",
+      source: "analyze",
     });
+    expect(nodes.get("analyze")?.next).toBe("design");
+    expect(Object.keys(nodes.get("analyze")?.inputs ?? {})).toEqual(["goal"]);
+    expect(nodes.get("analyze")?.outputs.source_analysis).toMatchObject({ type: "directory" });
     expect(Object.keys(nodes.get("design")?.inputs ?? {})).toEqual([
       "goal",
       "goal_review",
+      "source_analysis",
       "workflow_id",
       "previous_design",
       "debug_report",
@@ -124,6 +125,7 @@ describe("bundled workflows and node skills", () => {
     expect(nodes.get("design")?.max_visits).toBe(10);
     expect(nodes.get("generate")?.next).toBe("validate");
     expect(nodes.get("generate")?.max_visits).toBe(12);
+    expect(nodes.get("generate")?.inputs).toHaveProperty("source_analysis");
     expect(nodes.get("generate")?.inputs).toHaveProperty("validation");
     expect(nodes.get("generate")?.inputs).toHaveProperty("debug_report");
     expect(nodes.get("generate")?.inputs).toHaveProperty("previous_workflow");
@@ -138,6 +140,7 @@ describe("bundled workflows and node skills", () => {
     });
     expect(Object.keys(nodes.get("validate")?.inputs ?? {})).toEqual([
       "design",
+      "source_analysis",
       "workflow",
       "skills",
       "previous_validation",
@@ -193,6 +196,34 @@ describe("bundled workflows and node skills", () => {
         branches: [],
       }),
     ).toEqual([]);
+  });
+
+  it("keeps bundled node skills within the template size and step budgets", async () => {
+    const skills = (await readdir(skillsRoot, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && entry.name.startsWith("kw-orchestrate-"))
+      .map((entry) => entry.name);
+
+    for (const skill of skills) {
+      const text = await readFile(skillFile(skill), "utf8");
+      const nonEmptyLines = text.split(/\r?\n/).filter((line) => line.trim() !== "").length;
+      const requirements = /^## 执行要求\n([\s\S]*?)(?=\n## )/m.exec(text)?.[1] ?? "";
+      const steps = requirements.match(/^\d+\./gm)?.length ?? 0;
+      expect(nonEmptyLines, `${skill} non-empty lines`).toBeLessThanOrEqual(40);
+      expect(steps, `${skill} execution requirements`).toBeGreaterThanOrEqual(3);
+      expect(steps, `${skill} execution requirements`).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("keeps source materials user-initiated and form-agnostic", async () => {
+    const intake = await readFile(skillFile("kw-orchestrate-intake"), "utf8");
+    const review = await readFile(skillFile("kw-orchestrate-review"), "utf8");
+    const analyze = await readFile(skillFile("kw-orchestrate-analyze"), "utf8");
+
+    expect(intake).toContain("不主动询问是否需要来源材料");
+    expect(intake).toContain("链接");
+    expect(review).toContain("任意形式的来源材料");
+    expect(analyze).toContain("链接");
+    expect(analyze).toContain("无法访问或取得内容时失败");
   });
 
   it("requires the generator to copy its bundled node skill template", async () => {
@@ -262,8 +293,8 @@ describe("bundled workflows and node skills", () => {
       await act(
         root,
         result,
-        { "goal-review.md": "passed" },
-        { status: "completed", branch: "passed" },
+        { "goal-review.md": "direct" },
+        { status: "completed", branch: "direct" },
       ),
       "design",
     );
@@ -357,8 +388,8 @@ describe("bundled workflows and node skills", () => {
       await act(
         root,
         kept,
-        { "goal-review.md": "passed" },
-        { status: "completed", branch: "passed" },
+        { "goal-review.md": "direct" },
+        { status: "completed", branch: "direct" },
       ),
       "design",
     );
@@ -404,8 +435,8 @@ describe("bundled workflows and node skills", () => {
       await act(
         root,
         result,
-        { "goal-review.md": "passed" },
-        { status: "completed", branch: "passed" },
+        { "goal-review.md": "direct" },
+        { status: "completed", branch: "direct" },
       ),
       "design",
     );
@@ -447,5 +478,37 @@ describe("bundled workflows and node skills", () => {
     };
     expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
     expect(reentry.inputs.debug_report).toEqual(expect.stringMatching(/debug-report\.md$/));
+  });
+
+  it("routes a provided source through analysis before design", async () => {
+    const source = path.join(workflowsRoot, "orchestrate.yaml");
+    const root = await createRoot({
+      orchestrate: await readFile(source, "utf8"),
+    });
+
+    let result = expectExecute(await start(root, "orchestrate"), "intake");
+    result = expectExecute(await act(root, result, { "goal.md": "goal with source" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "source" },
+        { status: "completed", branch: "source" },
+      ),
+      "analyze",
+    );
+    result = expectExecute(
+      await act(root, result, {
+        "source-analysis/analysis.md": "capability inventory",
+        "source-analysis/sources/chart/SKILL.md": "# chart",
+      }),
+      "design",
+    );
+    const context = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(context.inputs.source_analysis).toEqual(
+      expect.stringMatching(/source-analysis$/),
+    );
   });
 });

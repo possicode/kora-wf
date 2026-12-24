@@ -29,13 +29,6 @@ export interface Interaction {
   answer?: string | undefined;
 }
 
-/** 外部技能引用：名称与宿主解析出的技能目录绝对路径。 */
-export interface ExternalSkillRef {
-  name: string;
-  /** 技能目录绝对路径，适配技能从该目录读取 SKILL.md 及引用资源。 */
-  path: string;
-}
-
 /** 写入 context.yaml 的节点执行上下文。 */
 export interface NodeContext {
   run_id: string;
@@ -52,6 +45,4 @@ export interface NodeContext {
   branches: string[];
   /** 本次执行中已发生的问答。 */
   interactions: Interaction[];
-  /** 节点 skill_dependencies 声明的外部技能解析结果；没有依赖技能时为空。 */
-  skill_dependencies: ExternalSkillRef[];
 }

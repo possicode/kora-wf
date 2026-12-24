@@ -47,7 +47,6 @@ function printResult(result: PackResult, json: boolean): void {
           output: result.output,
           workflow_id: result.workflowId,
           skills: result.skills,
-          external_skills: result.externalSkills,
           files: result.files,
           bytes: result.bytes,
         },
@@ -65,7 +64,6 @@ function printResult(result: PackResult, json: boolean): void {
       `  输出：${result.output}`,
       `  workflow：${result.workflowId}`,
       `  技能：${result.skills.length === 0 ? "无" : result.skills.join("、")}`,
-      `  外部技能：${result.externalSkills.length === 0 ? "无" : result.externalSkills.join("、")}`,
       `  文件：${result.files.length} 个，${result.bytes} 字节`,
     ].join("\n") + "\n",
   );

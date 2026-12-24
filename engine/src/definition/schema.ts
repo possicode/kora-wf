@@ -14,9 +14,6 @@ const IDENTIFIER = new RegExp(`^${IDENTIFIER_SOURCE}$`);
 /** 工作流 id，与文件名一致。 */
 export const WORKFLOW_NAME = /^[a-z][a-z0-9-]*$/;
 
-/** 外部技能名：沿用通用 skill 目录名，不要求 kw- 前缀，只保证可安全拼进技能目录。 */
-export const EXTERNAL_SKILL_NAME = /^[a-z][a-z0-9_-]*$/;
-
 /** 分支的保留目标：选择该分支即结束 run。 */
 export const END = "$end";
 
@@ -98,10 +95,6 @@ export const paramSpecSchema = z
 
 // ─── 节点 ───────────────────────────────────────────────────────────────────
 
-const externalSkillNameSchema = z
-  .string()
-  .regex(EXTERNAL_SKILL_NAME, `External skill name must match ${EXTERNAL_SKILL_NAME.source}`);
-
 const nodeIdSchema = z.string().regex(IDENTIFIER, `Node id must match ^${IDENTIFIER_SOURCE}$`);
 
 /** 分支键 → 目标节点或 $end，至少两项。 */
@@ -118,8 +111,6 @@ export const nodeSchema = z
     name: z.string().optional(),
     /** 执行者名称，对 engine 不透明。 */
     skill: z.string().min(1),
-    /** 节点适配技能依赖的外部技能；保留原文，不要求节点技能命名与文档契约。 */
-    skill_dependencies: z.array(externalSkillNameSchema).default([]),
     next: z
       .string()
       .regex(IDENTIFIER, "next must be a node id; omit next to end the run")
@@ -138,24 +129,6 @@ export const nodeSchema = z
       });
     }
     checkDistinctOutputPaths(node.id, node.outputs, context);
-    const seenExternalSkills = new Set<string>();
-    for (const name of node.skill_dependencies) {
-      if (name === node.skill) {
-        context.addIssue({
-          code: "custom",
-          path: ["skill_dependencies"],
-          message: `Node "${node.id}" cannot use its own skill "${name}" as an external skill`,
-        });
-      }
-      if (seenExternalSkills.has(name)) {
-        context.addIssue({
-          code: "custom",
-          path: ["skill_dependencies"],
-          message: `Node "${node.id}" declares duplicate external skill "${name}"`,
-        });
-      }
-      seenExternalSkills.add(name);
-    }
   });
 
 // ─── 工作流 ─────────────────────────────────────────────────────────────────

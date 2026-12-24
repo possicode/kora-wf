@@ -35,7 +35,6 @@ export enum DiagnosticCode {
 
   // ─── 技能与命名约定 ───
   MISSING_SKILL = "missing_skill",
-  MISSING_EXTERNAL_SKILL = "missing_external_skill",
   INVALID_SKILL_NAME = "invalid_skill_name",
   RESERVED_WORKFLOW_ID = "reserved_workflow_id",
   RESERVED_SKILL_NAME = "reserved_skill_name",
@@ -50,7 +49,6 @@ export enum DiagnosticCode {
   SKILL_DOC_MISSING_COMPLETED = "skill_doc_missing_completed",
   SKILL_DOC_UNKNOWN_STATUS = "skill_doc_unknown_status",
   SKILL_DOC_MISSING_BRANCH = "skill_doc_missing_branch",
-  SKILL_DOC_MISSING_EXTERNAL = "skill_doc_missing_external",
   SKILL_DOC_PROTOCOL_TERM = "skill_doc_protocol_term",
 }
 

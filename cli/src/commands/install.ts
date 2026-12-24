@@ -60,7 +60,6 @@ export function registerInstallCommand(
             ? {
                 workflowId: bundle.workflowId,
                 skills: bundle.skills,
-                externalSkills: bundle.externalSkills,
               }
             : {}),
         });
@@ -149,7 +148,6 @@ function printResult(
     sourceLabel,
     workflowId,
     skills,
-    externalSkills,
   }: {
     json: boolean;
     scope: InstallScope;
@@ -157,7 +155,6 @@ function printResult(
     sourceLabel?: string;
     workflowId?: string;
     skills?: string[];
-    externalSkills?: string[];
   },
 ): void {
   if (json) {
@@ -173,7 +170,6 @@ function printResult(
           source,
           ...(workflowId === undefined ? {} : { workflow_id: workflowId }),
           ...(skills === undefined ? {} : { skills }),
-          ...(externalSkills === undefined ? {} : { externalSkills }),
           replacedSkills: result.replacedDirectories.map((directory) =>
             path.basename(directory),
           ),
@@ -210,7 +206,7 @@ function printResult(
       ...(source === "bundle"
         ? [
             `  来源：bundle ${sourceText}（workflow ${workflowId ?? "unknown"}，` +
-              `技能 ${skills?.length ?? 0} 个，外部技能 ${externalSkills?.length ?? 0} 个）`,
+              `技能 ${skills?.length ?? 0} 个）`,
           ]
         : []),
     ].join("\n") + "\n",

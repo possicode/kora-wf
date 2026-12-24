@@ -65,26 +65,6 @@ describe("workflow schema", () => {
     const build = parse(LINEAR).nodes[1];
     expect(build?.outputs.report).toEqual({ path: "report.md", type: "file", required: true });
     expect(build?.outputs.extra?.required).toBe(false);
-    expect(build?.skill_dependencies).toEqual([]);
-  });
-
-  it("parses and validates external skills", () => {
-    const workflow = parse(
-      `id: w\nnodes:\n  - id: a\n    skill: kw-w-a\n    skill_dependencies: [antv-g2-chart, iwiki-doc]\n`,
-    );
-    expect(workflow.nodes[0]?.skill_dependencies).toEqual(["antv-g2-chart", "iwiki-doc"]);
-    expectInvalid(
-      `id: w\nnodes:\n  - id: a\n    skill: kw-w-a\n    skill_dependencies: [Antv-G2]\n`,
-      /External skill name/,
-    );
-    expectInvalid(
-      `id: w\nnodes:\n  - id: a\n    skill: kw-w-a\n    skill_dependencies: [antv-g2-chart, antv-g2-chart]\n`,
-      /duplicate external skill/,
-    );
-    expectInvalid(
-      `id: w\nnodes:\n  - id: a\n    skill: kw-w-a\n    skill_dependencies: [kw-w-a]\n`,
-      /cannot use its own skill/,
-    );
   });
 
   it("rejects unknown fields, next: $end and next together with branch", () => {

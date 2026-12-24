@@ -29,8 +29,6 @@ nodes:
 const BROKEN_GRAPH = `id: sample\nnodes:\n  - id: a\n    skill: kw-sample-a\n    next: ghost\n`;
 const OFF_CONVENTION = `id: orchestrate\nnodes:\n  - id: a\n    skill: writer\n`;
 const VALID_DOC = skillDoc("kw-sample-writer", { io: ["topic", "draft"], branches: ["done", "again"] });
-const EXTERNAL_NODE = `id: sample\nnodes:\n  - id: write\n    skill: kw-sample-writer\n    skill_dependencies: [antv-g2-chart]\n`;
-const VALID_EXTERNAL_DOC = skillDoc("kw-sample-writer", { externals: ["antv-g2-chart"] });
 
 describe("startChecks", () => {
   it("runs graph rules, skill existence and id = file name, but no conventions", () => {
@@ -38,21 +36,6 @@ describe("startChecks", () => {
     expect(codes(NODE, startChecks({ name: "sample", skillExists: () => false }))).toEqual(["missing_skill"]);
     expect(codes(NODE, startChecks({ name: "other" }))).toEqual(["workflow_id_mismatch"]);
     expect(codes(OFF_CONVENTION, startChecks({ name: "orchestrate" }))).toEqual([]);
-  });
-
-  it("checks external skills through the resolver", () => {
-    expect(
-      codes(EXTERNAL_NODE, startChecks({ name: "sample", resolveExternalSkill: () => undefined })),
-    ).toEqual(["missing_external_skill"]);
-    expect(
-      codes(
-        EXTERNAL_NODE,
-        startChecks({
-          name: "sample",
-          resolveExternalSkill: (skill) => `/skills/${skill}`,
-        }),
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -75,33 +58,6 @@ describe("lintChecks", () => {
     const yaml = `id: w\nnodes:\n  - id: a\n    skill: writer\n    next: ghost\n`;
     expect(codes(yaml, lintChecks({}))).toEqual(["unknown_target"]);
   });
-
-  it("checks external skills and requires the adapter doc to reference them", () => {
-    expect(
-      codes(
-        EXTERNAL_NODE,
-        lintChecks({ resolveExternalSkill: () => undefined, readSkill: () => VALID_EXTERNAL_DOC }),
-      ),
-    ).toEqual(["missing_external_skill"]);
-    expect(
-      codes(
-        EXTERNAL_NODE,
-        lintChecks({
-          resolveExternalSkill: (skill) => `/skills/${skill}`,
-          readSkill: () => VALID_DOC,
-        }),
-      ),
-    ).toContain("skill_doc_missing_external");
-    expect(
-      codes(
-        EXTERNAL_NODE,
-        lintChecks({
-          resolveExternalSkill: (skill) => `/skills/${skill}`,
-          readSkill: () => VALID_EXTERNAL_DOC,
-        }),
-      ),
-    ).toEqual([]);
-  });
 });
 
 describe("bundleChecks", () => {
@@ -110,14 +66,5 @@ describe("bundleChecks", () => {
       expect(codes(yaml, bundleChecks({}))).toEqual(codes(yaml, lintChecks({})));
     }
     expect(codes(NODE, bundleChecks({ readSkill: () => "broken" }))).toContain("skill_doc_missing_section");
-    expect(
-      codes(
-        EXTERNAL_NODE,
-        bundleChecks({
-          resolveExternalSkill: () => undefined,
-          readSkill: () => VALID_EXTERNAL_DOC,
-        }),
-      ),
-    ).toEqual(["missing_external_skill"]);
   });
 });

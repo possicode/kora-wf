@@ -22,21 +22,18 @@ afterEach(async () => {
   );
 });
 
-function workflowYaml(externalSkillNames: readonly string[] = []): string {
+function workflowYaml(): string {
   return [
     "id: valid",
     "nodes:",
     "  - id: only",
     "    skill: kw-valid-worker",
-    ...(externalSkillNames.length > 0
-      ? [`    skill_dependencies: [${externalSkillNames.join(", ")}]`]
-      : []),
     "",
   ].join("\n");
 }
 
 /** 满足节点技能文档契约的最小 SKILL.md（节点无输入输出、无分支）。 */
-function skillDoc(name: string, externals: readonly string[] = []): string {
+function skillDoc(name: string): string {
   return [
     "---",
     `name: ${name}`,
@@ -49,8 +46,6 @@ function skillDoc(name: string, externals: readonly string[] = []): string {
     "",
     "### 输出",
     "",
-    ...externals.map((external) => `- \`${external}\`：外部技能。`),
-    "",
     "## 节点结果判定",
     "",
     "- `completed`：完成。",
@@ -58,34 +53,19 @@ function skillDoc(name: string, externals: readonly string[] = []): string {
   ].join("\n");
 }
 
-async function createBundle({
-  externalSkillNames = [],
-  externalSkills = {},
-}: {
-  externalSkillNames?: readonly string[];
-  externalSkills?: Record<string, Record<string, string>>;
-} = {}): Promise<string> {
+async function createBundle(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "workflow-pack-"));
   temporaryRoots.push(root);
   const bundle = path.join(root, "bundle");
   const skillRoot = path.join(bundle, "skills", "kw-valid-worker");
   await mkdir(path.join(skillRoot, "assets"), { recursive: true });
-  await writeFile(path.join(bundle, "workflow.yaml"), workflowYaml(externalSkillNames), "utf8");
+  await writeFile(path.join(bundle, "workflow.yaml"), workflowYaml(), "utf8");
   await writeFile(
     path.join(skillRoot, "SKILL.md"),
-    skillDoc("kw-valid-worker", externalSkillNames),
+    skillDoc("kw-valid-worker"),
     "utf8",
   );
   await writeFile(path.join(skillRoot, "assets", "template.md"), "# 模板\n", "utf8");
-  for (const [skill, files] of Object.entries(externalSkills)) {
-    const externalRoot = path.join(bundle, "external", skill);
-    await mkdir(externalRoot, { recursive: true });
-    for (const [name, content] of Object.entries(files)) {
-      const file = path.join(externalRoot, name);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, content, "utf8");
-    }
-  }
   await writeFile(path.join(bundle, "README.md"), "不属于 bundle\n", "utf8");
   return bundle;
 }
@@ -178,49 +158,12 @@ describe("packBundle", () => {
     ).rejects.toThrow(/workflow\.yaml 无效：.*references missing skill "kw-valid-ghost"/s);
   });
 
-  it("packs external skill snapshots", async () => {
-    const bundle = await createBundle({
-      externalSkillNames: ["antv-g2-chart"],
-      externalSkills: {
-        "antv-g2-chart": {
-          "SKILL.md": "---\nname: antv-g2-chart\n---\n# chart\n",
-          "scripts/render.js": "console.log('chart');\n",
-        },
-      },
-    });
-    const output = path.join(path.dirname(bundle), "valid.zip");
-
-    const result = await packBundle({ bundleRoot: bundle, output });
-
-    expect(result.skills).toEqual(["kw-valid-worker"]);
-    expect(result.externalSkills).toEqual(["antv-g2-chart"]);
-    expect(result.files).toEqual([
-      "workflow.yaml",
-      "skills/kw-valid-worker/SKILL.md",
-      "skills/kw-valid-worker/assets/template.md",
-      "external/antv-g2-chart/SKILL.md",
-      "external/antv-g2-chart/scripts/render.js",
-    ]);
-
-    const extracted = path.join(path.dirname(bundle), "extracted");
-    await extractZip(await readFile(output), extracted);
-    expect(
-      await readFile(path.join(extracted, "external/antv-g2-chart/SKILL.md"), "utf8"),
-    ).toContain("antv-g2-chart");
-  });
-
-  it("rejects missing or unused external skill snapshots", async () => {
-    const missing = await createBundle({ externalSkillNames: ["antv-g2-chart"] });
+  it("rejects a separate external package directory", async () => {
+    const bundle = await createBundle();
+    await mkdir(path.join(bundle, "external", "chart"), { recursive: true });
     await expect(
-      packBundle({ bundleRoot: missing, output: path.join(path.dirname(missing), "missing.zip") }),
-    ).rejects.toThrow(/references missing external skill "antv-g2-chart"/);
-
-    const unused = await createBundle({
-      externalSkills: { "antv-g2-chart": { "SKILL.md": "# chart\n" } },
-    });
-    await expect(
-      packBundle({ bundleRoot: unused, output: path.join(path.dirname(unused), "unused.zip") }),
-    ).rejects.toThrow(/未被 workflow 使用：antv-g2-chart/);
+      packBundle({ bundleRoot: bundle, output: path.join(path.dirname(bundle), "invalid.zip") }),
+    ).rejects.toThrow(/bundle 不支持 external\//);
   });
 
   it("rejects an output path without the zip extension", async () => {

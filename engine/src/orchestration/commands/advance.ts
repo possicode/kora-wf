@@ -48,9 +48,7 @@ export async function advanceRun(env: EngineEnv, input: AdvanceInput): Promise<R
     if (outcome.type === RunEventType.STEP_COMPLETED) {
       const next = successorOf(run.workflow, node, branch);
       if (next) {
-        plan = await planDispatch({ ...run, state: applyEvent(run.state, outcome) }, next, at, {
-          resolveExternalSkill: env.resolveExternalSkill,
-        });
+        plan = await planDispatch({ ...run, state: applyEvent(run.state, outcome) }, next, at);
       }
     }
 
