@@ -9,6 +9,9 @@ export const BOARD_HOST = "127.0.0.1";
 /** 固定端口：engine 写命令成功后向它上报。 */
 export const BOARD_PORT = 4173;
 
+/** 列表页每页 run 条数。 */
+export const BOARD_RUN_PAGE_SIZE = 8;
+
 export const BOARD_API_PREFIX = "/api";
 export const BOARD_NOTIFY_ROUTE = "/notify";
 export const BOARD_NOTIFY_PATH = `${BOARD_API_PREFIX}${BOARD_NOTIFY_ROUTE}`;

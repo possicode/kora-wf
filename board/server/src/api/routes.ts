@@ -23,6 +23,11 @@ const runIdSchema = z.string().refine(isRunId, "invalid run_id");
 
 const runRequestSchema = z.object({ run_id: runIdSchema });
 
+/** 列表页分页参数；缺省第 1 页。 */
+const overviewRequestSchema = z.object({
+  page: z.number().int().min(1).default(1),
+});
+
 /** 工作流 id 即文件名，规则来自 engine。 */
 const workflowRequestSchema = z.object({ workflow_id: z.string().regex(WORKFLOW_NAME) });
 
@@ -38,10 +43,11 @@ const notifyRequestSchema: z.ZodType<BoardNotifyRequest> = z.object({
 export function createApi(workspace: Workspace, bus: EventBus): Hono {
   const api = new Hono();
 
-  /** 列表页数据。 */
-  api.post("/overview", async (context) =>
-    ApiResult.success(context, await readOverview(workspace)),
-  );
+  /** 列表页数据（含分页后的 run 列表）。 */
+  api.post("/overview", async (context) => {
+    const { page } = await readBody(context, overviewRequestSchema);
+    return ApiResult.success(context, await readOverview(workspace, page));
+  });
 
   /** 单个 run 详情。 */
   api.post("/run", async (context) => {

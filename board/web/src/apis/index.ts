@@ -12,9 +12,9 @@ import request from "./request";
  * 成功返回数据，失败返回 null，调用方无需处理异常。
  */
 
-/** 首页：工作区信息、可用工作流与 run 列表。 */
-export async function fetchOverview(): Promise<BoardOverview | null> {
-	const { code, data } = await request.post<BoardOverview>("/api/overview");
+/** 首页：工作区信息、可用工作流与当前页 run 列表。 */
+export async function fetchOverview(page = 1): Promise<BoardOverview | null> {
+	const { code, data } = await request.post<BoardOverview>("/api/overview", { page });
 	return code === GENERAL_RES_CODE.SUCCESS.code ? data : null;
 }
 

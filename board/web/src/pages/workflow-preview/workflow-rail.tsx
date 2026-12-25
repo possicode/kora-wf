@@ -1,28 +1,18 @@
 import type { ReactElement } from "react";
-import type { RunSummary, WorkflowSummary } from "@possicode/kora-wf-board-contract";
+import type { WorkflowSummary } from "@possicode/kora-wf-board-contract";
 import { Badge } from "@src/components";
 import { cx, formatTime } from "@src/utils";
 
-/** 取每个工作流最近一次 run 的创建时间；runs 已按创建时间倒序。 */
-function latestRunByWorkflow(runs: RunSummary[]): Map<string, string> {
-	const latest = new Map<string, string>();
-	for (const run of runs) {
-		if (!latest.has(run.workflow_id)) latest.set(run.workflow_id, run.created_at);
-	}
-	return latest;
-}
-
 interface Props {
 	workflows: WorkflowSummary[];
-	runs: RunSummary[];
+	/** workflow_id → 最近一次 run 的创建时间。 */
+	lastRunAt: Record<string, string>;
 	selectedId: string;
 	onSelect: (workflowId: string) => void;
 }
 
 /** 预览页左栏：纵向工作流卡片，点击切换右侧流程图；统计随 run 变化刷新。 */
-export function WorkflowRail({ workflows, runs, selectedId, onSelect }: Props): ReactElement {
-	const latestRuns = latestRunByWorkflow(runs);
-
+export function WorkflowRail({ workflows, lastRunAt, selectedId, onSelect }: Props): ReactElement {
 	return (
 		<aside className="flex w-64 shrink-0 flex-col border-r border-c06 bg-c05">
 			<header className="flex min-h-12 items-center gap-2 px-4">
@@ -32,7 +22,7 @@ export function WorkflowRail({ workflows, runs, selectedId, onSelect }: Props): 
 
 			<div className="flex-1 space-y-1 overflow-y-auto p-2">
 				{workflows.map((workflow) => {
-					const lastRun = latestRuns.get(workflow.id);
+					const lastRun = lastRunAt[workflow.id];
 					const selected = workflow.id === selectedId;
 					return (
 						<button

@@ -45,8 +45,18 @@ export interface WorkspaceInfo {
 export interface BoardOverview {
   workspace: WorkspaceInfo;
   workflows: WorkflowSummary[];
-  /** 本工作区的全部 run，按创建时间倒序。 */
+  /** 本工作区当前页的 run，按创建时间倒序。 */
   runs: RunSummary[];
+  /** 本工作区全部 run 的数量。 */
+  total: number;
+  /** 当前页码（从 1 开始）；超出总页数时 runs 为空。 */
+  page: number;
+  /** 每页条数。 */
+  page_size: number;
+  /** 总页数；没有 run 时为 1。 */
+  total_pages: number;
+  /** 每个工作流最近一次 run 的创建时间；工作流预览页左栏用，不受分页影响。 */
+  workflow_last_run_at: Record<string, string>;
 }
 
 /** 列表与详情共用的 run 摘要；`title` 是用户可见的运行标题。 */
