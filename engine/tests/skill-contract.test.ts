@@ -99,6 +99,7 @@ describe("bundled workflows and node skills", () => {
       "workflow_id",
       "previous_goal",
       "goal_review",
+      "source_analysis",
       "debug_report",
     ]);
     expect(nodes.get("intake")?.next).toBe("review");
@@ -108,8 +109,12 @@ describe("bundled workflows and node skills", () => {
       direct: "design",
       source: "analyze",
     });
-    expect(nodes.get("analyze")?.next).toBe("design");
-    expect(Object.keys(nodes.get("analyze")?.inputs ?? {})).toEqual(["goal"]);
+    expect(nodes.get("analyze")?.branch).toEqual({ fit: "design", gaps: "intake" });
+    expect(nodes.get("analyze")?.max_visits).toBe(10);
+    expect(Object.keys(nodes.get("analyze")?.inputs ?? {})).toEqual([
+      "goal",
+      "previous_source_analysis",
+    ]);
     expect(nodes.get("analyze")?.outputs.source_analysis).toMatchObject({ type: "directory" });
     expect(Object.keys(nodes.get("design")?.inputs ?? {})).toEqual([
       "goal",
@@ -166,6 +171,7 @@ describe("bundled workflows and node skills", () => {
       "install_report",
       "goal",
       "design",
+      "source_analysis",
       "previous_debug_report",
     ]);
     expect(nodes.get("debug")?.outputs).toHaveProperty("debug_report");
@@ -498,11 +504,50 @@ describe("bundled workflows and node skills", () => {
       "analyze",
     );
     result = expectExecute(
-      await act(root, result, {
-        "source-analysis/analysis.md": "capability inventory",
-        "source-analysis/sources/chart/SKILL.md": "# chart",
-      }),
+      await act(
+        root,
+        result,
+        {
+          "source-analysis/analysis.md": "capability inventory",
+          "source-analysis/sources/chart/SKILL.md": "# chart",
+        },
+        { status: "completed", branch: "fit" },
+      ),
       "design",
+    );
+    const context = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(context.inputs.source_analysis).toEqual(
+      expect.stringMatching(/source-analysis$/),
+    );
+  });
+
+  it("returns source conflicts from analysis to intake", async () => {
+    const source = path.join(workflowsRoot, "orchestrate.yaml");
+    const root = await createRoot({
+      orchestrate: await readFile(source, "utf8"),
+    });
+
+    let result = expectExecute(await start(root, "orchestrate"), "intake");
+    result = expectExecute(await act(root, result, { "goal.md": "goal with source" }), "review");
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "goal-review.md": "source" },
+        { status: "completed", branch: "source" },
+      ),
+      "analyze",
+    );
+    result = expectExecute(
+      await act(
+        root,
+        result,
+        { "source-analysis/analysis.md": "goal conflict" },
+        { status: "completed", branch: "gaps" },
+      ),
+      "intake",
     );
     const context = YAML.parse(await readFile(result.context_path, "utf8")) as {
       inputs: Record<string, unknown>;
