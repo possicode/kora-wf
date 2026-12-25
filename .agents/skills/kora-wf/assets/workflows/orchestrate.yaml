@@ -15,6 +15,7 @@ nodes:
       workflow_id: ${params.workflow_id?}
       previous_goal: ${nodes.intake.outputs.goal?}
       goal_review: ${nodes.review.outputs.goal_review?}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
       debug_report: ${nodes.debug.outputs.debug_report?}
     outputs:
       goal:
@@ -37,9 +38,13 @@ nodes:
   - id: analyze
     name: 分析来源材料
     skill: kw-orchestrate-analyze
-    next: design
+    branch:
+      fit: design
+      gaps: intake
+    max_visits: 10
     inputs:
       goal: ${nodes.intake.outputs.goal}
+      previous_source_analysis: ${nodes.analyze.outputs.source_analysis?}
     outputs:
       source_analysis:
         path: source-analysis
@@ -128,6 +133,7 @@ nodes:
       install_report: ${nodes.install.outputs.install_report}
       goal: ${nodes.intake.outputs.goal}
       design: ${nodes.design.outputs.design}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
       previous_debug_report: ${nodes.debug.outputs.debug_report?}
     outputs:
       debug_report:

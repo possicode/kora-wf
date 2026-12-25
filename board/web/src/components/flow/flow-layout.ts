@@ -37,9 +37,13 @@ export type StepFlowNode = Node<StepData, "step">;
 type EndFlowNode = Node<Record<string, never>, "end">;
 export type FlowNode = StepFlowNode | EndFlowNode;
 
+/** 回边走哪一侧侧槽：默认右侧；右侧横线会穿过前向边 / 节点而左侧更干净时走左侧。 */
+export type LoopSide = "left" | "right";
+
 type FlowEdgeData = {
   back: boolean;
   label?: string;
+  side?: LoopSide;
   laneX?: number;
   /** 共用出口/入口的横向段只在最内侧回边上绘制，外侧回边在相邻内侧车道起笔/收笔。 */
   trimStartX?: number;
@@ -50,7 +54,7 @@ type FlowEdgeData = {
    */
   sourceOffsetY?: number;
   targetOffsetY?: number;
-  /** 回边标签的纵向位置（flow 坐标），横向固定贴在本车道竖线右侧。 */
+  /** 回边标签的纵向位置（flow 坐标），横向固定贴在本车道竖线外侧（右侧车道在右、左侧车道在左）。 */
   labelY?: number;
   /** 横线上的交叉标记：hop 向上拱起绕过，notch 向右断开让位。 */
   hMarks?: EdgeMark[];
@@ -109,8 +113,8 @@ function estimateWidth(node: WorkflowNode): number {
 
 /**
  * 自动布局：自上而下的单列主流程，只用前向边参与 dagre 排布。
- * 回边（指向定义顺序中不靠后的节点，如返工循环）走右侧侧槽并画成虚线，
- * 避免循环把主流程的分层拉乱。
+ * 回边（指向定义顺序中不靠后的节点，如返工循环）走侧槽并画成虚线（默认右侧，
+ * 右侧横线会穿过主干时改走左侧，见 chooseLoopSides），避免循环把主流程的分层拉乱。
  * 节点宽度由内容自适应，这里只给出顶部中点的位置，配合 ReactFlow 的
  * `nodeOrigin: [0.5, 0]` 让不同宽度的卡片按同一中轴对齐。
  */
@@ -148,13 +152,21 @@ export function layoutWorkflow(workflow: WorkflowDefinition, hopDirection: HopDi
     return { x: box.x, y: box.y - box.height / 2 };
   };
 
-  // 所有回边车道共用同一条基准线：全部节点（含结束节点）估算右边缘的最右值，
-  // 这样嵌套循环的外层车道一定在内层右侧，不会因节点宽度不同而反超、交叉。
+  // 同侧回边车道共用同一条基准线：全部节点（含结束节点）估算边缘的最外值，
+  // 这样嵌套循环的外层车道一定在内层外侧，不会因节点宽度不同而反超、交叉。
   let maxRight = -Infinity;
-  for (const box of boxes.values()) maxRight = Math.max(maxRight, box.x + box.width / 2);
+  let minLeft = Infinity;
+  for (const box of boxes.values()) {
+    maxRight = Math.max(maxRight, box.x + box.width / 2);
+    minLeft = Math.min(minLeft, box.x - box.width / 2);
+  }
+  const rightBase = maxRight + 4;
+  const leftBase = minLeft - 4;
+  chooseLoopSides(edges, boxes, rightBase + LANE_GUTTER, leftBase - LANE_GUTTER);
   const centerYOf = (id: string) => boxes.get(id)!.y;
   const rowYs = [...new Set([...boxes.values()].map((box) => box.y))].sort((a, b) => a - b);
-  assignLanes(edges, centerYOf, maxRight + 4, rowYs, hopDirection);
+  assignLanes(edges, "right", centerYOf, rightBase, rowYs, hopDirection);
+  assignLanes(edges, "left", centerYOf, leftBase, rowYs, hopDirection);
 
   const nodes: FlowNode[] = workflow.nodes.map((node) => ({
     id: node.id,
@@ -361,11 +373,89 @@ function addMark(edge: FlowEdge, key: "hMarks" | "vMarks", mark: EdgeMark): void
 }
 
 /**
+ * 回边选边：回边横线出现在源、目标节点中线高度，从节点一侧伸到侧槽车道。
+ * 节点偏在主干一侧时（如分支并列的左侧节点），往右伸会横穿主干前向边、其标签乃至同行节点，
+ * 甚至被标签盖住。这里按前向边真实正交几何统计两侧横线会撞到的障碍数，
+ * 左侧严格更少才改走左侧，否则保持右侧，不影响原有单列布局。
+ */
+function chooseLoopSides(
+  edges: FlowEdge[],
+  boxes: Map<string, LayoutBox>,
+  rightLaneX: number,
+  leftLaneX: number,
+): void {
+  const verticals: Array<{ x: number; top: number; bottom: number }> = [];
+  const horizontals: Array<{ y: number; low: number; high: number }> = [];
+  const labels: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+  for (const edge of edges) {
+    if (edge.data?.back) continue;
+    const source = boxes.get(edge.source);
+    const target = boxes.get(edge.target);
+    if (!source || !target) continue;
+    const sx = source.x;
+    const sy = source.y + source.height / 2;
+    const tx = target.x;
+    const ty = target.y - target.height / 2;
+    const midY = (sy + ty) / 2;
+    if (Math.abs(sx - tx) < 1) {
+      verticals.push({ x: sx, top: sy, bottom: ty });
+    } else {
+      verticals.push({ x: sx, top: sy, bottom: midY }, { x: tx, top: midY, bottom: ty });
+      horizontals.push({ y: midY, low: Math.min(sx, tx), high: Math.max(sx, tx) });
+    }
+    const width = estimateLabelWidth(edge.data?.label);
+    if (width > 0) {
+      const cx = (sx + tx) / 2;
+      labels.push({
+        left: cx - width / 2,
+        right: cx + width / 2,
+        top: midY - FORWARD_LABEL_HALF_HEIGHT,
+        bottom: midY + FORWARD_LABEL_HALF_HEIGHT,
+      });
+    }
+  }
+
+  /** 节点中线高度的一段横线会撞到多少障碍：前向边竖线 / 横段、前向标签、同行其他节点。 */
+  const obstacles = (selfId: string, y: number, low: number, high: number): number => {
+    let count = 0;
+    for (const v of verticals) if (v.x > low && v.x < high && v.top < y && y < v.bottom) count += 1;
+    for (const h of horizontals) if (Math.abs(h.y - y) < 1 && h.low < high && low < h.high) count += 1;
+    for (const l of labels) if (l.top < y && y < l.bottom && l.left < high && low < l.right) count += 1;
+    for (const box of boxes.values()) {
+      if (box.id === selfId) continue;
+      const top = box.y - box.height / 2;
+      const bottom = box.y + box.height / 2;
+      if (top < y && y < bottom && box.x - box.width / 2 < high && low < box.x + box.width / 2) count += 1;
+    }
+    return count;
+  };
+  const sideCost = (id: string, side: LoopSide): number => {
+    const box = boxes.get(id);
+    if (!box) return 0;
+    return side === "right"
+      ? obstacles(id, box.y, box.x + box.width / 2, rightLaneX)
+      : obstacles(id, box.y, leftLaneX, box.x - box.width / 2);
+  };
+
+  for (const edge of edges) {
+    if (!edge.data?.back) continue;
+    const right = sideCost(edge.source, "right") + sideCost(edge.target, "right");
+    const left = sideCost(edge.source, "left") + sideCost(edge.target, "left");
+    const side: LoopSide = left < right ? "left" : "right";
+    edge.data = { ...edge.data, side };
+    if (side === "left") {
+      edge.sourceHandle = "loop-out-left";
+      edge.targetHandle = "loop-in-left";
+    }
+  }
+}
+
+/**
  * 回边车道：真正纵向交错（嵌套）的回边不能共用侧槽，否则虚线叠在一起；
  * 首尾相接的回边（一条的出口正是另一条的入口，如「审查退回实现」接「归档打回审查」）
- * 竖线在节点处被端口错开、互不重叠，可以共用同一条车道，右侧间距也就不随循环条数变化，
+ * 竖线在节点处被端口错开、互不重叠，可以共用同一条车道，侧槽间距也就不随循环条数变化，
  * 只有嵌套时才向外再开一条。按跨度从小到大分配车道，嵌套循环里短的走内侧、长的走外侧。
- * 车道横坐标是绝对值（flow 坐标），由公共基准线向右依次外扩，
+ * 车道横坐标是绝对值（flow 坐标），由同侧公共基准线向外依次外扩（右侧向右、左侧向左），
  * 只为纵向上会撞到的内侧标签预留宽度。
  */
 const LANE_PADDING = 16;
@@ -402,13 +492,16 @@ function laneConflict(left: BackEdgeSpan, right: BackEdgeSpan): boolean {
 
 function assignLanes(
   edges: FlowEdge[],
+  side: LoopSide,
   centerYOf: (id: string) => number,
   baseX: number,
   rowYs: number[],
   hopDirection: HopDirection,
 ): void {
+  // 车道计算统一在「向外」坐标里做：右侧取 x，左侧取 -x，两侧共用同一套外扩规则
+  const sign = side === "right" ? 1 : -1;
   const backEdges: BackEdgeSpan[] = edges
-    .filter((edge) => edge.data?.back)
+    .filter((edge) => edge.data?.back && (edge.data.side ?? "right") === side)
     .map((edge) => {
       const sourceY = centerYOf(edge.source);
       const targetY = centerYOf(edge.target);
@@ -433,9 +526,9 @@ function assignLanes(
     laneIndex.set(span.edge, lane);
   }
 
-  // 标签统一贴在本车道竖线右侧。外侧车道只为与自己纵向区间重叠的内侧标签让出宽度：
+  // 标签统一贴在本车道竖线外侧。外侧车道只为与自己纵向区间重叠的内侧标签让出宽度：
   // 标签既不会压到内侧车道和节点，也不会盖住外侧车道的竖线；
-  // 纵向错开的标签不占横向空间，车道只保持最小间距，不会无谓地向右外扩。
+  // 纵向错开的标签不占横向空间，车道只保持最小间距，不会无谓地向外扩。
   const labels = lanes.map(() => [] as Array<{ top: number; bottom: number; width: number }>);
   for (const { edge, sourceY, targetY } of backEdges) {
     const labelY = labelYOf(sourceY, targetY, rowYs);
@@ -445,44 +538,46 @@ function assignLanes(
       labels[laneIndex.get(edge)!]!.push({ top: labelY - LABEL_HALF_HEIGHT, bottom: labelY + LABEL_HALF_HEIGHT, width });
     }
   }
-  const laneXs: number[] = [];
+  const laneOuts: number[] = [];
   for (let lane = 0; lane < lanes.length; lane += 1) {
-    let x = lane === 0 ? baseX + LANE_GUTTER : laneXs[lane - 1]! + LANE_GAP;
+    let out = lane === 0 ? sign * baseX + LANE_GUTTER : laneOuts[lane - 1]! + LANE_GAP;
     for (let inner = 0; inner < lane; inner += 1) {
       for (const label of labels[inner]!) {
         if (lanes[lane]!.some((range) => range.top < label.bottom && label.top < range.bottom)) {
-          x = Math.max(x, laneXs[inner]! + LABEL_OFFSET + label.width + LABEL_MARGIN);
+          out = Math.max(out, laneOuts[inner]! + LABEL_OFFSET + label.width + LABEL_MARGIN);
         }
       }
     }
-    laneXs.push(x);
+    laneOuts.push(out);
   }
   for (const { edge } of backEdges) {
-    edge.data = { ...edge.data!, laneX: laneXs[laneIndex.get(edge)!]! };
+    edge.data = { ...edge.data!, laneX: sign * laneOuts[laneIndex.get(edge)!]! };
   }
 
-  // 同一源节点的回边共用「节点右侧 → 最内车道」的横线，同一目标节点的回边共用
-  // 「最内车道 → 节点右侧」的横线。两条虚线相位不同，叠画会互相补齐缺口而看似实线，
+  // 同一源节点的回边共用「节点侧边 → 最内车道」的横线，同一目标节点的回边共用
+  // 「最内车道 → 节点侧边」的横线。两条虚线相位不同，叠画会互相补齐缺口而看似实线，
   // 所以外侧回边收在相邻内侧车道上，重叠段只画一次。
-  const laneOf = (edge: FlowEdge): number => edge.data!.laneX!;
+  const outOf = (edge: FlowEdge): number => sign * edge.data!.laneX!;
+  const innermost = (spans: BackEdgeSpan[]): number =>
+    sign * Math.max(...spans.map((o) => outOf(o.edge)));
   for (const { edge } of backEdges) {
-    const laneX = laneOf(edge);
+    const out = outOf(edge);
     const innerSources = backEdges.filter(
-      (o) => o.edge !== edge && o.edge.source === edge.source && laneOf(o.edge) < laneX,
+      (o) => o.edge !== edge && o.edge.source === edge.source && outOf(o.edge) < out,
     );
     if (innerSources.length > 0) {
-      edge.data = { ...edge.data!, trimStartX: Math.max(...innerSources.map((o) => laneOf(o.edge))) };
+      edge.data = { ...edge.data!, trimStartX: innermost(innerSources) };
     }
     const innerTargets = backEdges.filter(
-      (o) => o.edge !== edge && o.edge.target === edge.target && laneOf(o.edge) < laneX,
+      (o) => o.edge !== edge && o.edge.target === edge.target && outOf(o.edge) < out,
     );
     if (innerTargets.length > 0) {
-      edge.data = { ...edge.data!, trimEndX: Math.max(...innerTargets.map((o) => laneOf(o.edge))) };
+      edge.data = { ...edge.data!, trimEndX: innermost(innerTargets) };
     }
   }
 
   assignPorts(backEdges, centerYOf);
-  assignHops(backEdges, hopDirection);
+  assignHops(backEdges, sign, hopDirection);
 }
 
 /**
@@ -490,8 +585,9 @@ function assignLanes(
  * 渲染阶段在交叉点画一个小半圆，像电路图一样表示两条线只是跨过、并不相连。
  * 默认横线向上拱、竖线断开让位；竖直模式反过来，竖线向右拱、横线断开。
  * 交点只在竖线内部才算：擦到端点属于同源横线分叉的拐角，不是交叉。
+ * 只在同侧回边之间判断：左右两侧车道各在节点外侧，横线不会跨到另一侧。
  */
-function assignHops(backEdges: BackEdgeSpan[], direction: HopDirection): void {
+function assignHops(backEdges: BackEdgeSpan[], sign: number, direction: HopDirection): void {
   const geometry = backEdges.map(({ edge, sourceY, targetY }) => {
     const data = edge.data!;
     const fromY = sourceY + (data.sourceOffsetY ?? 0);
@@ -508,7 +604,7 @@ function assignHops(backEdges: BackEdgeSpan[], direction: HopDirection): void {
 
   for (const self of geometry) {
     for (const other of geometry) {
-      if (other === self || other.laneX >= self.laneX) continue;
+      if (other === self || sign * other.laneX >= sign * self.laneX) continue;
       for (const y of [self.sourceY, self.targetY]) {
         if (other.top < y && y < other.bottom) {
           markCrossing(self.edge, other.edge, { x: other.laneX, y, hop: true }, direction);

@@ -8,6 +8,7 @@ export * from "./empty-state";
 export * from "./icon-button";
 export * from "./input";
 export * from "./modal";
+export * from "./pagination";
 export * from "./select";
 export * from "./theme-toggle";
 export * from "./toast";

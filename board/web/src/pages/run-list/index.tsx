@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { Link } from "react-router";
-import { Badge, Button, EmptyState, NewRunDialog, buttonCls } from "@src/components";
+import { Badge, Button, EmptyState, NewRunDialog, Pagination, buttonCls } from "@src/components";
 import { RUN_STATUS } from "@src/configs";
 import { KoraArrowIcon, KoraFlowIcon, KoraPlusIcon } from "@src/icons";
 import { formatTime } from "@src/utils";
@@ -9,7 +9,7 @@ import { WorkspacePanel } from "./workspace-panel";
 
 /** 首页：工作区信息 + run 记录列表；新建入口在右上角。 */
 export function RunListPage(): ReactElement {
-	const { overview, loading } = useRunList();
+	const { overview, loading, onPageChange } = useRunList();
 	const [creating, setCreating] = useState(false);
 
 	if (loading && !overview) {
@@ -21,6 +21,7 @@ export function RunListPage(): ReactElement {
 
 	const { workspace, workflows, runs } = overview;
 	const canCreate = workflows.length > 0;
+	const hasPagination = overview.total_pages > 1;
 
 	return (
 		<div className="flex-1 overflow-y-auto">
@@ -52,7 +53,7 @@ export function RunListPage(): ReactElement {
 				<section className="overflow-hidden rounded-xl border border-c06 bg-c05 shadow-card">
 					<header className="flex items-center gap-2 border-b border-c06 px-4 py-2.5">
 						<h3 className="text-[13px] font-medium text-c07">本工作区 run</h3>
-						<Badge size="sm">{runs.length}</Badge>
+						<Badge size="sm">{overview.total}</Badge>
 						<span className="ml-auto text-xs text-c08">engine 上报后自动刷新</span>
 					</header>
 					{runs.length === 0 ? (
@@ -94,6 +95,18 @@ export function RunListPage(): ReactElement {
 								</li>
 							))}
 						</ul>
+					)}
+					{hasPagination && (
+						<footer className="flex items-center justify-between gap-3 border-t border-c06 px-4 py-2.5">
+							<span className="text-xs text-c08">
+								共 <span className="tabular-nums text-c07">{overview.total}</span> 条
+							</span>
+							<Pagination
+								page={overview.page}
+								totalPages={overview.total_pages}
+								onChange={onPageChange}
+							/>
+						</footer>
 					)}
 				</section>
 			</div>

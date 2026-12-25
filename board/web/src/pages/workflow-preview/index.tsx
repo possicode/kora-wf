@@ -33,7 +33,7 @@ export function WorkflowPreviewPage(): ReactElement {
 		return <EmptyState className="flex-1">加载失败，请稍后重试</EmptyState>;
 	}
 
-	const { workspace, runs } = overview;
+	const { workspace, workflow_last_run_at } = overview;
 
 	if (!active) {
 		return (
@@ -65,7 +65,7 @@ export function WorkflowPreviewPage(): ReactElement {
 		<div className="flex min-h-0 flex-1">
 			<WorkflowRail
 				workflows={workflows}
-				runs={runs}
+				lastRunAt={workflow_last_run_at}
 				selectedId={active.id}
 				onSelect={setSelectedId}
 			/>

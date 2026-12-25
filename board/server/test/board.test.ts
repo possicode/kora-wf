@@ -224,6 +224,11 @@ describe("board workspace", () => {
       workspace: { root: none.root, workflow_dir: null },
       workflows: [],
       runs: [],
+      total: 0,
+      page: 1,
+      page_size: 10,
+      total_pages: 1,
+      workflow_last_run_at: {},
     });
   });
 });
@@ -261,6 +266,54 @@ describe("board overview api", () => {
       ["run-new", "构建验收", "loop", "failed"],
       ["run-old", "首次运行", "loop", "active"],
     ]);
+  });
+
+  it("run 列表分页：每页 10 条、按创建时间倒序，超出末页返回空列表", async () => {
+    const { root, post } = await createFixture();
+    for (let day = 1; day <= 12; day += 1) {
+      const label = String(day).padStart(2, "0");
+      await writeRun(root, `run-${label}`, {
+        createdAt: `2026-12-${label}T09:00:00.000+08:00`,
+        workflowId: day === 1 ? "other" : "loop",
+        steps: [{ seq: 1, node: "build", status: "running" }],
+      });
+    }
+
+    const first = await data<BoardOverview>(post("/api/overview"));
+    expect(first).toMatchObject({ total: 12, page: 1, page_size: 10, total_pages: 2 });
+    expect(first.runs.map((run) => run.run_id)).toEqual([
+      "run-12",
+      "run-11",
+      "run-10",
+      "run-09",
+      "run-08",
+      "run-07",
+      "run-06",
+      "run-05",
+      "run-04",
+      "run-03",
+    ]);
+    // 工作流最近一次 run 不受分页影响：other 只有最旧的 run-01
+    expect(first.workflow_last_run_at).toEqual({
+      loop: "2026-12-12T09:00:00.000+08:00",
+      other: "2026-12-01T09:00:00.000+08:00",
+    });
+
+    const second = await data<BoardOverview>(post("/api/overview", { page: 2 }));
+    expect(second).toMatchObject({ total: 12, page: 2, page_size: 10, total_pages: 2 });
+    expect(second.runs.map((run) => run.run_id)).toEqual(["run-02", "run-01"]);
+
+    const beyond = await data<BoardOverview>(post("/api/overview", { page: 99 }));
+    expect(beyond).toMatchObject({ total: 12, page: 99, total_pages: 2 });
+    expect(beyond.runs).toEqual([]);
+
+    expect(await errorCode(post("/api/overview", { page: 0 }))).toBe(GENERAL_RES_CODE.PARAM_ERROR.code);
+    expect(await errorCode(post("/api/overview", { page: 1.5 }))).toBe(
+      GENERAL_RES_CODE.PARAM_ERROR.code,
+    );
+    expect(await errorCode(post("/api/overview", { page: "1" }))).toBe(
+      GENERAL_RES_CODE.PARAM_ERROR.code,
+    );
   });
 });
 
