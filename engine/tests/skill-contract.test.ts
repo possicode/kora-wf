@@ -23,6 +23,8 @@ const templatePath = path.join(
 
 const skillFile = (skill: string) => path.join(skillsRoot, skill, "SKILL.md");
 
+const READY = { status: "completed", branch: "ready" } as const;
+
 const workflowName = (file: string) => path.basename(file, ".yaml");
 
 /**
@@ -86,8 +88,8 @@ describe("bundled workflows and node skills", () => {
     const nodes = new Map(create?.nodes.map((node) => [node.id, node]));
     expect([...nodes.keys()]).toEqual([
       "intake",
-      "review",
       "analyze",
+      "review",
       "design",
       "generate",
       "validate",
@@ -102,14 +104,15 @@ describe("bundled workflows and node skills", () => {
       "source_analysis",
       "debug_report",
     ]);
-    expect(nodes.get("intake")?.next).toBe("review");
+    expect(nodes.get("intake")?.branch).toEqual({ source: "analyze", ready: "review" });
     expect(nodes.get("intake")?.max_visits).toBe(10);
-    expect(nodes.get("review")?.branch).toEqual({
-      gaps: "intake",
-      direct: "design",
-      source: "analyze",
-    });
-    expect(nodes.get("analyze")?.branch).toEqual({ fit: "design", gaps: "intake" });
+    expect(nodes.get("review")?.branch).toEqual({ gaps: "intake", passed: "design" });
+    expect(Object.keys(nodes.get("review")?.inputs ?? {})).toEqual([
+      "goal",
+      "workflow_id",
+      "source_analysis",
+    ]);
+    expect(nodes.get("analyze")?.next).toBe("intake");
     expect(nodes.get("analyze")?.max_visits).toBe(10);
     expect(Object.keys(nodes.get("analyze")?.inputs ?? {})).toEqual([
       "goal",
@@ -279,7 +282,7 @@ describe("bundled workflows and node skills", () => {
     });
 
     let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "draft" }), "review");
+    result = expectExecute(await act(root, result, { "goal.md": "draft" }, READY), "review");
     result = expectExecute(
       await act(
         root,
@@ -294,13 +297,13 @@ describe("bundled workflows and node skills", () => {
     };
     expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
     expect(reentry.inputs.goal_review).toEqual(expect.stringMatching(/goal-review\.md$/));
-    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "review");
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }, READY), "review");
     result = expectExecute(
       await act(
         root,
         result,
-        { "goal-review.md": "direct" },
-        { status: "completed", branch: "direct" },
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
       ),
       "design",
     );
@@ -389,13 +392,13 @@ describe("bundled workflows and node skills", () => {
     expect(completed).toMatchObject({ action: EngineAction.RUN_SUCCEEDED });
 
     let kept = expectExecute(await start(root, "orchestrate"), "intake");
-    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }), "review");
+    kept = expectExecute(await act(root, kept, { "goal.md": "keep" }, READY), "review");
     kept = expectExecute(
       await act(
         root,
         kept,
-        { "goal-review.md": "direct" },
-        { status: "completed", branch: "direct" },
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
       ),
       "design",
     );
@@ -436,13 +439,13 @@ describe("bundled workflows and node skills", () => {
     });
 
     let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "goal" }), "review");
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }, READY), "review");
     result = expectExecute(
       await act(
         root,
         result,
-        { "goal-review.md": "direct" },
-        { status: "completed", branch: "direct" },
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
       ),
       "design",
     );
@@ -486,68 +489,48 @@ describe("bundled workflows and node skills", () => {
     expect(reentry.inputs.debug_report).toEqual(expect.stringMatching(/debug-report\.md$/));
   });
 
-  it("routes a provided source through analysis before design", async () => {
+  it("analyzes provided sources before the goal is finalized and reviewed", async () => {
     const source = path.join(workflowsRoot, "orchestrate.yaml");
     const root = await createRoot({
       orchestrate: await readFile(source, "utf8"),
     });
 
     let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "goal with source" }), "review");
     result = expectExecute(
       await act(
         root,
         result,
-        { "goal-review.md": "source" },
+        { "goal.md": "draft with source" },
         { status: "completed", branch: "source" },
       ),
       "analyze",
     );
     result = expectExecute(
-      await act(
-        root,
-        result,
-        {
-          "source-analysis/analysis.md": "capability inventory",
-          "source-analysis/sources/chart/SKILL.md": "# chart",
-        },
-        { status: "completed", branch: "fit" },
-      ),
-      "design",
+      await act(root, result, {
+        "source-analysis/analysis.md": "flow, units, baseline",
+        "source-analysis/sources/chart/SKILL.md": "# chart",
+      }),
+      "intake",
     );
-    const context = YAML.parse(await readFile(result.context_path, "utf8")) as {
+    const reentry = YAML.parse(await readFile(result.context_path, "utf8")) as {
       inputs: Record<string, unknown>;
     };
-    expect(context.inputs.source_analysis).toEqual(
-      expect.stringMatching(/source-analysis$/),
-    );
-  });
+    expect(reentry.inputs.source_analysis).toEqual(expect.stringMatching(/source-analysis$/));
+    expect(reentry.inputs.previous_goal).toEqual(expect.stringMatching(/goal\.md$/));
 
-  it("returns source conflicts from analysis to intake", async () => {
-    const source = path.join(workflowsRoot, "orchestrate.yaml");
-    const root = await createRoot({
-      orchestrate: await readFile(source, "utf8"),
-    });
-
-    let result = expectExecute(await start(root, "orchestrate"), "intake");
-    result = expectExecute(await act(root, result, { "goal.md": "goal with source" }), "review");
+    result = expectExecute(await act(root, result, { "goal.md": "goal" }, READY), "review");
+    const review = YAML.parse(await readFile(result.context_path, "utf8")) as {
+      inputs: Record<string, unknown>;
+    };
+    expect(review.inputs.source_analysis).toEqual(expect.stringMatching(/source-analysis$/));
     result = expectExecute(
       await act(
         root,
         result,
-        { "goal-review.md": "source" },
-        { status: "completed", branch: "source" },
+        { "goal-review.md": "passed" },
+        { status: "completed", branch: "passed" },
       ),
-      "analyze",
-    );
-    result = expectExecute(
-      await act(
-        root,
-        result,
-        { "source-analysis/analysis.md": "goal conflict" },
-        { status: "completed", branch: "gaps" },
-      ),
-      "intake",
+      "design",
     );
     const context = YAML.parse(await readFile(result.context_path, "utf8")) as {
       inputs: Record<string, unknown>;
