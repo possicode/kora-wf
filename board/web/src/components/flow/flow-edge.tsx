@@ -139,6 +139,7 @@ export function FlowEdgeView({
 	const [theme] = useTheme();
 	const palette = FLOW_PALETTE[theme];
 	const back = Boolean(data?.back);
+	const leftLoop = back && data?.side === "left";
 
 	let path: string;
 	let labelX: number;
@@ -146,7 +147,9 @@ export function FlowEdgeView({
 	/** 跳线的小半圆：虚线经过半圆会被断成两截、看起来不对称，单独用实线补画一遍。 */
 	let hopArcs: string[] = [];
 	if (back) {
-		const laneX = data?.laneX ?? Math.max(sourceX, targetX) + LOOP_GUTTER;
+		const laneX =
+			data?.laneX ??
+			(leftLoop ? Math.min(sourceX, targetX) - LOOP_GUTTER : Math.max(sourceX, targetX) + LOOP_GUTTER);
 		const drawn = loopPath(
 			sourceY + (data?.sourceOffsetY ?? 0),
 			targetY + (data?.targetOffsetY ?? 0),
@@ -157,7 +160,7 @@ export function FlowEdgeView({
 		);
 		path = drawn.path;
 		hopArcs = drawn.arcs;
-		labelX = laneX + LABEL_OFFSET;
+		labelX = leftLoop ? laneX - LABEL_OFFSET : laneX + LABEL_OFFSET;
 		labelY = data?.labelY ?? (sourceY + targetY) / 2;
 	} else if (data?.hMarks || data?.vMarks) {
 		const drawn = forwardPath(sourceX, sourceY, targetX, targetY, data);
@@ -208,7 +211,7 @@ export function FlowEdgeView({
 					<span
 						className="pointer-events-none absolute rounded-sm bg-c05 px-1 text-[10px] leading-none whitespace-nowrap text-c08"
 						style={{
-							transform: `${back ? "translate(0, -50%)" : "translate(-50%, -50%)"} translate(${labelX}px, ${labelY}px)`,
+							transform: `${back ? (leftLoop ? "translate(-100%, -50%)" : "translate(0, -50%)") : "translate(-50%, -50%)"} translate(${labelX}px, ${labelY}px)`,
 						}}
 					>
 						{data.label}

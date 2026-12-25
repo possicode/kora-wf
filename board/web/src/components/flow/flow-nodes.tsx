@@ -97,6 +97,21 @@ export function StepNode({ data }: NodeProps<StepFlowNode>): ReactElement {
 				className={HANDLE}
 				style={handleStyle(Position.Right)}
 			/>
+			{/* 回边改走左侧侧槽时的锚点（见 chooseLoopSides） */}
+			<Handle
+				type="target"
+				position={Position.Left}
+				id="loop-in-left"
+				className={HANDLE}
+				style={handleStyle(Position.Left)}
+			/>
+			<Handle
+				type="source"
+				position={Position.Left}
+				id="loop-out-left"
+				className={HANDLE}
+				style={handleStyle(Position.Left)}
+			/>
 
 			<KoraFlowIcon className="size-3 shrink-0 opacity-50" />
 			<span className="min-w-0 flex-1 truncate text-left font-medium leading-none">{label}</span>

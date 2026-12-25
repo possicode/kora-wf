@@ -110,3 +110,25 @@ describe("layoutWorkflow forward corridors", () => {
     expectStraightCorridorsClear(layout.nodes, layout.edges);
   });
 });
+
+describe("layoutWorkflow back-edge sides", () => {
+  it("routes a side node's back edge on the left instead of crossing the main trunk", () => {
+    const workflow = orchestrate();
+    const analyze = workflow.nodes.find((item) => item.id === "analyze")!;
+    delete analyze.next;
+    analyze.branch = { fit: "design", gaps: "intake" };
+
+    const layout = layoutWorkflow(workflow);
+    const edges = new Map(layout.edges.map((edge) => [edge.id, edge]));
+    const sideGaps = edges.get("analyze->intake:gaps")!;
+    const reviewGaps = edges.get("review->intake:gaps")!;
+    const minLeft = Math.min(...layout.nodes.map((item) => boxOf(item).left));
+
+    expect(sideGaps.data?.side).toBe("left");
+    expect(sideGaps.sourceHandle).toBe("loop-out-left");
+    expect(sideGaps.targetHandle).toBe("loop-in-left");
+    expect(sideGaps.data?.laneX).toBeLessThan(minLeft);
+    expect(reviewGaps.data?.side).toBe("right");
+    expect(edges.get("debug->intake:requirements")!.data?.side).toBe("right");
+  });
+});
