@@ -42,13 +42,13 @@ jobs:
 
       - name: 发布到 npmjs（OIDC，无需 token）
         run: |
-          npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
+          npm publish ./cli/possicode-kora-wf-*.tgz --ignore-scripts \
             --registry https://registry.npmjs.org
 
       - name: 发布到 GitHub Packages
         run: |
           echo "//npm.pkg.github.com/:_authToken=$NODE_AUTH_TOKEN" >> "$HOME/.npmrc"
-          npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
+          npm publish ./cli/possicode-kora-wf-*.tgz --ignore-scripts \
             --registry https://npm.pkg.github.com
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
