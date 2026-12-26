@@ -41,8 +41,9 @@ jobs:
         run: pnpm -C cli pack
 
       - name: 发布到 npmjs（OIDC，无需 token）
-        run: npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
-          --registry https://registry.npmjs.org
+        run: |
+          npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
+            --registry https://registry.npmjs.org
 
       - name: 发布到 GitHub Packages
         run: |
