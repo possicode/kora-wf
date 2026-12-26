@@ -226,7 +226,7 @@ describe("board workspace", () => {
       runs: [],
       total: 0,
       page: 1,
-      page_size: 10,
+      page_size: 8,
       total_pages: 1,
       workflow_last_run_at: {},
     });
@@ -268,7 +268,7 @@ describe("board overview api", () => {
     ]);
   });
 
-  it("run 列表分页：每页 10 条、按创建时间倒序，超出末页返回空列表", async () => {
+  it("run 列表分页：每页 8 条、按创建时间倒序，超出末页返回空列表", async () => {
     const { root, post } = await createFixture();
     for (let day = 1; day <= 12; day += 1) {
       const label = String(day).padStart(2, "0");
@@ -280,7 +280,7 @@ describe("board overview api", () => {
     }
 
     const first = await data<BoardOverview>(post("/api/overview"));
-    expect(first).toMatchObject({ total: 12, page: 1, page_size: 10, total_pages: 2 });
+    expect(first).toMatchObject({ total: 12, page: 1, page_size: 8, total_pages: 2 });
     expect(first.runs.map((run) => run.run_id)).toEqual([
       "run-12",
       "run-11",
@@ -290,8 +290,6 @@ describe("board overview api", () => {
       "run-07",
       "run-06",
       "run-05",
-      "run-04",
-      "run-03",
     ]);
     // 工作流最近一次 run 不受分页影响：other 只有最旧的 run-01
     expect(first.workflow_last_run_at).toEqual({
@@ -300,8 +298,13 @@ describe("board overview api", () => {
     });
 
     const second = await data<BoardOverview>(post("/api/overview", { page: 2 }));
-    expect(second).toMatchObject({ total: 12, page: 2, page_size: 10, total_pages: 2 });
-    expect(second.runs.map((run) => run.run_id)).toEqual(["run-02", "run-01"]);
+    expect(second).toMatchObject({ total: 12, page: 2, page_size: 8, total_pages: 2 });
+    expect(second.runs.map((run) => run.run_id)).toEqual([
+      "run-04",
+      "run-03",
+      "run-02",
+      "run-01",
+    ]);
 
     const beyond = await data<BoardOverview>(post("/api/overview", { page: 99 }));
     expect(beyond).toMatchObject({ total: 12, page: 99, total_pages: 2 });
