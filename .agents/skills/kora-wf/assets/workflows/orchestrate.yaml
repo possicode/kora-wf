@@ -1,5 +1,5 @@
 id: orchestrate
-description: 通过对话编排一个工作流：澄清并审查目标、确认设计，生成并校验定义与节点技能，安装后带用户调试，按问题回到设计或澄清修改，调试通过即完成
+description: 通过对话编排一个工作流：澄清目标（有来源材料时先分析再定稿）并审查，确认设计，生成并校验定义与节点技能，安装后带用户调试，按问题回到设计或澄清修改，调试通过即完成
 
 params:
   workflow_id:
@@ -9,7 +9,9 @@ nodes:
   - id: intake
     name: 澄清目标
     skill: kw-orchestrate-intake
-    next: review
+    branch:
+      source: analyze
+      ready: review
     max_visits: 10
     inputs:
       workflow_id: ${params.workflow_id?}
@@ -21,26 +23,10 @@ nodes:
       goal:
         path: goal.md
 
-  - id: review
-    name: 审查目标
-    skill: kw-orchestrate-review
-    branch:
-      gaps: intake
-      direct: design
-      source: analyze
-    inputs:
-      goal: ${nodes.intake.outputs.goal}
-      workflow_id: ${params.workflow_id?}
-    outputs:
-      goal_review:
-        path: goal-review.md
-
   - id: analyze
     name: 分析来源材料
     skill: kw-orchestrate-analyze
-    branch:
-      fit: design
-      gaps: intake
+    next: intake
     max_visits: 10
     inputs:
       goal: ${nodes.intake.outputs.goal}
@@ -49,6 +35,20 @@ nodes:
       source_analysis:
         path: source-analysis
         type: directory
+
+  - id: review
+    name: 审查目标
+    skill: kw-orchestrate-review
+    branch:
+      gaps: intake
+      passed: design
+    inputs:
+      goal: ${nodes.intake.outputs.goal}
+      workflow_id: ${params.workflow_id?}
+      source_analysis: ${nodes.analyze.outputs.source_analysis?}
+    outputs:
+      goal_review:
+        path: goal-review.md
 
   - id: design
     name: 设计编排图

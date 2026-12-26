@@ -80,7 +80,7 @@ docs/
 
 工作流定义只从 kora-wf 技能目录的 `assets/workflows/` 读取，每个 YAML 描述一张有向图：
 节点、出边、输入模板和产物声明。当前内置 `orchestrate`，通过
-`intake → review → （有来源时 analyze）→ design → generate → validate → install → debug` 把自然语言目标编排成新工作流；
+`intake（有来源时 ⇄ analyze）→ review → design → generate → validate → install → debug` 把自然语言目标编排成新工作流；
 校验通过后先安装供用户试运行调试；调试发现问题按类型回到 design 修改或 intake 重新澄清，再重新生成、
 校验、安装；调试通过即结束，已安装的 bundle 就是最终产物。目标审查或调试需求问题回到 intake，
 校验失败回到 generate，调试修改最多循环 10 次；编辑工作流时若没有技能变更，也可以不产出技能目录。
@@ -91,8 +91,8 @@ docs/
   `kora-wf` 外，技能名必须是 `kw-<workflow全称>-<节点简写>`，整体匹配
   `^kw-[a-z][a-z0-9-]*$`。产物只按名称描述，路径与类型由 YAML 声明。
 - 来源材料只来自用户主动提供，可为技能、路径、链接、文件或说明等任意形式，编排不会主动询问或索取。
-  `review` 在目标带有这类材料时进入 `analyze`，固定并只读分析（与目标冲突时退回 intake）后由 design 规划、
-  generate 吸收进工作流自己的节点技能：核心内容原文保留在 `references/`，接口按节点契约适配。节点技能自包含并随 bundle 分发，运行时不查找其他技能；详见
+  intake 记录到这类材料时先进入 `analyze` 固定并只读分析，还原原流程、给出节点拆分建议与质量基线，再回 intake 定稿；
+  design 按来源思路重新设计节点，generate 用自己的措辞重写（不复制来源原文），validate 逐条核对基线等价。节点技能自包含并随 bundle 分发，运行时不查找其他技能；详见
   [docs/architecture.md](docs/architecture.md) 的 3.5 节。
 - `orchestrate` 产出的 bundle 通过 `kora-wf pack` 打包成 zip，再用 `kora-wf install --from <zip>` 校验并安装（只接受本地 zip 或 http(s) zip 链接）。
 - 用户指令只有三种：新起（指定工作流、必填运行标题与可选参数，由面板生成）、继续 run、指定节点重试，均以 `/kora-wf` 开头。
