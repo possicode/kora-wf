@@ -12,3 +12,4 @@ cli/*.tgz
 .DS_Store
 /.codegraph/
 .codebuddy/
+slides/
