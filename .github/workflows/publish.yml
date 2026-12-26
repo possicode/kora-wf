@@ -1,0 +1,53 @@
+name: publish
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.22.3"
+
+      - name: 升级 npm（trusted publishing 需要 11.5.1 及以上）
+        run: npm install -g npm@^11.5.1
+
+      - name: 校验 tag 与包版本一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="v$(node -p "require('./cli/package.json').version")"
+          test "$version" = "$GITHUB_REF_NAME"
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm -w run typecheck
+
+      - run: pnpm -w run test
+
+      - name: 打包（pack 会把 workspace 协议替换成具体版本）
+        run: pnpm -C cli pack
+
+      - name: 发布到 npmjs（OIDC，无需 token）
+        run: npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
+          --registry https://registry.npmjs.org
+
+      - name: 发布到 GitHub Packages
+        run: |
+          echo "//npm.pkg.github.com/:_authToken=$NODE_AUTH_TOKEN" >> "$HOME/.npmrc"
+          npm publish cli/possicode-kora-wf-*.tgz --ignore-scripts \
+            --registry https://npm.pkg.github.com
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
